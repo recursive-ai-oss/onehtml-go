@@ -1,0 +1,60 @@
+// Package onehtml parses HTML exactly as a browser does and gives the result
+// as a read-only document tree.
+//
+// The parser is the WHATWG HTML standard's: the tokenizer state machine and
+// the tree construction algorithm in full, including fragments with a
+// context element, foreign content (SVG and MathML), templates, the adoption
+// agency algorithm and foster parenting. Whatever the bytes, the result is the
+// tree a browser builds; malformed markup is not an error. Parse errors the
+// standard lists are recorded in [Document.Errors]. The encoding is found as
+// the Encoding Standard says: byte order mark, transport label ([WithEncoding]),
+// then a prescan of <meta> declarations, with a restart if the parse finds
+// one late.
+//
+// # Two layers
+//
+// The happy path is [Parse] (or [ParseBytes]) followed by the methods of
+// [Node]:
+//
+//	doc, err := onehtml.Parse(r)
+//	if err != nil { ... }
+//	for n := range doc.Body().Descendants() {
+//		if n.Is("a") { href, _ := n.Get("href"); ... }
+//	}
+//	html := doc.Body().InnerHTML()
+//
+// The low level is the same data seen closely: every [Node] and [Attr] knows
+// its byte range in the original input ([Node.Span], [Node.StartTagSpan],
+// [Attr.Span], [Attr.ValueSpan]), which quote an attribute used, and whether
+// the parser made it up (an implied tbody, a reparented misnested element).
+// [Document.Source] is the input as given and [Document.SourceOffset] maps an
+// offset in the decoded text back to it. [NewTokenizer] runs the tokenizer
+// alone, and [Document.Errors] lists parse errors with their positions.
+//
+// # Nodes
+//
+// A [Node] is a small value: a document pointer and an index into the
+// document's node arena. Copy it freely; the zero Node is invalid and every
+// method of it is safe, returning zero values. Nodes stay valid as long as the
+// document is reachable. Traversals ([Node.Children], [Node.Descendants],
+// [Node.Ancestors]) are [iter.Seq] values and use no recursion, so depth of
+// the document cannot exhaust the stack.
+//
+// Element and attribute names of HTML elements are lower case, SVG and
+// MathML names have the case the standard's adjustment tables give them.
+// Comparisons the standard defines as ASCII case-insensitive ([Node.Attribute],
+// [Node.Is]) fold ASCII only.
+//
+// # Hostile input
+//
+// No input makes the parser panic or run unboundedly. [Limits] bound input
+// size, nesting depth, attributes per tag, node count and recorded errors;
+// they are checked before the work they guard, and exceeding one makes the
+// parse fail with a [*LimitError] (which matches [ErrLimit] with errors.Is).
+// Nothing is fetched and no script is run: scripts are inert text.
+//
+// # Serialization
+//
+// [Node.OuterHTML] and [Node.InnerHTML] implement the standard's HTML
+// fragment serialization algorithm.
+package onehtml
