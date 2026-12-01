@@ -15,8 +15,9 @@ const maxNameDepth = 2048
 
 // nameResult is the outcome of a name computation.
 type nameResult struct {
-	text      string
-	fromTitle bool
+	text         string
+	fromTitle    bool
+	fromContents bool // the name is the element's own contents (step 2F)
 }
 
 type nameCtx struct {
@@ -27,6 +28,7 @@ type nameCtx struct {
 	active   map[int32]bool
 	depth    int
 	title    bool
+	content  bool
 }
 
 type nameFlags struct {
@@ -46,7 +48,7 @@ func (t *AXTree) newNameCtx(root onehtml.Node) *nameCtx {
 func (t *AXTree) computeName(el onehtml.Node) nameResult {
 	c := t.newNameCtx(el)
 	s := c.node(el, nameFlags{direct: true})
-	return nameResult{text: collapse(s), fromTitle: c.title}
+	return nameResult{text: collapse(s), fromTitle: c.title, fromContents: c.content}
 }
 
 // computeDescription gives the accessible description (section 4.3.3 of
@@ -263,13 +265,16 @@ func (c *nameCtx) node(n onehtml.Node, fl nameFlags) string {
 	// 2F: contents.
 	if c.allowsContents(n, role, fl) {
 		if s := c.contents(n, fl); trimSpace(s) != "" || fl.traversed {
+			if idx == c.root {
+				c.content = true
+			}
 			return s
 		}
 	}
 	// 2I: tooltip.
 	if title := trimSpace(attrOr(n, "title")); title != "" && !(role == "generic" && !fl.traversed) {
 		if n.Has("title") {
-			c.title = true
+			c.title = idx == c.root
 			return title
 		}
 	}
