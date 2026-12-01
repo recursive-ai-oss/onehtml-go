@@ -231,3 +231,8 @@ func (o *Options) limit(get func(*Options) int, def int) int {
 	}
 	return def
 }
+
+// SpecificityOf computes the specificity of a complex selector (Selectors 4,
+// section 17) from its compounds, for a selector built or rewritten after
+// parsing, such as one with its nesting selectors resolved.
+func SpecificityOf(c *Complex) Specificity { return specificityOf(c) }

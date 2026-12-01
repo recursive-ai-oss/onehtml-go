@@ -358,3 +358,16 @@ func (d *Document) Select(sel string, opts ...QueryOption) ([]Node, error) {
 func (d *Document) SelectFirst(sel string, opts ...QueryOption) (Node, error) {
 	return d.Root().SelectFirst(sel, opts...)
 }
+
+// matchItemScoped is MatchesItem with :scope standing for the element with
+// the given id instead of the matcher's scope.
+func (mt *Matcher) matchItemScoped(s *Selector, i int, n Node, scope int32) bool {
+	if !mt.prepare(n) {
+		return false
+	}
+	old := mt.m.scope
+	mt.m.scope = scope
+	ok := mt.m.top(s.items[i], n.id)
+	mt.m.scope = old
+	return ok
+}

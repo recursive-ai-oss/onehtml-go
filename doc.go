@@ -63,6 +63,17 @@
 // document depth. :hover, :focus and the other interaction states match only
 // when the caller supplies them with [WithState].
 //
+// # The cascade
+//
+// [Document.Style] computes CSS for the document: the HTML standard's default
+// style sheet, <style> elements, linked sheets the caller supplies
+// ([WithStylesheets]), @import, style attributes and presentational hints, with
+// origins, !important, @layer, specificity, CSS Nesting, @scope, @media under a
+// [StyleContext], @supports and custom properties. [Styles.ComputedStyle] gives
+// the values getComputedStyle would; [Styles.MatchedRules] shows which rules
+// matched. There is no layout: values that need it (a percentage width) stay as
+// specified and @container never matches.
+//
 // # Serialization
 //
 // [Node.OuterHTML] and [Node.InnerHTML] implement the standard's HTML
