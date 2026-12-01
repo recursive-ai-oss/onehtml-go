@@ -51,40 +51,10 @@ func roleNameFrom(role string) nameFrom {
 // Roles that carry each state or property. Global attributes are handled by
 // the caller; these are the widget and structure roles ARIA lists.
 var (
-	checkedRoles   = setOf(`checkbox menuitemcheckbox menuitemradio option radio switch treeitem`)
-	pressedRoles   = setOf(`button`)
-	expandedRoles  = setOf(`application button checkbox combobox gridcell link listbox menuitem row rowheader columnheader switch tab treeitem doc-biblioref doc-glossref doc-noteref menuitemcheckbox menuitemradio`)
-	selectedRoles  = setOf(`gridcell option row tab columnheader rowheader treeitem`)
-	requiredRoles  = setOf(`checkbox combobox gridcell listbox radiogroup spinbutton textbox tree columnheader rowheader searchbox switch treegrid`)
-	readonlyRoles  = setOf(`checkbox combobox grid gridcell listbox radiogroup slider spinbutton textbox columnheader rowheader searchbox switch treegrid`)
-	levelRoles     = setOf(`heading listitem row treeitem comment`)
-	rangeRoles     = setOf(`meter progressbar scrollbar separator slider spinbutton`)
-	orientRoles    = setOf(`scrollbar select separator slider tablist toolbar listbox menu menubar tree treegrid`)
-	multilineRoles = setOf(`textbox`)
-	multiselRoles  = setOf(`grid listbox tablist tree treegrid`)
-	modalRoles     = setOf(`dialog alertdialog`)
-	autocompRoles  = setOf(`combobox textbox searchbox`)
-	popupRoles     = setOf(`application button combobox gridcell link menuitem slider tab textbox treeitem menuitemcheckbox menuitemradio columnheader rowheader searchbox`)
-	setItemRoles   = setOf(`listitem menuitem menuitemcheckbox menuitemradio option radio tab treeitem article`)
+	checkedRoles  = setOf(`checkbox menuitemcheckbox menuitemradio option radio switch treeitem`)
+	requiredRoles = setOf(`checkbox combobox gridcell listbox radiogroup spinbutton textbox tree columnheader rowheader searchbox switch treegrid`)
+	setItemRoles  = setOf(`listitem menuitem menuitemcheckbox menuitemradio option radio tab treeitem article`)
 )
-
-// Roles whose required context or owned elements WAI-ARIA 1.2 lists; used for
-// the presentational-descendants rules and the widget-role checks.
-var requiredContext = map[string][]string{
-	"listitem":         {"list", "group"},
-	"option":           {"listbox", "group"},
-	"tab":              {"tablist"},
-	"treeitem":         {"tree", "group"},
-	"menuitem":         {"menu", "menubar", "group"},
-	"menuitemcheckbox": {"menu", "menubar", "group"},
-	"menuitemradio":    {"menu", "menubar", "group"},
-	"row":              {"table", "grid", "treegrid", "rowgroup"},
-	"rowgroup":         {"table", "grid", "treegrid"},
-	"cell":             {"row"},
-	"gridcell":         {"row"},
-	"columnheader":     {"row"},
-	"rowheader":        {"row"},
-}
 
 // Roles whose WAI-ARIA text makes every descendant presentational.
 var childrenPresentational = setOf(`button checkbox img menuitemcheckbox menuitemradio meter option progressbar radio scrollbar separator slider switch tab math graphics-symbol`)

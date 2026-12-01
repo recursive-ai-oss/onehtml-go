@@ -326,14 +326,6 @@ func (v *factsView) layStyle(li int32, name string) string {
 	return v.f.str(row[pos])
 }
 
-// snapStyle is a style value of a snapshot node's box.
-func (v *factsView) snapStyle(s int32, name string) string {
-	if li := v.layOf[s]; li >= 0 {
-		return v.layStyle(li, name)
-	}
-	return ""
-}
-
 // textBoxed reports whether a layout item drew text.
 func (v *factsView) textBoxed(li int32) bool { return li >= 0 && v.text[li] }
 

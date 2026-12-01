@@ -724,14 +724,16 @@ func (t *AXTree) inputInvalid(n onehtml.Node) bool {
 		if !required {
 			return false
 		}
-		name := attrOr(n, "name")
-		form := nearestFormIdx(n)
-		for d := range t.doc.Nodes() {
-			if d.Is("input") && asciiLower(trimSpace(attrOr(d, "type"))) == "radio" && attrOr(d, "name") == name && nearestFormIdx(d) == form && d.Has("checked") {
-				return false
+		if t.radioSet == nil {
+			// One pass finds every group that has a checked button.
+			t.radioSet = map[radioKey]bool{}
+			for d := range t.doc.Nodes() {
+				if d.Is("input") && d.Has("checked") && asciiLower(trimSpace(attrOr(d, "type"))) == "radio" {
+					t.radioSet[radioKey{nearestFormIdx(d), attrOr(d, "name")}] = true
+				}
 			}
 		}
-		return true
+		return !t.radioSet[radioKey{nearestFormIdx(n), attrOr(n, "name")}]
 	case "file":
 		return required
 	case "date", "time", "month", "week", "datetime-local":

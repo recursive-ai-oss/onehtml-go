@@ -1,7 +1,6 @@
 package accessibility
 
 import (
-	"strconv"
 	"strings"
 )
 
@@ -194,7 +193,6 @@ func (b *rvBuilder) enterCell(f *rvFrame) bool {
 			}
 		}
 	}
-	_ = strconv.Itoa
 	b.emit(ReadingElement, text, id)
 	return true
 }

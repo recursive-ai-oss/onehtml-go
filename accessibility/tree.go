@@ -19,7 +19,6 @@ package accessibility
 import (
 	"errors"
 	"iter"
-	"strings"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -118,14 +117,16 @@ type AXTree struct {
 	roles []roleInfo
 	cs    []*onehtml.ComputedStyle
 	csOK  []bool
-	disp  []string
 
-	ids      map[string]int32
-	owner    []int32
-	owned    map[int32][]int32
-	labelMap map[int32][]int32
-	cvRoot   map[int32]bool
-	selMemo  map[int32]bool
+	ids       map[string]int32
+	owner     []int32
+	owned     map[int32][]int32
+	labelMap  map[int32][]int32
+	cvRoot    map[int32]bool
+	selMemo   map[int32]bool
+	labelUsed map[int32]bool
+	selOpts   map[int][]onehtml.Node
+	radioSet  map[radioKey]bool
 
 	pseudoCache map[int32]pseudoText
 	counterText map[int32]pseudoText
@@ -134,6 +135,15 @@ type AXTree struct {
 	limitHit bool
 
 	facts *factsView
+}
+
+// ErrNoDocument is returned by [Tree] for a nil document.
+var ErrNoDocument = errors.New("accessibility: nil document")
+
+// radioKey names a radio button group: the form (or -1) and the name.
+type radioKey struct {
+	form int32
+	name string
 }
 
 // Tree builds the accessibility tree of the document.
@@ -147,6 +157,9 @@ func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
 	cfg := config{maxNameWork: 32 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20}
 	for _, o := range opts {
 		o(&cfg)
+	}
+	if doc == nil {
+		return nil, ErrNoDocument
 	}
 	t := &AXTree{doc: doc, cfg: cfg, styles: cfg.styles}
 	if t.styles == nil {
@@ -630,6 +643,7 @@ func pStr(name, v string) Property         { return Property{Name: name, Kind: P
 func pInt(name string, v int) Property     { return Property{Name: name, Kind: PropInt, Num: float64(v)} }
 func pNum(name string, v float64) Property { return Property{Name: name, Kind: PropNumber, Num: v} }
 func pTri(name string, v string) Property  { return Property{Name: name, Kind: PropString, Str: v} }
+// String formats the value: true or false for booleans, the number for numeric properties, the text otherwise.
 func (p Property) String() string {
 	switch p.Kind {
 	case PropBool:
@@ -642,8 +656,6 @@ func (p Property) String() string {
 	}
 	return p.Str
 }
-
-var _ = strings.TrimSpace
 
 // Position returns the position in set and the set size of a list item, tab,
 // option, radio button, menu item or tree item. ok is false for other nodes.

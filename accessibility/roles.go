@@ -18,20 +18,13 @@ type roleInfo struct {
 	implicit string
 }
 
-func (r roleInfo) isPresentational() bool { return r.role == "none" }
-
 var globalAria = setOf(`aria-atomic aria-busy aria-controls aria-current aria-describedby aria-description aria-details aria-disabled aria-dropeffect aria-errormessage aria-flowto aria-grabbed aria-haspopup aria-hidden aria-invalid aria-keyshortcuts aria-label aria-labelledby aria-live aria-owns aria-relevant aria-roledescription aria-braillelabel aria-brailleroledescription`)
 var deprecatedGlobal = setOf(`aria-disabled aria-errormessage aria-haspopup aria-invalid aria-hidden aria-dropeffect aria-grabbed`)
-
-// attr returns an attribute value; the second result says whether it exists.
-func attr(n onehtml.Node, name string) (string, bool) { return n.Get(name) }
 
 func attrOr(n onehtml.Node, name string) string {
 	v, _ := n.Get(name)
 	return v
 }
-
-func isHTML(n onehtml.Node, name string) bool { return n.Is(name) }
 
 // hasGlobalAttr reports whether the element states a global WAI-ARIA
 // attribute with a non-blank value (presentational conflict resolution,

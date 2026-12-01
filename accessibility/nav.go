@@ -1,9 +1,5 @@
 package accessibility
 
-import (
-	"recursiveai.org/go/onehtml"
-)
-
 // NavigationLists are the lists a reader offers for jumping around a page:
 // headings, landmarks, links, form fields and tables, each in tree order.
 // Ignored nodes are not listed.
@@ -126,7 +122,7 @@ func (t *AXTree) NavigationLists() *NavigationLists {
 			}
 			nl.Tables = append(nl.Tables, e)
 		}
-		if landmarkRoles[ax.role] && ax.role != "form" || ax.role == "form" {
+		if landmarkRoles[ax.role] || ax.role == "form" {
 			nl.Landmarks = append(nl.Landmarks, LandmarkEntry{Node: n, Role: ax.role, Name: ax.name, Depth: len(landmarkStack)})
 			landmarkStack = append(landmarkStack, int32(i))
 		}
@@ -143,5 +139,3 @@ func isAncestor(t *AXTree, a, b int32) bool {
 	}
 	return false
 }
-
-var _ = onehtml.HTML

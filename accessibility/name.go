@@ -204,7 +204,7 @@ func (c *nameCtx) node(n onehtml.Node, fl nameFlags) string {
 
 	// 2B: aria-labelledby.
 	if !fl.lb {
-		if v, ok := n.Get("aria-labelledby"); ok && !(embedded && false) {
+		if v, ok := n.Get("aria-labelledby"); ok {
 			var parts []string
 			seen := map[int32]bool{}
 			var refs []int32
@@ -670,7 +670,22 @@ func utf16Len(s string) int {
 
 // selectedOptions follows HTML 4.10.7: options with selectedness, and for a
 // single-choice select the first non-disabled option when none is selected.
+//
+// The result is cached per select: every option asks for it, and walking the
+// select each time would be quadratic in its options.
 func (t *AXTree) selectedOptions(sel onehtml.Node) []onehtml.Node {
+	if r, ok := t.selOpts[sel.Index()]; ok {
+		return r
+	}
+	r := t.computeSelectedOptions(sel)
+	if t.selOpts == nil {
+		t.selOpts = map[int][]onehtml.Node{}
+	}
+	t.selOpts[sel.Index()] = r
+	return r
+}
+
+func (t *AXTree) computeSelectedOptions(sel onehtml.Node) []onehtml.Node {
 	var opts, out []onehtml.Node
 	for d := range sel.Descendants() {
 		if d.Is("option") {

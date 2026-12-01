@@ -142,8 +142,6 @@ var containerRoles = map[string]string{
 
 var landmarkPhrases = map[string]bool{"banner": true, "complementary": true, "contentinfo": true, "main": true, "navigation": true, "search": true}
 
-func (b *rvBuilder) role(id int32) string { return b.t.nodes[id].role }
-
 // isAnnounced says whether a node produces a step of its own.
 func (b *rvBuilder) isAnnounced(id int32) bool {
 	ax := &b.t.nodes[id]
@@ -286,23 +284,25 @@ func (b *rvBuilder) skipsText(id int32) bool {
 	case n.Is("legend"), n.Is("caption"), n.Is("figcaption"):
 		return true
 	case n.Is("label"):
-		return len(b.t.labelControls(n)) > 0
+		return b.t.labelsAny(n)
 	}
 	return false
 }
 
-// labelControls returns the controls the label labels.
-func (t *AXTree) labelControls(label interface{ Index() int }) []int32 {
+// labelsAny reports whether the label labels some control. The set of labels
+// in use is built once; scanning the whole label map per label would be
+// quadratic.
+func (t *AXTree) labelsAny(label interface{ Index() int }) bool {
 	t.labelsOf(-1) // builds the map
-	var out []int32
-	for target, labels := range t.labelMap {
-		for _, l := range labels {
-			if int(l) == label.Index() {
-				out = append(out, target)
+	if t.labelUsed == nil {
+		t.labelUsed = map[int32]bool{}
+		for _, labels := range t.labelMap {
+			for _, l := range labels {
+				t.labelUsed[l] = true
 			}
 		}
 	}
-	return out
+	return t.labelUsed[int32(label.Index())]
 }
 
 func (b *rvBuilder) blockLevel(id int32) bool {
@@ -381,10 +381,6 @@ func (b *rvBuilder) phrase(id int32, fallback string) string {
 		}
 	}
 	return fallback
-}
-
-func (b *rvBuilder) prop(id int32, name string) (Property, bool) {
-	return Node{b.t, id}.Property(name)
 }
 
 // states lists the states that apply to the role, in the fixed order.
@@ -594,7 +590,7 @@ func (b *rvBuilder) enterContainer(f *rvFrame, phrase string) bool {
 			states = append(states, "modal")
 		}
 	}
-	states = append(states, b.stateExtras(id)...)
+	states = append(states, b.states(id)...)
 	step = joinStep(step, states, ax.name)
 	b.emit(ReadingStart, step, id)
 	b.depth++
@@ -605,15 +601,6 @@ func (b *rvBuilder) enterContainer(f *rvFrame, phrase string) bool {
 		b.emit(ReadingEnd, end, endID)
 	}
 	return true
-}
-
-// stateExtras are the states a container can carry besides its own phrase.
-func (b *rvBuilder) stateExtras(id int32) []string {
-	var out []string
-	for _, s := range b.states(id) {
-		out = append(out, s)
-	}
-	return out
 }
 
 // gapBefore adds the white space the DOM has before a node although the tree
