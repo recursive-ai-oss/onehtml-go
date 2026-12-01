@@ -643,6 +643,7 @@ func pStr(name, v string) Property         { return Property{Name: name, Kind: P
 func pInt(name string, v int) Property     { return Property{Name: name, Kind: PropInt, Num: float64(v)} }
 func pNum(name string, v float64) Property { return Property{Name: name, Kind: PropNumber, Num: v} }
 func pTri(name string, v string) Property  { return Property{Name: name, Kind: PropString, Str: v} }
+
 // String formats the value: true or false for booleans, the number for numeric properties, the text otherwise.
 func (p Property) String() string {
 	switch p.Kind {
