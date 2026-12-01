@@ -68,14 +68,18 @@ type parser struct {
 
 	mode, origMode insMode
 	stack          []int32
-	afe            []afeEntry
-	tmplModes      []insMode
-	head, form     int32
-	ctx            int32 // fragment context element, or -1
-	framesetOK     bool
-	foster         bool
-	skipLF         bool
-	stopped        bool
+	// openHTML counts the HTML elements on the stack by static name atom, so
+	// a scope check for an element that is not open at all answers at once
+	// instead of walking a deep stack.
+	openHTML   [atom.Count]int32
+	afe        []afeEntry
+	tmplModes  []insMode
+	head, form int32
+	ctx        int32 // fragment context element, or -1
+	framesetOK bool
+	foster     bool
+	skipLF     bool
+	stopped    bool
 
 	// the token being processed
 	kind   tokKind
@@ -104,8 +108,6 @@ type parser struct {
 	curEnc    encoding.Encoding
 }
 
-func (p *parser) nodes() []node { return p.doc.nodes }
-
 func (p *parser) perr(code string) {
 	off := p.tokStart()
 	p.errs.add(code, off)
@@ -117,16 +119,6 @@ func (p *parser) tokStart() int {
 	}
 	if p.tok != nil {
 		return p.tok.start
-	}
-	return 0
-}
-
-func (p *parser) tokEnd() int {
-	if p.kind == tokChars {
-		return p.cend
-	}
-	if p.tok != nil {
-		return p.tok.end
 	}
 	return 0
 }
@@ -441,7 +433,7 @@ func (p *parser) push(n int32) {
 		p.stopped = true
 	}
 	p.stack = append(p.stack, n)
-	p.doc.nodes[n].flags |= flagOpen
+	p.markOpen(n)
 }
 
 // closeSpan records where element n ends once it leaves the stack.
@@ -471,7 +463,7 @@ func (p *parser) closeSpan(n int32) {
 func (p *parser) pop() int32 {
 	n := p.stack[len(p.stack)-1]
 	p.stack = p.stack[:len(p.stack)-1]
-	p.doc.nodes[n].flags &^= flagOpen
+	p.markClosed(n)
 	p.closeSpan(n)
 	return n
 }
@@ -501,10 +493,28 @@ func (p *parser) removeFromStack(n int32) {
 		if p.stack[i] == n {
 			copy(p.stack[i:], p.stack[i+1:])
 			p.stack = p.stack[:len(p.stack)-1]
-			p.doc.nodes[n].flags &^= flagOpen
+			p.markClosed(n)
 			p.closeSpan(n)
 			return
 		}
+	}
+}
+
+// markOpen and markClosed record that n entered or left the stack of open
+// elements.
+func (p *parser) markOpen(n int32) {
+	r := &p.doc.nodes[n]
+	r.flags |= flagOpen
+	if r.ns == HTML && r.name < atom.Count {
+		p.openHTML[r.name]++
+	}
+}
+
+func (p *parser) markClosed(n int32) {
+	r := &p.doc.nodes[n]
+	r.flags &^= flagOpen
+	if r.ns == HTML && r.name < atom.Count {
+		p.openHTML[r.name]--
 	}
 }
 
@@ -523,14 +533,11 @@ var (
 		atom.Plaintext, atom.Pre, atom.Script, atom.Search, atom.Section, atom.Select, atom.Source, atom.Style,
 		atom.Summary, atom.Table, atom.Tbody, atom.Td, atom.Template, atom.Textarea, atom.Tfoot, atom.Th,
 		atom.Thead, atom.Title, atom.Tr, atom.Track, atom.Ul, atom.Wbr, atom.Xmp)
-	setFormatting = mkset(atom.A, atom.B, atom.Big, atom.Code, atom.Em, atom.Font, atom.I, atom.Nobr, atom.S,
-		atom.Small, atom.Strike, atom.Strong, atom.Tt, atom.U)
 	setImplied  = mkset(atom.Dd, atom.Dt, atom.Li, atom.Optgroup, atom.Option, atom.P, atom.Rb, atom.Rp, atom.Rt, atom.Rtc)
 	setThorough = mkset(atom.Caption, atom.Colgroup, atom.Dd, atom.Dt, atom.Li, atom.Optgroup, atom.Option, atom.P,
 		atom.Rb, atom.Rp, atom.Rt, atom.Rtc, atom.Tbody, atom.Td, atom.Tfoot, atom.Th, atom.Thead, atom.Tr)
-	setHeadings    = mkset(atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6)
-	setBodyEOF     = mkset(atom.Dd, atom.Dt, atom.Li, atom.Optgroup, atom.Option, atom.P, atom.Rb, atom.Rp, atom.Rt, atom.Rtc, atom.Tbody, atom.Td, atom.Tfoot, atom.Th, atom.Thead, atom.Tr, atom.Body, atom.Html)
-	setTableFoster = mkset(atom.Table, atom.Tbody, atom.Tfoot, atom.Thead, atom.Tr)
+	setHeadings = mkset(atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6)
+	setBodyEOF  = mkset(atom.Dd, atom.Dt, atom.Li, atom.Optgroup, atom.Option, atom.P, atom.Rb, atom.Rp, atom.Rt, atom.Rtc, atom.Tbody, atom.Td, atom.Tfoot, atom.Th, atom.Thead, atom.Tr, atom.Body, atom.Html)
 )
 
 func (p *parser) isSpecial(n int32) bool {
@@ -592,6 +599,9 @@ func (p *parser) boundary(n int32, k scopeKind) bool {
 
 // inScope implements "has an element in scope" for an HTML element named a.
 func (p *parser) inScope(a atom.Atom, k scopeKind) bool {
+	if a < atom.Count && p.openHTML[a] == 0 {
+		return false
+	}
 	for i := len(p.stack) - 1; i >= 0; i-- {
 		n := p.stack[i]
 		if p.isHTML(n, a) {
@@ -899,14 +909,14 @@ func (p *parser) adoptionAgency(subject atom.Atom) bool {
 				// remove from the stack; ni now refers to the element above
 				copy(p.stack[ni:], p.stack[ni+1:])
 				p.stack = p.stack[:len(p.stack)-1]
-				d.nodes[node].flags &^= flagOpen
+				p.markClosed(node)
 				p.closeSpan(node)
 				continue
 			}
 			nn := p.cloneElement(node)
 			p.afe[ai].node = nn
-			d.nodes[node].flags &^= flagOpen
-			d.nodes[nn].flags |= flagOpen
+			p.markClosed(node)
+			p.markOpen(nn)
 			p.stack[ni] = nn
 			node = nn
 			if last == fb {
@@ -947,7 +957,7 @@ func (p *parser) adoptionAgency(subject atom.Atom) bool {
 			if s == fe {
 				copy(p.stack[i:], p.stack[i+1:])
 				p.stack = p.stack[:len(p.stack)-1]
-				d.nodes[fe].flags &^= flagOpen
+				p.markClosed(fe)
 				p.closeSpan(fe)
 				break
 			}
@@ -957,7 +967,7 @@ func (p *parser) adoptionAgency(subject atom.Atom) bool {
 				p.stack = append(p.stack, 0)
 				copy(p.stack[i+2:], p.stack[i+1:])
 				p.stack[i+1] = ne
-				d.nodes[ne].flags |= flagOpen
+				p.markOpen(ne)
 				break
 			}
 		}

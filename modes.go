@@ -490,7 +490,7 @@ func (p *parser) mAfterHead() bool {
 			atom.Style, atom.Template, atom.Title:
 			p.perr("unexpected-start-tag")
 			p.stack = append(p.stack, p.head)
-			p.doc.nodes[p.head].flags |= flagOpen
+			p.markOpen(p.head)
 			re := p.mInHead()
 			p.removeFromStack(p.head)
 			return re

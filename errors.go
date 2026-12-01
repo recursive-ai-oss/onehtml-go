@@ -21,6 +21,8 @@ type ParseError struct {
 	TextOffset int
 }
 
+// String returns the error code and the byte offset, for example
+// "unexpected-null-character at byte 12".
 func (e ParseError) String() string { return fmt.Sprintf("%s at byte %d", e.Code, e.Offset) }
 
 // Error implements error, so a parse error can be reported as one.
@@ -38,9 +40,21 @@ type LimitError struct {
 	Max int
 }
 
+// Error describes the limit that was exceeded.
 func (e *LimitError) Error() string {
 	return fmt.Sprintf("onehtml: %s limit of %d exceeded", e.Limit, e.Max)
 }
 
 // Is reports a match with [ErrLimit].
 func (e *LimitError) Is(target error) bool { return target == ErrLimit }
+
+// InternalError reports a bug in this package: the parser panicked. Input,
+// however hostile, must never cause it; if you see one, please report the
+// input that did.
+type InternalError struct {
+	// Value is the value the parser panicked with.
+	Value any
+}
+
+// Error describes the panic value.
+func (e *InternalError) Error() string { return fmt.Sprintf("onehtml: internal error: %v", e.Value) }

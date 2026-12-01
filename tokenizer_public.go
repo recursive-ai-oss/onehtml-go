@@ -43,6 +43,16 @@ const (
 	ProcessingInstructionToken
 )
 
+var tokenKindNames = [...]string{"eof", "character", "start-tag", "end-tag", "comment", "doctype", "processing-instruction"}
+
+// String returns the lower-case name of the kind, such as "start-tag".
+func (k TokenKind) String() string {
+	if int(k) < len(tokenKindNames) {
+		return tokenKindNames[k]
+	}
+	return "invalid"
+}
+
 // TokenAttr is an attribute of a tag token.
 type TokenAttr struct {
 	// Name is the attribute name, lower-cased.

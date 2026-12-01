@@ -123,12 +123,6 @@ func lowerASCII(c byte) byte {
 	return c
 }
 
-// lastStartIs reports whether name is the name of the last start tag emitted:
-// the "appropriate end tag" test.
-func (t *tokenizer) lastStartIs(name []byte) bool {
-	return len(t.lastStart) > 0 && string(t.lastStart) == string(name)
-}
-
 // --- emission helpers ---
 
 func (t *tokenizer) emitEOF() bool {

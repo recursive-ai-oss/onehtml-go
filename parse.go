@@ -168,7 +168,15 @@ func readAll(r io.Reader, max int) ([]byte, error) {
 	return b, nil
 }
 
-func parseBytes(src []byte, cfg *config, frag *FragmentContext) (*Document, error) {
+func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, err error) {
+	// A panic here is a bug in this package, never a property of the input.
+	// It is reported as an [*InternalError] rather than crashing the caller,
+	// so that it is visible and cannot be mistaken for a parse result.
+	defer func() {
+		if r := recover(); r != nil {
+			doc, err = nil, &InternalError{Value: r}
+		}
+	}()
 	var enc encoding.Encoding
 	var conf encoding.Confidence
 	if frag != nil {
@@ -177,7 +185,8 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (*Document, erro
 		enc, conf = encoding.Sniff(src, cfg.transport)
 	}
 	for {
-		doc, p := newDocParser(src, cfg, enc, frag)
+		var p *parser
+		doc, p = newDocParser(src, cfg, enc, frag)
 		p.tentative = conf == encoding.Tentative && frag == nil
 		p.run()
 		if p.limit != nil {
@@ -251,7 +260,7 @@ func (p *parser) initFragment(f *FragmentContext) {
 	d.nodes[root].flags |= flagSynthetic
 	d.appendChild(0, root)
 	p.stack = append(p.stack, root)
-	d.nodes[root].flags |= flagOpen
+	p.markOpen(root)
 	if ns == HTML && name == atom.Template {
 		p.tmplModes = append(p.tmplModes, imInTemplate)
 	}
