@@ -33,6 +33,19 @@ var unordered = map[string]bool{
 	"outline": true, "column-rule": true, "text-decoration": true,
 }
 
+// hasGrammar reports whether expandShorthand knows the shorthand's longhands.
+func hasGrammar(p Prop) bool {
+	name := p.Name()
+	if box4[name] || pair2[name] || unordered[name] {
+		return true
+	}
+	switch name {
+	case "border-radius", "font", "background":
+		return true
+	}
+	return false
+}
+
 // components lists the top-level component values of v as token ranges.
 func components(v value) [][2]int {
 	var out [][2]int

@@ -85,6 +85,7 @@ func (c *StyleContext) env(scripting bool) cond.Env {
 // interaction state: the rules, and the shared table of computed styles.
 type engine struct {
 	env    cond.Env
+	cfg    *styleConfig // how the sources were gathered, for gathering them again after an edit
 	sheets []SheetInfo
 	diags  []StyleDiagnostic
 	sets   []*ruleSet
@@ -94,6 +95,9 @@ type engine struct {
 	mu     sync.Mutex
 	inline map[string][]*style.Declaration
 	hints  map[string]*style.Declaration
+
+	sensOnce sync.Once
+	sens     *sensitivity // what the rules read; built by the first restyle
 }
 
 // Styles is the cascade of one document under one [StyleContext]: it gives
@@ -189,11 +193,15 @@ func (d *Document) Style(ctx StyleContext, opts ...StyleOption) *Styles {
 	for _, f := range opts {
 		f(cfg)
 	}
+	return d.styleWith(ctx, cfg)
+}
+
+func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 	env := ctx.env(d.scripting)
 	g := &gather{doc: d, cfg: cfg, env: env}
 	g.run()
 	e := &engine{
-		env: env, sheets: g.sheets, diags: g.diags, author: g.author,
+		env: env, cfg: cfg, sheets: g.sheets, diags: g.diags, author: g.author,
 		inline: map[string][]*style.Declaration{},
 		hints:  map[string]*style.Declaration{},
 	}

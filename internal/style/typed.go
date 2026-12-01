@@ -33,6 +33,8 @@ const (
 	hTimeAuto
 	hInteger
 	hIntegerAuto
+	hShadow     // box-shadow (read through shorthandText)
+	hTextShadow // text-shadow
 )
 
 const (
@@ -53,6 +55,7 @@ var (
 	handlers [len(propTable) + 1]handler
 
 	pColor, pFontSize, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll Prop
+	pOutlineColor, pOutlineStyle, pOutlineWidth                                               Prop
 )
 
 func init() {
@@ -76,11 +79,12 @@ func init() {
 		handler{kind: hLength, flags: fNonNeg})
 	set("width height min-width min-height", handler{kind: hLength, flags: fAuto | fNonNeg, kws: "min-content max-content fit-content stretch"})
 	set("max-width max-height", handler{kind: hLength, flags: fNone | fNonNeg, kws: "min-content max-content fit-content stretch"})
-	set("outline-offset", handler{kind: hLength, flags: fNoPct})
+	set("outline-offset", handler{kind: hLength, flags: fNoPct, kws: "inset"})
 	set("text-indent", handler{kind: hLength})
 	set("letter-spacing word-spacing", handler{kind: hLength, flags: fNormal | fNoPct})
 	set("row-gap column-gap", handler{kind: hLength, flags: fNormal | fNonNeg})
 	set("outline-width border-top-width border-right-width border-bottom-width border-left-width column-rule-width", handler{kind: hBorderWidth})
+	set("text-shadow", handler{kind: hTextShadow})
 	set("font-size", handler{kind: hFontSize})
 	set("font-weight", handler{kind: hFontWeight})
 	set("font-style", handler{kind: hFontStyle})
@@ -105,6 +109,7 @@ func init() {
 	pPosition, pFloat = mustProp("position"), mustProp("float")
 	pOverflowX, pOverflowY = mustProp("overflow-x"), mustProp("overflow-y")
 	pAll = mustProp("all")
+	pOutlineColor, pOutlineStyle, pOutlineWidth = mustProp("outline-color"), mustProp("outline-style"), mustProp("outline-width")
 }
 
 func (s *Style) lenCtx() *lenCtx {
@@ -141,6 +146,10 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		if h.flags&fAuto != 0 {
 			if id, ok := peekIdent(c); ok && id == "auto" {
 				c.ident()
+				if p == pOutlineColor && s.GetProp(pOutlineStyle) != "auto" {
+					// CSS UI 4, outline-color: auto is currentcolor unless the outline is auto.
+					return s.color.String(), c.done()
+				}
 				return "auto", c.done()
 			}
 		}
@@ -184,8 +193,43 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.timeValue(v, h.kind == hTimeAuto)
 	case hInteger, hIntegerAuto:
 		return s.integerValue(v, h.kind == hIntegerAuto)
+	case hShadow, hTextShadow:
+		return s.shadowValue(v, h.kind == hShadow)
+	}
+	if isFontProp(p) {
+		return s.fontView().foldMath(v), true
 	}
 	return serializeTokens(v.t, v.lo, v.hi), true
+}
+
+// foldMath serializes a value as written but with every math function that
+// folds to a single number, length, angle or percentage replaced by that value
+// (Values 4 §10.12): font-feature-settings "swsh" calc(1em / 1px) computes
+// to "swsh" 10. A calculation a percentage keeps open stays as written.
+func (s *Style) foldMath(v value) string {
+	var b strings.Builder
+	m := mathCtx{len: s.lenCtx()}
+	folded := false
+	for i := v.lo; i < v.hi; {
+		if v.t.Kind(i) == css.Function && isMathFn(v.t.Value(i)) {
+			if r, next, ok := m.parse(v.t, i); ok && !r.opaque() && r.kw == "" && !r.none && (r.pctOnly() || !r.hasPct) &&
+				!math.IsNaN(r.v) && !math.IsInf(r.v, 0) && !math.IsNaN(r.pct) && !math.IsInf(r.pct, 0) {
+				b.WriteString(r.rawString())
+				folded = true
+				i = next
+				continue
+			}
+		}
+		b.WriteString(v.t.Raw(i))
+		i++
+	}
+	if !folded {
+		return serializeTokens(v.t, v.lo, v.hi)
+	}
+	if nv, ok := textValue(b.String()); ok {
+		return serializeTokens(nv.t, nv.lo, nv.hi)
+	}
+	return serializeTokens(v.t, v.lo, v.hi)
 }
 
 func pxString(px float64) string { return fmtNum(px) + "px" }
@@ -258,6 +302,12 @@ func lengthString(r cv) string {
 			return r.text
 		}
 		return "calc(" + r.text + ")"
+	}
+	// A calculation that is NaN has no length to resolve to, and neither has
+	// the sum of opposite infinities, whatever the percentage is of (Values 4
+	// §10.9: the result of an invalid operation is NaN, which computes to zero).
+	if r.hasPct && (math.IsNaN(r.pct) || math.IsInf(r.v, 0) && math.IsInf(r.pct, 0) && (r.v > 0) != (r.pct > 0)) {
+		return "0px"
 	}
 	r.v, r.pct = finite(r.v), finite(r.pct)
 	switch {
@@ -346,9 +396,15 @@ func (s *Style) borderWidth(p Prop, v value) (string, bool) {
 		}
 		px = parsePx(str)
 	}
-	// A border or outline with no style has no width (Backgrounds 3 §4.2; UI 4 §4.3).
+	// Widths snap to whole pixels: a width under one pixel becomes one, the
+	// rest round down (Backgrounds 3 §4.2, "snapped as a border width").
+	if px > 0 {
+		px = math.Max(1, math.Floor(px))
+	}
+	// A border with no style has no width (Backgrounds 3 §4.2). An outline's
+	// width does not depend on its style (UI 4, outline-width).
 	name := p.Name()
-	if strings.HasSuffix(name, "-width") {
+	if strings.HasSuffix(name, "-width") && p != pOutlineWidth {
 		if sp, ok := Lookup(name[:len(name)-5] + "style"); ok {
 			if st := s.GetProp(sp); st == "none" || st == "hidden" {
 				px = 0
@@ -486,6 +542,19 @@ func (s *Style) fontSizeValue(v value) (float64, bool) {
 	return 0, false
 }
 
+// fontView is s as the font-* properties see it: font-relative lengths in them
+// resolve against the parent's metrics, or the initial ones for the root
+// (Values 4 §6.1.1).
+func (s *Style) fontView() *Style {
+	return &Style{ctx: s.ctx, parent: s.parent, root: s.root, fontSize: s.parentFontSize()}
+}
+
+// isFontProp reports whether p is a font-* property other than font-size.
+func isFontProp(p Prop) bool {
+	n := p.Name()
+	return len(n) > 5 && n[:5] == "font-" && p != pFontSize
+}
+
 func (s *Style) fontWeightValue(v value) (float64, bool) {
 	c := v.cursor()
 	c.ws()
@@ -527,7 +596,7 @@ func (s *Style) fontWeightValue(v value) (float64, bool) {
 		}
 		return 0, false
 	}
-	r, ok, isFn := s.numeric(c)
+	r, ok, isFn := s.fontView().numeric(c)
 	if !ok || !c.done() || r.kind != dkNum || r.hasPct || !r.plain() {
 		return 0, false
 	}
@@ -554,12 +623,17 @@ func (s *Style) fontStyleValue(v value) (string, bool) {
 		if c.done() {
 			return "oblique", true
 		}
-		r, ok, _ := s.numeric(c)
+		r, ok, isFn := s.fontView().numeric(c)
 		if !ok || !c.done() || r.kind != dkAng || r.hasPct || !r.plain() {
 			return "", false
 		}
 		if r.v < -90 || r.v > 90 {
-			return "", false
+			// A literal outside the range is invalid; a calculation is clamped
+			// (Fonts 4, font-style).
+			if !isFn {
+				return "", false
+			}
+			r.v = math.Max(-90, math.Min(90, r.v))
 		}
 		if r.v == 0 {
 			return "normal", true
@@ -652,7 +726,7 @@ func (s *Style) overflowValue(p Prop, v value) (string, bool) {
 	}
 	o := "visible"
 	if i, ok := s.last[other]; ok {
-		if r := s.resolveHist(i, false); r.kind == resValue {
+		if r := s.resolveHist(i, false, false); r.kind == resValue {
 			if ov, ok := keywordValue(r.e.v, "visible hidden clip scroll auto"); ok {
 				o = ov
 			}
@@ -853,4 +927,83 @@ func (s *Style) integerValue(v value, auto bool) (string, bool) {
 	}
 	x := math.Floor(finite(r.v) + 0.5)
 	return fmtNum(x), true
+}
+
+// shadowValue computes box-shadow and text-shadow: none, or a list of shadows,
+// each as the color (currentcolor resolved), the offsets, blur and spread in
+// px, then inset (Backgrounds 3 §7.1, CSS Text Decoration 3 §4.1, CSSOM
+// serialization of the computed value).
+func (s *Style) shadowValue(v value, box bool) (string, bool) {
+	if id, ok := keywordValue(v, "none"); ok {
+		return id, true
+	}
+	var layers []string
+	bad := false
+	v.t.SplitComma(v.lo, v.hi, func(lo, hi int) bool {
+		c := &cur{t: v.t, i: lo, hi: hi}
+		var lens []float64
+		col := ""
+		inset := false
+		for !c.done() {
+			save := c.i
+			if id, ok := peekIdent(c); ok {
+				switch {
+				case id == "inset" && box && !inset:
+					c.ident()
+					inset = true
+					continue
+				case id == "currentcolor" && col == "":
+					c.ident()
+					col = s.color.String()
+					continue
+				}
+			}
+			if c.kind() == css.Number && c.t.Number(c.i) == 0 && len(lens) < 4 {
+				c.i++
+				lens = append(lens, 0)
+				continue
+			}
+			if r, ok, _ := s.numeric(c); ok && len(lens) < 4 {
+				if r.kind != dkLen || r.hasPct || !r.plain() {
+					bad = true
+					return false
+				}
+				lens = append(lens, finite(r.v))
+				continue
+			}
+			c.i = save
+			if col == "" {
+				if k, ok := s.colorCtx().parseColor(c); ok {
+					col = k.String()
+					continue
+				}
+			}
+			bad = true
+			return false
+		}
+		max := 3
+		if box {
+			max = 4
+		}
+		if len(lens) < 2 || len(lens) > max || (len(lens) > 2 && lens[2] < 0) {
+			bad = true
+			return false
+		}
+		if col == "" {
+			col = s.color.String()
+		}
+		parts := []string{col}
+		for _, l := range lens {
+			parts = append(parts, pxString(l))
+		}
+		if inset {
+			parts = append(parts, "inset")
+		}
+		layers = append(layers, strings.Join(parts, " "))
+		return true
+	})
+	if bad || len(layers) == 0 {
+		return "", false
+	}
+	return strings.Join(layers, ", "), true
 }
