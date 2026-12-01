@@ -778,6 +778,8 @@ func (e *Editor) SetAttribute(el Node, name, value string) error {
 	}
 	if r.ns == HTML {
 		name = foldName(name, HTML)
+	} else {
+		name = adjustForeignAttr(r.ns, name)
 	}
 	local, ns := splitAttrName(r.ns, name)
 	idx := d.findAttr(r, local, ns)
@@ -798,9 +800,12 @@ func (e *Editor) SetAttribute(el Node, name, value string) error {
 	rec := attrRec{ns: ns, hasVal: true, value: ref, start: -1, end: -1, vstart: -1, vend: -1}
 	var list []attrRec
 	if idx >= 0 {
-		rec.name = w.attrs[r.attr+int32(idx)].name
+		// The attribute keeps its place, name, quote and source ranges; only
+		// the value is new, which attrEdited records.
+		old := w.attrs[r.attr+int32(idx)]
+		old.value, old.hasVal, old.quote = ref, true, old.quote|attrEdited
 		list = append(list, w.attrsOf(r)...)
-		list[idx] = rec
+		list[idx] = old
 	} else {
 		rec.name = e.intern(local)
 		w = e.work
@@ -828,6 +833,8 @@ func (e *Editor) RemoveAttribute(el Node, name string) error {
 	}
 	if r.ns == HTML {
 		name = foldName(name, HTML)
+	} else {
+		name = adjustForeignAttr(r.ns, name)
 	}
 	local, ns := splitAttrName(r.ns, name)
 	idx := d.findAttr(r, local, ns)
@@ -840,6 +847,27 @@ func (e *Editor) RemoveAttribute(el Node, name string) error {
 	list = append(list[:idx], list[idx+1:]...)
 	e.setAttrList(w, id, list)
 	return nil
+}
+
+// attrEdited marks, in an attribute's quote field, that an edit gave it a new
+// value while it kept its place and source ranges.
+const attrEdited = 0x80
+
+// adjustForeignAttr gives an attribute of an SVG or MathML element the case
+// the parser would have given it ("viewbox" is "viewBox"), so that setting an
+// attribute by its lower-case name works on foreign elements as on HTML ones.
+func adjustForeignAttr(ns Namespace, name string) string {
+	switch ns {
+	case SVG:
+		if v, ok := svgAttrAdjust[asciiLower(name)]; ok {
+			return v
+		}
+	case MathML:
+		if asciiLower(name) == "definitionurl" {
+			return "definitionURL"
+		}
+	}
+	return name
 }
 
 // attrsOf returns the attribute records of r.
@@ -878,10 +906,12 @@ func (e *Editor) setAttrList(w *Document, id int32, list []attrRec) {
 }
 
 // ReplaceText sets the character data of a text or comment node. For an
-// element (a template's contents, for a template) it replaces all the
-// children with one text node holding text, or with none when text is
-// empty, as the DOM's textContent setter does. A text node keeps its place
-// in the source; [Node.Edited] reports the change.
+// element (a template's contents, for a template) whose children include a
+// text node, it replaces all the children with one text node holding text,
+// or with none when text is empty, as the DOM's textContent setter does; an
+// element with no text child gets the text node in front of its children, and
+// nothing is removed. A text node keeps its place in the source;
+// [Node.Edited] reports the change.
 func (e *Editor) ReplaceText(n Node, text string) error {
 	const op = "replaceText"
 	id, err := e.resolve(op, n)
@@ -908,7 +938,14 @@ func (e *Editor) ReplaceText(n Node, text string) error {
 		return editErr(op, "target is a %s", d.nodes[id].kind)
 	}
 	c := content(d, id)
-	if text == "" && d.nodes[c].first < 0 {
+	hasText := false
+	for ch := d.nodes[c].first; ch >= 0; ch = d.nodes[ch].next {
+		if d.nodes[ch].kind == TextNode {
+			hasText = true
+			break
+		}
+	}
+	if !hasText && text == "" {
 		return nil
 	}
 	if err := e.checkRoom(op, 1); err != nil {
@@ -921,6 +958,11 @@ func (e *Editor) ReplaceText(n Node, text string) error {
 		}
 	}
 	w := e.begin()
+	if !hasText {
+		// Nothing to replace: the text goes in front of the other children.
+		e.place(w, c, t.id, w.nodes[c].first)
+		return nil
+	}
 	for ch := w.nodes[c].first; ch >= 0; {
 		nx := w.nodes[ch].next
 		e.detachNode(w, ch)
@@ -1208,4 +1250,34 @@ func (e *Editor) Unwrap(el Node) error {
 	}
 	e.detachNode(w, id)
 	return nil
+}
+
+// editStyle makes a setStyle or removeStyle edit by rewriting the style
+// attribute.
+func (e *Editor) editStyle(x Edit) error {
+	const op = "setStyle"
+	id, err := e.resolve(op, x.target)
+	if err != nil {
+		return err
+	}
+	d := e.Pending()
+	r := &d.nodes[id]
+	if r.kind != ElementNode {
+		return editErr(op, "target is a %s, not an element", r.kind)
+	}
+	old, has := "", false
+	if i := d.findAttr(r, "style", NoNamespace); i >= 0 {
+		old, has = d.str(d.attrs[r.attr+int32(i)].value), true
+	}
+	nv, f := styleValue(old, has, &x)
+	if f != nil {
+		return editErr(op, "%s", f.reason)
+	}
+	if has && nv == old {
+		return nil
+	}
+	if !has && x.op == opRemoveStyle {
+		return nil
+	}
+	return e.SetAttribute(x.target, "style", nv)
 }
