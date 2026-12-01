@@ -906,11 +906,10 @@ func (e *Editor) setAttrList(w *Document, id int32, list []attrRec) {
 }
 
 // ReplaceText sets the character data of a text or comment node. For an
-// element (a template's contents, for a template) whose children include a
-// text node, it replaces all the children with one text node holding text,
-// or with none when text is empty, as the DOM's textContent setter does; an
-// element with no text child gets the text node in front of its children, and
-// nothing is removed. A text node keeps its place in the source;
+// element (a template's contents, for a template) it replaces all the
+// children, elements and comments included, with one text node holding text,
+// or with none when text is empty, as the DOM's textContent setter does. A
+// text node keeps its place in the source;
 // [Node.Edited] reports the change.
 func (e *Editor) ReplaceText(n Node, text string) error {
 	const op = "replaceText"
@@ -938,14 +937,7 @@ func (e *Editor) ReplaceText(n Node, text string) error {
 		return editErr(op, "target is a %s", d.nodes[id].kind)
 	}
 	c := content(d, id)
-	hasText := false
-	for ch := d.nodes[c].first; ch >= 0; ch = d.nodes[ch].next {
-		if d.nodes[ch].kind == TextNode {
-			hasText = true
-			break
-		}
-	}
-	if !hasText && text == "" {
+	if d.nodes[c].first < 0 && text == "" {
 		return nil
 	}
 	if err := e.checkRoom(op, 1); err != nil {
@@ -958,11 +950,6 @@ func (e *Editor) ReplaceText(n Node, text string) error {
 		}
 	}
 	w := e.begin()
-	if !hasText {
-		// Nothing to replace: the text goes in front of the other children.
-		e.place(w, c, t.id, w.nodes[c].first)
-		return nil
-	}
 	for ch := w.nodes[c].first; ch >= 0; {
 		nx := w.nodes[ch].next
 		e.detachNode(w, ch)

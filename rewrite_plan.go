@@ -279,7 +279,8 @@ func (p *planner) planChildInsert(e *Edit, pl *plan, id int32) {
 		}
 		last = ch
 	}
-	if first >= 0 {
+	if first >= 0 && !(r.ns == HTML && (r.name == atom.Pre || r.name == atom.Listing || r.name == atom.Textarea)) {
+		// (White space is content in pre, listing and textarea: no line mode.)
 		ref := first
 		if e.op == opAppend {
 			ref = last
@@ -319,6 +320,19 @@ func (p *planner) planChildInsert(e *Edit, pl *plan, id int32) {
 	at := r.openEnd
 	if e.op == opAppend {
 		at = childrenEnd(r)
+	} else if r.ns == HTML && (r.name == atom.Pre || r.name == atom.Listing || r.name == atom.Textarea) {
+		// "Tree construction": a line feed right after the start tag of pre,
+		// listing or textarea is dropped by the parser. Keep it first, so it is
+		// still dropped and the new content does not inherit it.
+		t := d.text
+		if i := int(at); i < len(t) && t[i] == '\r' {
+			at++
+			if i+1 < len(t) && t[i+1] == '\n' {
+				at++
+			}
+		} else if i < len(t) && t[i] == '\n' {
+			at++
+		}
 	}
 	pl.splices = []splice{{start: int(at), end: int(at), text: strings.Join(pieces, "")}}
 }
@@ -432,13 +446,7 @@ func (p *planner) planReplaceText(e *Edit, id int32) plan {
 			return pl
 		}
 		c := content(d, id)
-		hasText := false
-		for ch := d.nodes[c].first; ch >= 0; ch = d.nodes[ch].next {
-			if d.nodes[ch].kind == TextNode {
-				hasText = true
-			}
-		}
-		if !hasText && e.text == "" {
+		if d.nodes[c].first < 0 && e.text == "" {
 			return pl
 		}
 		if !p.hasTag(r) || childrenEnd(r) < 0 {
@@ -457,11 +465,7 @@ func (p *planner) planReplaceText(e *Edit, id int32) plan {
 			pl.fail = w.err
 			return pl
 		}
-		if hasText {
-			pl.splices = []splice{{start: int(r.openEnd), end: int(childrenEnd(r)), text: string(w.out)}}
-		} else {
-			pl.splices = []splice{{start: int(r.openEnd), end: int(r.openEnd), text: string(w.out)}}
-		}
+		pl.splices = []splice{{start: int(r.openEnd), end: int(childrenEnd(r)), text: string(w.out)}}
 	default:
 		pl.fail = invalidf("the target is not a text node or element")
 		return pl

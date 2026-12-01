@@ -34,12 +34,10 @@ const (
 
 // Limits of one rewrite, checked before the work they guard.
 const (
-	maxRewriteEdits     = 100000
-	maxInsertedLength   = 16 << 20
-	maxRewriteVerifies  = 64
-	maxWidenLevels      = 16
-	maxRewriteDocBytes  = 1 << 30
-	verifyParseMaxLimit = -1
+	maxRewriteEdits    = 100000
+	maxInsertedLength  = 16 << 20
+	maxRewriteVerifies = 64
+	maxWidenLevels     = 16
 )
 
 // EditedRange records one rewritten region of the document: replace Old of

@@ -323,7 +323,7 @@ func prescan(b []byte, maxDepth, maxString, maxEdits int) error {
 				}
 				j++
 			}
-			if j-i > maxString+1 {
+			if j-i-1 > maxString {
 				return limitErr("a string exceeds %d bytes", maxString)
 			}
 			if depth == 1 && j < len(b) {

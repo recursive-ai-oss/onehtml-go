@@ -63,6 +63,36 @@
 // Edited nodes keep their original source ranges; [Node.Edited] and
 // [Node.Moved] say where the tree no longer matches them.
 //
+// # Lossless editing
+//
+// [Rewrite] makes a list of edits and writes the result as bytes. Every edit
+// becomes a splice at the bytes it touches in the original input, so quoting,
+// case, entities, comments, line endings, a byte order mark and malformed
+// markup elsewhere come back exactly as they were; with no edits the output is
+// the input. Inserted text is written in the document's own encoding (a
+// character the encoding lacks becomes a character reference in text and
+// attribute values, and makes an edit of raw text, such as a script, invalid)
+// and in the style the neighbouring markup uses. Every splice is checked by
+// parsing the output: if it does not give the tree the edits should have made,
+// the nearest enclosing element is rewritten from the expected tree instead
+// ([EditedRange.Level] says so), and an edit nothing can express is
+// [OutcomeFailed]. A transaction applies all of its edits or none; each edit
+// has its own [Outcome] and a reason.
+//
+// Stylesheets are edited the same way. [ParseStylesheet] reads a linked sheet
+// the caller supplies (the library never fetches one), [Document.Stylesheets]
+// gives the <style> elements, and [SetDeclaration], [RemoveDeclaration],
+// [InsertRuleAfter], [AppendRule], [RemoveRule] and [ReplaceRule] address
+// rules and declarations. [SetStyle] and [RemoveStyle] edit a style attribute.
+//
+// Edits can be saved and replayed. [ReadEditFile] and [MarshalEditFile] read
+// and write the JSON edit format (bounded by [EditLimits]); each saved target
+// carries a locator, a fingerprint and optionally the byte range it had.
+// [Replay] finds every target again, applies what resolves and reports what
+// does not: stale (gone or changed), ambiguous (several matches), invalid or
+// failed. Nothing is guessed. [NewLocatorIndex] and [ElementFingerprint]
+// make the targets to save.
+//
 // # Hostile input
 //
 // No input makes the parser panic or run unboundedly. [Limits] bound input
