@@ -573,6 +573,19 @@ func (t *AXTree) adjustContext(n onehtml.Node, ri roleInfo) roleInfo {
 			default:
 				ri.role, ri.chrome = "none", ""
 			}
+			break
+		}
+		// Otherwise a list item is one when the nearest ancestor with a role of
+		// its own is a list (profile: li-accessibility-parent).
+		ri.role = "generic"
+		for a := p; a.IsElement(); a = a.Parent() {
+			switch t.roles[a.Index()].role {
+			case "generic", "none", "":
+				continue
+			case "list":
+				ri.role = "listitem"
+			}
+			break
 		}
 	case "td", "th", "tr", "tbody", "thead", "tfoot":
 		if tab := nearestTable(n); tab.Valid() && t.roles[tab.Index()].role == "none" {
@@ -605,7 +618,7 @@ func (t *AXTree) applySVG() {
 				continue
 			}
 			switch d.Name() {
-			case "text", "tspan", "foreignObject", "g":
+			case "text", "tspan", "foreignObject":
 				ri.chrome = "SvgRoot"
 			case "a":
 				if d.Has("href") || d.Has("xlink:href") {

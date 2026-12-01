@@ -1,6 +1,8 @@
 package accessibility
 
 import (
+	"strings"
+
 	"recursiveai.org/go/onehtml"
 )
 
@@ -98,6 +100,9 @@ func (t *AXTree) passNodes() {
 				continue
 			}
 			id, keep := t.addElement(parent, c)
+			if keep && t.facts != nil && !t.nodes[id].ignored {
+				t.addControlNodes(id, c)
+			}
 			if noChildren(c) || t.cvRoot[int32(c.Index())] {
 				continue
 			}
@@ -288,7 +293,7 @@ func (t *AXTree) addText(parent int32, n onehtml.Node) {
 		ax.reasons = []string{"notVisible"}
 	case pn.IsElement() && t.isLabelForCheck(pn):
 		ax.reasons = []string{"presentationalRole"}
-	case ws:
+	case ws && t.facts == nil:
 		ax.reasons = []string{"uninteresting"}
 	}
 	ax.ignored = len(ax.reasons) > 0
@@ -406,5 +411,74 @@ func (t *AXTree) addGenerated(parent int32, host onehtml.Node, kind byte, g genB
 		if txt != "" {
 			t.link(id, axNode{dom: -1, kind: kGenerated, role: "StaticText", name: txt})
 		}
+	}
+}
+
+// addControlNodes adds what a browser draws inside a form control: the inner
+// editor of a text field, its placeholder, and the label of a button input
+// (profile: control-text-node, placeholder-leaf).
+func (t *AXTree) addControlNodes(id int32, n onehtml.Node) {
+	if !n.Is("input") && !n.Is("textarea") {
+		return
+	}
+	role := t.nodes[id].role
+	typ := ""
+	if n.Is("input") {
+		typ = asciiLower(trimSpace(attrOr(n, "type")))
+	}
+	static := func(parent int32, s string, editable bool) {
+		ax := axNode{dom: -1, kind: kGenerated, role: "StaticText", name: s}
+		if editable {
+			ax.props = []Property{pStr("editable", "plaintext")}
+		}
+		t.link(parent, ax)
+	}
+	if role == "button" && n.Is("input") {
+		switch typ {
+		case "submit", "button", "reset":
+			s := attrOr(n, "value")
+			if s == "" {
+				switch typ {
+				case "submit":
+					s = "Submit"
+				case "reset":
+					s = "Reset"
+				}
+			}
+			if s != "" {
+				static(id, s, false)
+			}
+		}
+		return
+	}
+	switch role {
+	case "textbox", "searchbox", "spinbutton", "combobox":
+	default:
+		return
+	}
+	if n.Is("input") && !t.isNativeTextField(n, typ) && role != "combobox" {
+		return
+	}
+	value := ""
+	if n.Is("textarea") {
+		value = strings.ReplaceAll(t.textareaValue(n), "\r", "")
+	} else {
+		value = t.inputValue(n)
+	}
+	editable := !t.isDisabledNative(n) && !n.Has("readonly")
+	if trimSpace(attrOr(n, "placeholder")) != "" {
+		t.link(id, axNode{dom: -1, kind: kGenerated, role: "none", ignored: true})
+	}
+	parent := id
+	if typ == "search" || typ == "number" || role == "combobox" {
+		parent = t.link(id, axNode{dom: -1, kind: kGenerated, role: "none", ignored: true})
+	}
+	ed := axNode{dom: -1, kind: kGenerated, role: "generic"}
+	if editable {
+		ed.props = []Property{pStr("editable", "plaintext")}
+	}
+	edID := t.link(parent, ed)
+	if value != "" && !strings.Contains(value, "\n") {
+		static(edID, value, editable)
 	}
 }

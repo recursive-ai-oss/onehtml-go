@@ -154,6 +154,7 @@ type factsView struct {
 	kids  [][]int32
 	gen   map[int32][]genBox // DOM element -> generated boxes
 	layOf []int32            // snapshot node -> layout item, -1 when none
+	extra map[int32][]int32  // snapshot node -> further layout items (generated text)
 	text  map[int32]bool     // layout items with text boxes
 	pseud []string           // snapshot node -> pseudo type ("" if none)
 	skip  []bool             // snapshot node inside a pseudo or shadow subtree
@@ -197,8 +198,14 @@ func (f *Facts) bind(doc *onehtml.Document) (*factsView, error) {
 	for i := range v.layOf {
 		v.layOf[i] = -1
 	}
+	v.extra = map[int32][]int32{}
 	for li, ni := range f.doc.Layout.NodeIndex {
-		v.layOf[ni] = int32(li)
+		if v.layOf[ni] < 0 {
+			v.layOf[ni] = int32(li)
+		} else {
+			// A generated box lists its text as further layout items of the same node.
+			v.extra[ni] = append(v.extra[ni], int32(li))
+		}
 	}
 	for _, li := range f.doc.TextBoxes.LayoutIndex {
 		v.text[li] = true

@@ -273,6 +273,15 @@ func (c *nameCtx) node(n onehtml.Node, fl nameFlags) string {
 			return title
 		}
 	}
+	// An img with no alt that fills its figure is named by the figcaption.
+	if n.Is("img") && !n.Has("alt") {
+		if fc := figureCaption(n); fc.Valid() {
+			sub := nameCtx{t: t, rootBits: t.hid[fc.Index()], root: c.root, used: c.used, active: c.active, depth: c.depth}
+			if s := sub.sub(fc, fl); trimSpace(s) != "" {
+				return s
+			}
+		}
+	}
 	// Placeholders and defaults.
 	if n.Is("input") || n.Is("textarea") {
 		if p := trimSpace(attrOr(n, "placeholder")); p != "" {
@@ -748,4 +757,25 @@ func isEditingHost(n onehtml.Node) bool {
 		return true
 	}
 	return false
+}
+
+// figureCaption returns the figcaption of a figure whose only other content is
+// the image (and white space), the case HTML-AAM gives to the image.
+func figureCaption(img onehtml.Node) onehtml.Node {
+	fig := img.Parent()
+	if !fig.Is("figure") {
+		return onehtml.Node{}
+	}
+	var fc onehtml.Node
+	for c := range fig.Children() {
+		switch {
+		case c.Kind() == onehtml.TextNode && trimSpace(c.Data()) == "":
+		case c.Index() == img.Index():
+		case c.Is("figcaption") && !fc.Valid():
+			fc = c
+		default:
+			return onehtml.Node{}
+		}
+	}
+	return fc
 }

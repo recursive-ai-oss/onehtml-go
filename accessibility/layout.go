@@ -89,8 +89,8 @@ func (t *AXTree) boxKinds(n onehtml.Node) (inline, block bool) {
 
 // pseudoHasText reports whether a generated box drew text.
 func (v *factsView) pseudoHasText(s int32) bool {
-	for _, c := range v.kids[s] {
-		if v.f.doc.Nodes.NodeType[c] == 3 && v.textBoxed(v.layOf[c]) {
+	for _, li := range v.extra[s] {
+		if v.textBoxed(li) {
 			return true
 		}
 	}
@@ -99,10 +99,8 @@ func (v *factsView) pseudoHasText(s int32) bool {
 
 func (v *factsView) pseudoText(s int32) string {
 	var b strings.Builder
-	for _, c := range v.kids[s] {
-		if v.f.doc.Nodes.NodeType[c] == 3 {
-			b.WriteString(v.layoutText(v.layOf[c]))
-		}
+	for _, li := range v.extra[s] {
+		b.WriteString(v.layoutText(li))
 	}
 	return b.String()
 }
