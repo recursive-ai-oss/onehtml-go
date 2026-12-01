@@ -231,4 +231,3 @@ func (o *Options) limit(get func(*Options) int, def int) int {
 	}
 	return def
 }
-
