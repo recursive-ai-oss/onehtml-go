@@ -37,6 +37,10 @@ const maxDirty = 4096
 // context names are looked up in the new snapshot, and if one is gone or the
 // elements it affects differ, styles are computed again from scratch.
 //
+// Pseudo-element styles ([Styles.PseudoStyle]) are never cached: each is built
+// from the rules of the new snapshot and the element's style, so they follow
+// the element and are always the ones a fresh call would give.
+//
 // The receiver stays valid and keeps describing the old snapshot. Restyle
 // returns [ErrStaleChanges] when cs does not start at that snapshot.
 func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {

@@ -51,6 +51,12 @@ var restyleRules = []string{
 	"@scope (.a) { .b { color: brown } }",
 	"p, li { font-family: serif }",
 	"div { font-size: 14px }",
+	".x::before { content: 'a'; color: red }",
+	".a .b::after { content: 'b'; margin-left: 3px }",
+	"li:first-child::before { content: counter(c); font-size: 20px }",
+	"div:has(> .x)::after { content: 'h'; padding-top: 2px }",
+	"li::marker { color: green }",
+	"span::before { content: 's'; font-size: 0.5em }",
 	".y span, .y li { font-size: 1.5em }",
 }
 
@@ -253,6 +259,21 @@ func compareProps(t testing.TB, inc, fresh *Styles, what string, props []style.P
 		for _, cn := range a.CustomNames() {
 			if x, y := a.Get(cn), b.Get(cn); x != y {
 				t.Fatalf("%s: <%s> node %d: %s = %q restyled, %q fresh", what, n.Name(), n.id, cn, x, y)
+			}
+		}
+		for _, ps := range []string{"before", "after", "marker"} {
+			pa, pb := inc.PseudoStyle(n, ps), fresh.PseudoStyle(n, ps)
+			if (pa == nil) != (pb == nil) {
+				t.Fatalf("%s: <%s> node %d: ::%s present=%v restyled, %v fresh", what, n.Name(), n.id, ps, pa != nil, pb != nil)
+			}
+			if pa == nil {
+				continue
+			}
+			for _, p := range props {
+				name := p.Name()
+				if x, y := pa.Get(name), pb.Get(name); x != y {
+					t.Fatalf("%s: <%s> node %d: ::%s %s = %q restyled, %q fresh", what, n.Name(), n.id, ps, name, x, y)
+				}
 			}
 		}
 		ma, mb := inc.MatchedRules(n), fresh.MatchedRules(n)

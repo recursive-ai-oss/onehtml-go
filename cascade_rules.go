@@ -164,6 +164,7 @@ type ruleSet struct {
 	order  int32
 
 	byID, byClass, byAttr, byType map[string][]entry
+	pseudo                        map[string][]entry // selectors ending in a pseudo-element, by its name
 	other                         []entry
 	total                         int32 // number of layer ranks
 }
@@ -187,6 +188,7 @@ func (rs *ruleSet) finish() {
 	rs.byAttr = map[string][]entry{}
 	rs.byType = map[string][]entry{}
 	for _, r := range rs.rules {
+		rs.indexPseudo(r)
 		for i, c := range r.sel.items {
 			if c.never || c.pseudo != nil {
 				continue
