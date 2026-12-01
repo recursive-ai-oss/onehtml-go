@@ -1,0 +1,631 @@
+// Package accessibility computes the accessibility tree a browser exposes to
+// assistive technology, from a parsed onehtml document and its style cascade:
+// roles, accessible names and descriptions, states and properties, and the
+// tree structure with aria-owns. Names, roles and properties follow WAI-ARIA
+// 1.2, HTML-AAM, Core-AAM and the Accessible Name and Description
+// Computation 1.2, and where those leave a choice, what Chrome reports.
+//
+// The happy path is [Tree]:
+//
+//	doc, _ := onehtml.Parse(r)
+//	tree, _ := accessibility.Tree(doc)
+//	for n := range tree.Walk() { fmt.Println(n.Role(), n.Name()) }
+//
+// Nothing here runs script or fetches anything. Rendered facts from a
+// browser, when the caller has them, refine the choices that depend on layout
+// ([WithFacts]).
+package accessibility
+
+import (
+	"errors"
+	"iter"
+	"strings"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// Hidden-status bits of a DOM node (see AXTree.Hidden).
+const (
+	hDisplay uint8 = 1 << iota // not rendered: display none, hidden, template, closed details
+	hAria                      // aria-hidden="true" on the node or an ancestor
+	hInert                     // inert on the node or an ancestor
+	hVis                       // visibility hidden or collapse
+)
+
+// ErrFacts is returned (wrapped) when rendered facts do not describe the
+// document they were given with.
+var ErrFacts = errors.New("accessibility: rendered facts do not match the document")
+
+type config struct {
+	styles      *onehtml.Styles
+	ctx         onehtml.StyleContext
+	facts       *Facts
+	baseURL     string
+	maxNameWork int
+	maxIDRefs   int
+	maxOwnsWork int
+}
+
+// Option configures [Tree].
+type Option func(*config)
+
+// WithStyles supplies the cascade to read display, visibility, generated
+// content and the like. The default is the document's cascade under the
+// default style context.
+func WithStyles(s *onehtml.Styles) Option { return func(c *config) { c.styles = s } }
+
+// WithContext sets the style context the default cascade is computed under
+// (for example the focused element). It is ignored when [WithStyles] is given.
+func WithContext(ctx onehtml.StyleContext) Option { return func(c *config) { c.ctx = ctx } }
+
+// WithFacts supplies the layout facts of a browser capture of this document.
+// With facts the tree applies the choices a browser makes once layout is
+// known: which generic containers are left out, layout tables, list markers
+// and layout-dependent hiding.
+func WithFacts(f *Facts) Option { return func(c *config) { c.facts = f } }
+
+// WithBaseURL sets the URL relative links and image sources resolve against
+// for the url property.
+func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
+
+// WithMaxNameWork bounds the node visits all name computations of one tree may
+// make together (default 32 million). A name that reaches the bound is cut
+// short and [AXTree.LimitReached] reports it.
+func WithMaxNameWork(n int) Option { return func(c *config) { c.maxNameWork = n } }
+
+// nodeKind says what an accessibility node stands for.
+type nodeKind uint8
+
+const (
+	kDocument nodeKind = iota
+	kElement
+	kText
+	kGenerated
+)
+
+type axNode struct {
+	dom     int32 // arena index of the DOM node, -1 for a generated node
+	kind    nodeKind
+	role    string
+	chrome  string
+	ignored bool
+	reasons []string
+	name    string
+	desc    string
+	value   string
+	hasVal  bool
+	props   []Property
+	parent  int32
+	kids    []int32
+	depth   int32
+	nameSrc nameResult
+	pos     int32
+	size    int32
+}
+
+// AXTree is the accessibility tree of one document under one style context.
+// It is immutable once built and safe for concurrent reads.
+type AXTree struct {
+	doc    *onehtml.Document
+	styles *onehtml.Styles
+	cfg    config
+
+	nodes []axNode
+	byDOM []int32
+
+	// Per DOM node, indexed by arena index.
+	hid   []uint8
+	roles []roleInfo
+	cs    []*onehtml.ComputedStyle
+	csOK  []bool
+	disp  []string
+
+	ids      map[string]int32
+	owner    []int32
+	owned    map[int32][]int32
+	labelMap map[int32][]int32
+	cvRoot   map[int32]bool
+	selMemo  map[int32]bool
+
+	pseudoCache map[int32]pseudoText
+	counterText map[int32]pseudoText
+
+	work     int
+	limitHit bool
+
+	facts *factsView
+}
+
+// Tree builds the accessibility tree of the document.
+//
+// It uses the document's cascade under the default style context unless
+// [WithStyles] or [WithContext] say otherwise. The tree keeps ignored nodes,
+// each with its reasons, and their children stay their children; use
+// [AXTree.Walk] with [Node.Ignored] to prune. Tree returns an error only for
+// rendered facts that do not match the document.
+func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
+	cfg := config{maxNameWork: 32 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	t := &AXTree{doc: doc, cfg: cfg, styles: cfg.styles}
+	if t.styles == nil {
+		t.styles = doc.Style(cfg.ctx)
+	}
+	if cfg.facts != nil {
+		fv, err := cfg.facts.bind(doc)
+		if err != nil {
+			return nil, err
+		}
+		t.facts = fv
+	}
+	t.build()
+	return t, nil
+}
+
+// Document returns the document the tree describes.
+func (t *AXTree) Document() *onehtml.Document { return t.doc }
+
+// LimitReached reports whether a work limit cut a name short.
+func (t *AXTree) LimitReached() bool { return t.limitHit }
+
+func (t *AXTree) cstyle(n onehtml.Node) *onehtml.ComputedStyle {
+	i := n.Index()
+	if i >= len(t.cs) {
+		return t.styles.ComputedStyle(n)
+	}
+	if !t.csOK[i] {
+		t.cs[i] = t.styles.ComputedStyle(n)
+		t.csOK[i] = true
+	}
+	return t.cs[i]
+}
+
+func (t *AXTree) roleOf(n onehtml.Node) string {
+	if i := n.Index(); n.IsElement() && i < len(t.roles) {
+		return t.roles[i].role
+	}
+	return ""
+}
+
+func (t *AXTree) chromeRoleOf(n onehtml.Node) string {
+	if i := n.Index(); n.IsElement() && i < len(t.roles) {
+		return t.roles[i].chrome
+	}
+	return ""
+}
+
+func (t *AXTree) ownerOf(idx int) (int32, bool) {
+	if idx < len(t.owner) && t.owner[idx] >= 0 {
+		return t.owner[idx], true
+	}
+	return -1, false
+}
+
+// next advances a pre-order walk of the DOM below root without recursion. It
+// returns the next node, or the zero Node at the end. skip says the children
+// of n are not entered.
+func nextNode(n, root onehtml.Node, skip bool) onehtml.Node {
+	if !skip {
+		if c := n.FirstChild(); c.Valid() {
+			return c
+		}
+	}
+	for n.Valid() && n.Index() != root.Index() {
+		if s := n.NextSibling(); s.Valid() {
+			return s
+		}
+		n = n.Parent()
+	}
+	return onehtml.Node{}
+}
+
+func (t *AXTree) build() {
+	N := t.doc.Len()
+	t.hid = make([]uint8, N)
+	t.roles = make([]roleInfo, N)
+	t.cs = make([]*onehtml.ComputedStyle, N)
+	t.csOK = make([]bool, N)
+	t.owner = make([]int32, N)
+	for i := range t.owner {
+		t.owner[i] = -1
+	}
+	t.ids = map[string]int32{}
+	t.cvRoot = map[int32]bool{}
+	root := t.doc.Root()
+	for n := nextNode(root, root, false); n.Valid(); n = nextNode(n, root, false) {
+		if n.IsElement() {
+			if id, ok := n.Get("id"); ok && id != "" {
+				if _, dup := t.ids[id]; !dup {
+					t.ids[id] = int32(n.Index())
+				}
+			}
+		}
+	}
+	t.passHidden()
+	t.passOwns()
+	t.passRoles()
+	t.applyLayoutTables()
+	t.passNodes()
+	t.passDetails()
+}
+
+// passHidden computes the hidden status of every element and text node.
+func (t *AXTree) passHidden() {
+	root := t.doc.Root()
+	for n := nextNode(root, root, false); n.Valid(); n = nextNode(n, root, false) {
+		idx := n.Index()
+		p := n.Parent()
+		var pb uint8
+		if p.Valid() && p.Index() != root.Index() {
+			pb = t.hid[p.Index()]
+		}
+		switch n.Kind() {
+		case onehtml.TextNode:
+			t.hid[idx] = pb
+		case onehtml.ElementNode:
+			b := pb &^ hVis
+			cs := t.cstyle(n)
+			own := cs.Get("display") == "none"
+			if n.Is("template") || n.Is("noscript") {
+				own = true
+			}
+			if own && n.Is("area") && hasAncestor(n, "map") {
+				own = false
+			}
+			if p.Is("details") && !p.Has("open") && !t.isFirstSummary(n) {
+				own = true
+			}
+			if t.cvRoot[int32(p.Index())] {
+				own = true
+			}
+			if !own && t.noBox(n) {
+				own = true
+			}
+			if own {
+				b |= hDisplay
+			}
+			// content-visibility: hidden keeps the element and drops its contents.
+			if cs.Get("content-visibility") == "hidden" {
+				t.cvRoot[int32(idx)] = true
+			}
+			if v := cs.Get("visibility"); v == "hidden" || v == "collapse" {
+				b |= hVis
+			}
+			if v, ok := n.Get("aria-hidden"); ok && asciiLower(trimSpace(v)) == "true" {
+				b |= hAria
+			}
+			if n.Has("inert") {
+				b |= hInert
+			}
+			t.hid[idx] = b
+		}
+	}
+}
+
+// passOwns resolves aria-owns (WAI-ARIA 1.2 6.6.6; Core-AAM 5.2).
+func (t *AXTree) passOwns() {
+	root := t.doc.Root()
+	work := 0
+	for n := nextNode(root, root, false); n.Valid(); n = nextNode(n, root, false) {
+		if !n.IsElement() {
+			continue
+		}
+		v, ok := n.Get("aria-owns")
+		if !ok {
+			continue
+		}
+		idx := int32(n.Index())
+		if t.hid[idx]&(hDisplay|hAria|hInert) != 0 {
+			continue
+		}
+		for i, id := range fields(v) {
+			if i >= t.cfg.maxIDRefs {
+				t.limitHit = true
+				break
+			}
+			tg, ok := t.ids[id]
+			if !ok || tg == idx || t.owner[tg] >= 0 {
+				continue
+			}
+			tn := t.doc.NodeAt(int(tg))
+			if tn.Parent().Kind() == onehtml.DocumentNode {
+				continue
+			}
+			if t.hid[tg]&(hDisplay|hVis) != 0 {
+				continue
+			}
+			// The target must not be an ancestor of the owner in the tree built so far.
+			cycle := false
+			for a := idx; a >= 0; {
+				work++
+				if work > t.cfg.maxOwnsWork {
+					t.limitHit = true
+					cycle = true
+					break
+				}
+				if a == tg {
+					cycle = true
+					break
+				}
+				if o := t.owner[a]; o >= 0 {
+					a = o
+				} else if p := t.doc.NodeAt(int(a)).Parent(); p.IsElement() {
+					a = int32(p.Index())
+				} else {
+					break
+				}
+			}
+			if cycle {
+				continue
+			}
+			t.owner[tg] = idx
+			if t.owned == nil {
+				t.owned = map[int32][]int32{}
+			}
+			t.owned[idx] = append(t.owned[idx], tg)
+		}
+	}
+}
+
+// passRoles computes every element's role. Landmark roles that need an
+// accessible name are decided in a second step, after names can be computed.
+func (t *AXTree) passRoles() {
+	root := t.doc.Root()
+	var needName []onehtml.Node
+	for n := nextNode(root, root, false); n.Valid(); n = nextNode(n, root, false) {
+		if !n.IsElement() {
+			continue
+		}
+		used := false
+		ri := t.computeRole(n, func() bool { used = true; return true })
+		t.roles[n.Index()] = ri
+		if used {
+			needName = append(needName, n)
+		}
+	}
+	if len(needName) == 0 {
+		return
+	}
+	// The roles of other elements are known now; recompute the ones that
+	// asked whether they have a name.
+	for _, n := range needName {
+		var memo, have bool
+		named := func() bool {
+			if !have {
+				memo = t.computeName(n).text != ""
+				have = true
+			}
+			return memo
+		}
+		t.roles[n.Index()] = t.computeRole(n, named)
+	}
+	t.work = 0
+}
+
+// Walk yields every node in tree order (pre-order), the document node first.
+// Ignored nodes are included; their children follow them.
+func (t *AXTree) Walk() iter.Seq[Node] {
+	return func(yield func(Node) bool) {
+		for i := range t.nodes {
+			if !yield(Node{t, int32(i)}) {
+				return
+			}
+		}
+	}
+}
+
+// Root returns the node of the document.
+func (t *AXTree) Root() Node { return Node{t, 0} }
+
+// Len returns the number of nodes, ignored ones included.
+func (t *AXTree) Len() int { return len(t.nodes) }
+
+// NodeFor returns the tree node of a DOM node, and false when it has none (it
+// is not rendered, or the tree leaves it out).
+func (t *AXTree) NodeFor(n onehtml.Node) (Node, bool) {
+	if n.Document() != t.doc || n.Index() >= len(t.byDOM) {
+		return Node{}, false
+	}
+	if id := t.byDOM[n.Index()]; id >= 0 {
+		return Node{t, id}, true
+	}
+	return Node{}, false
+}
+
+// Name returns the accessible name of any element of the document, whether or
+// not it has a node in the tree: an element that is hidden or ignored still
+// has the name the algorithm gives it.
+func (t *AXTree) Name(n onehtml.Node) string {
+	if !n.IsElement() || n.Document() != t.doc {
+		return ""
+	}
+	return t.computeName(n).text
+}
+
+// Description returns the accessible description of any element.
+func (t *AXTree) Description(n onehtml.Node) string {
+	if !n.IsElement() || n.Document() != t.doc {
+		return ""
+	}
+	return t.computeDescription(n, t.computeName(n))
+}
+
+// Node is a handle on one node of an [AXTree]. The zero Node is invalid.
+type Node struct {
+	t  *AXTree
+	id int32
+}
+
+func (n Node) rec() *axNode { return &n.t.nodes[n.id] }
+
+// Valid reports whether the handle refers to a node.
+func (n Node) Valid() bool { return n.t != nil }
+
+// ID is the node's position in tree order.
+func (n Node) ID() int { return int(n.id) }
+
+// DOM returns the DOM node the tree node stands for: the element, the text
+// node, or the document. It is the zero node for a generated node (a list
+// marker or a drop-down's popup), which has no DOM node of its own.
+func (n Node) DOM() onehtml.Node {
+	if d := n.rec().dom; d >= 0 {
+		return n.t.doc.NodeAt(int(d))
+	}
+	return onehtml.Node{}
+}
+
+// IsGenerated reports whether the browser made the node up from layout.
+func (n Node) IsGenerated() bool { return n.rec().kind == kGenerated }
+
+// IsText reports whether the node is static text.
+func (n Node) IsText() bool { return n.rec().kind == kText }
+
+// Role returns the Core-AAM computed role: "button", "generic", "none",
+// "StaticText" for text, "RootWebArea" for the document. A node of an element
+// with no role of its own has the empty role unless it is ignored, when it is
+// "none".
+func (n Node) Role() string { return n.rec().role }
+
+// ChromeRole returns the role as Chrome reports it, including its internal
+// roles (LabelText, LayoutTable, ListMarker, ...); equal to [Node.Role] when
+// Chrome has no other name.
+func (n Node) ChromeRole() string {
+	if c := n.rec().chrome; c != "" {
+		return c
+	}
+	return n.rec().role
+}
+
+// Ignored reports whether the node is not exposed to assistive technology.
+func (n Node) Ignored() bool { return n.rec().ignored }
+
+// IgnoredReasons lists why a node is ignored, strongest first, using Chrome's
+// names (ariaHiddenElement, presentationalRole, uninteresting, ...).
+func (n Node) IgnoredReasons() []string { return n.rec().reasons }
+
+// Name returns the accessible name, white space collapsed.
+func (n Node) Name() string { return n.rec().name }
+
+// Description returns the accessible description.
+func (n Node) Description() string { return n.rec().desc }
+
+// Value returns the widget value (the text of a text field, the value of a
+// range, the selected option of a combo box) and whether the node has one.
+func (n Node) Value() (string, bool) { return n.rec().value, n.rec().hasVal }
+
+// Properties returns the states and properties the node states, under
+// Chrome's names, in a fixed order.
+func (n Node) Properties() []Property { return n.rec().props }
+
+// Property returns one property by name.
+func (n Node) Property(name string) (Property, bool) {
+	for _, p := range n.rec().props {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Property{}, false
+}
+
+// Depth returns the nesting depth of the node; the document is 0.
+func (n Node) Depth() int { return int(n.rec().depth) }
+
+// Parent returns the parent node, or the zero Node for the document.
+func (n Node) Parent() Node {
+	if n.id == 0 {
+		return Node{}
+	}
+	return Node{n.t, n.rec().parent}
+}
+
+// Children iterates the children in tree order, ignored ones included.
+func (n Node) Children() iter.Seq[Node] {
+	return func(yield func(Node) bool) {
+		for _, c := range n.rec().kids {
+			if !yield(Node{n.t, c}) {
+				return
+			}
+		}
+	}
+}
+
+// Exposed iterates the children as assistive technology sees them: an
+// ignored child is replaced by its own exposed children.
+func (n Node) Exposed() iter.Seq[Node] {
+	return func(yield func(Node) bool) {
+		type frame struct {
+			kids []int32
+			i    int
+		}
+		stack := []frame{{n.rec().kids, 0}}
+		for len(stack) > 0 {
+			f := &stack[len(stack)-1]
+			if f.i >= len(f.kids) {
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			c := Node{n.t, f.kids[f.i]}
+			f.i++
+			if c.rec().ignored {
+				stack = append(stack, frame{c.rec().kids, 0})
+				continue
+			}
+			if !yield(c) {
+				return
+			}
+		}
+	}
+}
+
+// PropKind is the type of a property value.
+type PropKind uint8
+
+// Property value kinds.
+const (
+	PropBool PropKind = iota
+	PropInt
+	PropNumber
+	PropString
+)
+
+// Property is one state or property of a node: Chrome's name and a typed
+// value. Tristate and token values are strings ("true", "false", "mixed",
+// "horizontal").
+type Property struct {
+	Name string
+	Kind PropKind
+	Bool bool
+	Num  float64
+	Str  string
+}
+
+func pBool(name string, v bool) Property   { return Property{Name: name, Kind: PropBool, Bool: v} }
+func pStr(name, v string) Property         { return Property{Name: name, Kind: PropString, Str: v} }
+func pInt(name string, v int) Property     { return Property{Name: name, Kind: PropInt, Num: float64(v)} }
+func pNum(name string, v float64) Property { return Property{Name: name, Kind: PropNumber, Num: v} }
+func pTri(name string, v string) Property  { return Property{Name: name, Kind: PropString, Str: v} }
+func (p Property) String() string {
+	switch p.Kind {
+	case PropBool:
+		if p.Bool {
+			return "true"
+		}
+		return "false"
+	case PropInt, PropNumber:
+		return formatNum(p.Num)
+	}
+	return p.Str
+}
+
+var _ = strings.TrimSpace
+
+// Position returns the position in set and the set size of a list item, tab,
+// option, radio button, menu item or tree item. ok is false for other nodes.
+func (n Node) Position() (pos, size int, ok bool) {
+	r := n.rec()
+	if r.pos == 0 {
+		return 0, 0, false
+	}
+	return int(r.pos), int(r.size), true
+}
