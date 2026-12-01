@@ -1,0 +1,403 @@
+package style
+
+import (
+	"sort"
+	"strings"
+	"sync"
+
+	"recursiveai.org/go/onehtml/internal/css"
+)
+
+// Context is what computing a style needs from outside: the viewport that
+// viewport units measure, the default font size, and the color scheme that
+// light-dark() and the system colors follow. The zero value is a 1280 x 720
+// light-scheme screen with a 16px default font size. Container query units
+// need layout and are not supported.
+type Context struct {
+	ViewportWidth, ViewportHeight float64
+	DefaultFontSize               float64
+	DarkScheme                    bool
+}
+
+func (c *Context) viewW() float64 {
+	if c != nil && c.ViewportWidth > 0 {
+		return c.ViewportWidth
+	}
+	return 1280
+}
+
+func (c *Context) viewH() float64 {
+	if c != nil && c.ViewportHeight > 0 {
+		return c.ViewportHeight
+	}
+	return 720
+}
+
+func (c *Context) defaultFS() float64 {
+	if c != nil && c.DefaultFontSize > 0 {
+		return c.DefaultFontSize
+	}
+	return 16
+}
+
+func (c *Context) dark() bool { return c != nil && c.DarkScheme }
+
+// hentry is one cascaded value of a property, with the one it displaced, so a
+// revert can step back to what a lower level of the cascade gave.
+type hentry struct {
+	d       *Declaration
+	v       value
+	prev    int32
+	pending bool // value of a shorthand holding var(): longhands are known only after substitution
+}
+
+// Style is the computed style of one element. It is built from the element's
+// winning declarations and its parent's Style; typed values are computed on
+// first read and cached. A Style is safe for concurrent reads.
+type Style struct {
+	id           uint64
+	ctx          *Context
+	parent, root *Style
+
+	hist       []hentry
+	last       map[Prop]int32
+	lastCustom map[string]int32
+
+	customs *customSet
+	// fontSize is the computed font-size in px and color the computed color,
+	// resolved when the style is built: em units and currentcolor need them
+	// everywhere, and holding them here keeps inheritance from walking the
+	// parent chain.
+	fontSize   float64
+	fontWeight float64
+	color      Color
+
+	mu    sync.Mutex
+	cache map[Prop]string
+}
+
+// Compute builds the style of an element. decls are its winning declarations in
+// ascending precedence: where two set the same property, the later one wins,
+// shorthands expanding into their longhands in place. parent is the parent
+// element's style, nil for the root element (or when styling a detached
+// element). ctx may be nil.
+func Compute(ctx *Context, parent *Style, decls []*Declaration) *Style {
+	s := &Style{id: styleIDs.Add(1), ctx: ctx, parent: parent}
+	if parent != nil {
+		s.root = parent.root
+	} else {
+		s.root = s
+	}
+	for _, d := range decls {
+		s.add(d)
+	}
+	s.initCustoms()
+	s.initFontSize()
+	s.initColor()
+	s.initFontWeight()
+	s.GetProp(pDisplay) // cached now so a child never recurses up the tree for it
+	return s
+}
+
+func (s *Style) push(p Prop, e hentry) {
+	if s.last == nil {
+		s.last = make(map[Prop]int32, 8)
+	}
+	if i, ok := s.last[p]; ok {
+		e.prev = i
+	} else {
+		e.prev = -1
+	}
+	s.hist = append(s.hist, e)
+	s.last[p] = int32(len(s.hist) - 1)
+}
+
+func (s *Style) add(d *Declaration) {
+	if d.Custom != "" {
+		if s.lastCustom == nil {
+			s.lastCustom = make(map[string]int32, 4)
+		}
+		e := hentry{d: d, v: d.val, prev: -1}
+		if i, ok := s.lastCustom[d.Custom]; ok {
+			e.prev = i
+		}
+		s.hist = append(s.hist, e)
+		s.lastCustom[d.Custom] = int32(len(s.hist) - 1)
+		return
+	}
+	p := d.Prop
+	if p == pAll {
+		// all resets every property but direction and unicode-bidi (Cascade 5 §3.1).
+		for q := Prop(1); int(q) < NumProps; q++ {
+			if n := q.Name(); n != "direction" && n != "unicode-bidi" && !q.IsShorthand() {
+				s.push(q, hentry{d: d, v: d.val})
+			}
+		}
+		return
+	}
+	if !p.IsShorthand() {
+		s.push(p, hentry{d: d, v: d.val})
+		return
+	}
+	if d.val.kw != wideNone {
+		for _, l := range p.leaves(nil) {
+			s.push(l, hentry{d: d, v: d.val})
+		}
+		return
+	}
+	if d.hasVar {
+		for _, l := range p.leaves(nil) {
+			s.push(l, hentry{d: d, v: d.val, pending: true})
+		}
+		return
+	}
+	if d.exp == nil {
+		// A shorthand without a grammar here: keep the value under its own name.
+		s.push(p, hentry{d: d, v: d.val})
+		return
+	}
+	for _, l := range d.exp {
+		s.push(l.p, hentry{d: d, v: l.v})
+	}
+}
+
+type resKind uint8
+
+const (
+	resInitial resKind = iota
+	resInherit
+	resValue
+)
+
+type resolved struct {
+	kind resKind
+	e    *hentry
+}
+
+func lowerRank(a, b *Declaration, layerToo bool) bool {
+	if a.Group != b.Group {
+		return a.Group < b.Group
+	}
+	return layerToo && a.Layer < b.Layer
+}
+
+// resolveHist finds the cascaded value at hist index idx, following revert and
+// revert-layer to the value a lower level gave (CSS Cascade 5 §7.3, §7.4).
+func (s *Style) resolveHist(idx int32, inherited bool) resolved {
+	unset := resolved{kind: resInitial}
+	if inherited {
+		unset.kind = resInherit
+	}
+	for steps := 0; idx >= 0 && steps <= len(s.hist); steps++ {
+		e := &s.hist[idx]
+		switch e.v.kw {
+		case wideNone:
+			return resolved{resValue, e}
+		case wideInitial:
+			return resolved{kind: resInitial}
+		case wideInherit:
+			return resolved{kind: resInherit}
+		case wideUnset:
+			return unset
+		case wideRevert, wideRevertLayer:
+			j := e.prev
+			for j >= 0 && !lowerRank(s.hist[j].d, e.d, e.v.kw == wideRevertLayer) {
+				j = s.hist[j].prev
+			}
+			idx = j
+		}
+	}
+	return unset
+}
+
+func (s *Style) resolve(p Prop) resolved {
+	idx, ok := s.last[p]
+	if !ok {
+		if p.Inherited() {
+			return resolved{kind: resInherit}
+		}
+		return resolved{kind: resInitial}
+	}
+	r := s.resolveHist(idx, p.Inherited())
+	if p == pColor && r.kind == resValue && !r.e.pending && r.e.v.hi == r.e.v.lo+1 &&
+		r.e.v.t.Kind(r.e.v.lo) == css.Ident && asciiEq(r.e.v.t.Value(r.e.v.lo), "currentcolor") {
+		return resolved{kind: resInherit} // color: currentcolor inherits (Color 4 §4.4)
+	}
+	return r
+}
+
+// Get returns the computed value of the property as the CSSOM serializes it
+// (getComputedStyle(el).getPropertyValue(name)). Custom properties are read by
+// their "--name"; the empty string means an unset or invalid custom property or
+// an unknown property.
+func (s *Style) Get(name string) string {
+	if len(name) >= 2 && name[0] == '-' && name[1] == '-' {
+		return s.Custom(name)
+	}
+	p, ok := Lookup(name)
+	if !ok {
+		return ""
+	}
+	return s.GetProp(p)
+}
+
+// GetProp is Get for a known property.
+func (s *Style) GetProp(p Prop) string {
+	s.mu.Lock()
+	if v, ok := s.cache[p]; ok {
+		s.mu.Unlock()
+		return v
+	}
+	s.mu.Unlock()
+	var out string
+	if p.IsShorthand() {
+		out = s.shorthandString(p)
+		s.mu.Lock()
+		if s.cache == nil {
+			s.cache = make(map[Prop]string, 8)
+		}
+		s.cache[p] = out
+		s.mu.Unlock()
+		return out
+	}
+	st := s
+	for {
+		r := st.resolve(p)
+		if r.kind == resInherit && st.parent != nil {
+			st = st.parent
+			continue
+		}
+		if r.kind == resValue {
+			if str, ok := st.finalString(p, r.e); ok {
+				out = str
+				break
+			}
+			// invalid at computed-value time: behaves as unset
+			if p.Inherited() && st.parent != nil {
+				st = st.parent
+				continue
+			}
+		}
+		out = st.initialString(p)
+		break
+	}
+	s.mu.Lock()
+	if s.cache == nil {
+		s.cache = make(map[Prop]string, 8)
+	}
+	s.cache[p] = out
+	s.mu.Unlock()
+	return out
+}
+
+// Parent returns the parent element's style (nil for the root).
+func (s *Style) Parent() *Style { return s.parent }
+
+// FontSize returns the computed font-size in px.
+func (s *Style) FontSize() float64 { return s.fontSize }
+
+// Color returns the computed color property.
+func (s *Style) Color() Color { return s.color }
+
+// DeclaredProps returns the properties some declaration set on this element
+// (not inherited ones), in table order.
+func (s *Style) DeclaredProps() []Prop {
+	out := make([]Prop, 0, len(s.last))
+	for p := range s.last {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+var (
+	valStyle     *Style
+	valStyleOnce sync.Once
+)
+
+// validationStyle is a root style with no declarations, used to check typed
+// values when a declaration is built.
+func validationStyle() *Style {
+	valStyleOnce.Do(func() {
+		valStyle = Compute(nil, nil, nil)
+	})
+	return valStyle
+}
+
+// initialString is the computed value of p when nothing sets it.
+func (s *Style) initialString(p Prop) string {
+	switch p {
+	case pColor:
+		return s.systemColor("canvastext").String()
+	}
+	txt := p.Initial()
+	if p.Name() == "font-family" {
+		txt = "serif"
+	}
+	if isProse(txt) {
+		return ""
+	}
+	v, ok := textValue(txt)
+	if !ok {
+		return ""
+	}
+	if str, ok := s.computeValue(p, v); ok {
+		return str
+	}
+	return ""
+}
+
+// isProse reports whether a table "initial value" is a sentence rather than a value.
+func isProse(s string) bool {
+	if s == "" {
+		return true
+	}
+	for _, pre := range []string{"see ", "depends", "n/a", "N/A", "per ", "same ", "as ", "not ", "missing", "computed", "the ", "implementation", "UA", "user agent", "(none)", "varies", "specified"} {
+		if strings.HasPrefix(s, pre) {
+			return true
+		}
+	}
+	return strings.Contains(s, " the ") || strings.Contains(s, "depends")
+}
+
+// shorthandString serializes a shorthand from its longhands' computed values the
+// way CSSOM does for the shorthands with a grammar here: box shorthands in their
+// shortest 1-4 value form, pairs as one value when both are equal. For a
+// shorthand without a grammar it reports the text as declared, if any.
+func (s *Style) shorthandString(p Prop) string {
+	name := p.Name()
+	ls := p.Longhands()
+	switch {
+	case box4[name] && len(ls) >= 4:
+		a, b, c, d := s.GetProp(ls[0]), s.GetProp(ls[1]), s.GetProp(ls[2]), s.GetProp(ls[3])
+		switch {
+		case a == b && b == c && c == d:
+			return a
+		case b == d && a == c:
+			return a + " " + b
+		case b == d:
+			return a + " " + b + " " + c
+		}
+		return a + " " + b + " " + c + " " + d
+	case pair2[name] && len(ls) >= 2:
+		a, b := s.GetProp(ls[0]), s.GetProp(ls[1])
+		if a == b {
+			return a
+		}
+		return a + " " + b
+	}
+	st := s
+	for st != nil {
+		if i, ok := st.last[p]; ok {
+			if r := st.resolveHist(i, p.Inherited()); r.kind == resValue {
+				return serializeTokens(r.e.v.t, r.e.v.lo, r.e.v.hi)
+			}
+			break
+		}
+		if !p.Inherited() {
+			break
+		}
+		st = st.parent
+	}
+	return ""
+}
