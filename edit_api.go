@@ -15,6 +15,16 @@ const (
 	opUnwrap
 	opReplace
 	opRemove
+	opSetStyle
+	opRemoveStyle
+	opSetDeclaration
+	opRemoveDeclaration
+	opInsertRuleBefore
+	opInsertRuleAfter
+	opInsertRuleEndOf
+	opAppendRule
+	opRemoveRule
+	opReplaceRule
 )
 
 // Edit is one operation on one node of a snapshot, made with one of the
@@ -26,8 +36,13 @@ type Edit struct {
 	op     editOp
 	target Node
 	name   string // attribute name
-	text   string // attribute value, text, or markup
+	text   string // attribute value, text, markup, css or a property value
 	count  int
+
+	prop      string // property of a style or declaration edit
+	important bool
+	rule      Rule        // target of a stylesheet edit
+	sheet     *Stylesheet // stylesheet of AppendRule
 }
 
 // SetAttribute sets an attribute of an element; see [Editor.SetAttribute].
@@ -81,9 +96,24 @@ func ReplaceWithHTML(n Node, html string) Edit {
 // RemoveNode removes n from the tree; see [Editor.Remove].
 func RemoveNode(n Node) Edit { return Edit{op: opRemove, target: n} }
 
-// Apply makes the edit through e.
+// SetStyle sets a property in the style attribute of an element, editing
+// only that declaration: it replaces the value of the last declaration of the
+// property or appends one. !important is kept only when important is true.
+func SetStyle(el Node, property, value string, important bool) Edit {
+	return Edit{op: opSetStyle, target: el, prop: property, text: value, important: important}
+}
+
+// RemoveStyle removes every declaration of the property from the style
+// attribute of an element; it changes nothing when there is none.
+func RemoveStyle(el Node, property string) Edit {
+	return Edit{op: opRemoveStyle, target: el, prop: property}
+}
+
+// Apply makes the edit through e. Stylesheet edits are for [Rewrite].
 func (x Edit) Apply(e *Editor) error {
 	switch x.op {
+	case opSetStyle, opRemoveStyle:
+		return e.editStyle(x)
 	case opSetAttribute:
 		return e.SetAttribute(x.target, x.name, x.text)
 	case opRemoveAttribute:
