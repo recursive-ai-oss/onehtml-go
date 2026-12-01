@@ -1010,6 +1010,15 @@ func (p *parser) bodyEnd() bool {
 				break
 			}
 		}
+		// The element stays open (the tree builder goes on in "after body"),
+		// but the end tag is its end tag: record where it is.
+		for _, n := range p.stack {
+			r := &p.doc.nodes[n]
+			if r.ns == HTML && r.name == p.tag && r.end < 0 && r.start >= 0 {
+				r.closeStart, r.end = int32(p.tok.start), int32(p.tok.end)
+				r.flags |= flagHasEndTag
+			}
+		}
 		p.mode = imAfterBody
 		return p.tag == atom.Html
 	case atom.Address, atom.Article, atom.Aside, atom.Blockquote, atom.Button, atom.Center, atom.Details,

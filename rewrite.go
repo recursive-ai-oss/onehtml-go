@@ -81,11 +81,6 @@ func (r *RewriteResult) Applied() bool {
 	return true
 }
 
-type sheetJob struct {
-	s     *Stylesheet
-	edits []int
-}
-
 type rewriter struct {
 	d       *Document
 	edits   []Edit
@@ -411,11 +406,6 @@ func (rw *rewriter) workingTree(include []bool) (*Document, *editFail, int) {
 	return ed.Document(), nil, 0
 }
 
-type spliceSet struct {
-	sp   []splice
-	home map[int]int32
-}
-
 // splicesFor gathers the fine splices of the included edits.
 func (rw *rewriter) splicesFor(include []bool, w *Document) (map[int][]splice, map[int]bool, *editFail, int) {
 	out := map[int][]splice{}
@@ -639,17 +629,16 @@ func (rw *rewriter) verify(out []byte, w *Document) bool {
 
 func (rw *rewriter) rewriteDocument() ([]byte, []EditedRange, *editFail, int) {
 	n := len(rw.edits)
-	include := make([]bool, n)
-	for i := range include {
-		include[i] = true
-	}
-	levels := make([]int, n)
+	// Edits of linked stylesheets are not edits of the document.
+	docEdit := make([]bool, n)
 	touchedDoc := false
 	for i := range rw.edits {
-		if !isSheetOp(rw.edits[i].op) || rw.edits[i].rule.s != nil && rw.edits[i].rule.s.owner != nil || rw.edits[i].sheet != nil && rw.edits[i].sheet.owner != nil {
-			touchedDoc = true
-		}
+		e := &rw.edits[i]
+		docEdit[i] = !isSheetOp(e.op) || e.rule.s != nil && e.rule.s.owner != nil || e.op == opAppendRule && e.sheet != nil && e.sheet.owner != nil
+		touchedDoc = touchedDoc || docEdit[i]
 	}
+	include := append([]bool(nil), docEdit...)
+	levels := make([]int, n)
 	if !touchedDoc {
 		return append([]byte(nil), rw.d.source...), nil, nil, 0
 	}
@@ -665,6 +654,9 @@ func (rw *rewriter) rewriteDocument() ([]byte, []EditedRange, *editFail, int) {
 		include[i] = false
 	}
 	for k := 0; k < n; k++ {
+		if !docEdit[k] {
+			continue
+		}
 		include[k] = true
 		for {
 			out, _, w, f, at = rw.build(include, levels)
@@ -684,9 +676,7 @@ func (rw *rewriter) rewriteDocument() ([]byte, []EditedRange, *editFail, int) {
 			levels[k]++
 		}
 	}
-	for i := range include {
-		include[i] = true
-	}
+	copy(include, docEdit)
 	out, ranges, w, f, at = rw.build(include, levels)
 	if f != nil {
 		return nil, nil, f, at

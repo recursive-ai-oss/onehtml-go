@@ -1,7 +1,6 @@
 package onehtml
 
 import (
-	"errors"
 	"iter"
 	"strings"
 
@@ -334,5 +333,3 @@ func itoa(n int) string {
 	}
 	return string(b[i:])
 }
-
-var errStyle = errors.New("onehtml: stylesheet edit refused")
