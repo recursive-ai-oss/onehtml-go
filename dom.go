@@ -153,6 +153,8 @@ const (
 	flagSelfClosing                   // the start tag ended with a solidus
 	flagHasEndTag                     // an end tag in the source closed the element
 	flagOpen                          // on the parser\'s stack of open elements
+	flagEdited                        // attributes or text changed by an edit
+	flagMoved                         // placed where it is by an edit
 )
 
 // node is one record of the arena; Node handles refer to records by index.
@@ -213,6 +215,9 @@ type Document struct {
 	fragment  bool
 	errors    []ParseError
 	errCount  int
+
+	lin *lineage // shared by every snapshot derived from one parse
+	gen int      // number of commits since the parse
 }
 
 // Node is a handle to a node of a [Document]. Handles are small values;
@@ -231,6 +236,17 @@ func (d *Document) h(id int32) Node {
 }
 
 func (n Node) rec() *node { return &n.doc.nodes[n.id] }
+
+// Index returns the node's position in its document's arena. Snapshots made
+// by successive commits keep a surviving node's index and never reuse the
+// index of a removed one, so it can key side tables across a chain of
+// snapshots; it is not an index among siblings. It is -1 for the zero Node.
+func (n Node) Index() int {
+	if n.doc == nil {
+		return -1
+	}
+	return int(n.id)
+}
 
 // Valid reports whether n refers to a node.
 func (n Node) Valid() bool { return n.doc != nil }
