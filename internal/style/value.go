@@ -66,16 +66,6 @@ func (v value) text() string { return v.t.Text(v.lo, v.hi) }
 
 func (v value) empty() bool { return v.hi <= v.lo }
 
-// hasVar reports whether any token in the range is a var() function.
-func hasVarFn(t *css.Tokens, lo, hi int) bool {
-	for i := lo; i < hi; i++ {
-		if t.Kind(i) == css.Function && asciiEq(t.Value(i), "var") {
-			return true
-		}
-	}
-	return false
-}
-
 // serializeTokens writes a token range the way untyped values are reported:
 // whitespace runs collapsed to one space, commas followed by one space,
 // strings in double quotes, url() with a quoted argument, comments dropped

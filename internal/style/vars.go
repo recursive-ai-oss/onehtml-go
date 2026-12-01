@@ -41,6 +41,7 @@ func (s *Style) CustomNames() []string {
 type customNode struct {
 	name string
 	e    *hentry
+	idx  int32
 	deps []int
 }
 
@@ -73,31 +74,40 @@ func (s *Style) initCustoms() {
 	var nodes []customNode
 	index := map[string]int{}
 	for _, n := range names {
-		r := s.resolveHist(s.lastCustom[n], true)
+		r := s.resolveHist(s.lastCustom[n], true, false)
 		switch r.kind {
 		case resInitial:
 			delete(vals, n)
 		case resValue:
 			index[n] = len(nodes)
-			nodes = append(nodes, customNode{name: n, e: r.e})
+			nodes = append(nodes, customNode{name: n, e: r.e, idx: r.idx})
+			// Until its own turn comes the name holds nothing: a fallback
+			// that reaches it early must not see the inherited value.
+			delete(vals, n)
 		}
 	}
+	depBudget := Limits.MaxStyleSubstituted
 	for i := range nodes {
 		v := nodes[i].e.v
 		for j := v.lo; j < v.hi; j++ {
 			if v.t.Kind(j) != css.Function || !asciiEq(v.t.Value(j), "var") {
 				continue
 			}
+			// Only the name is a dependency: what a fallback refers to does not
+			// make a cycle, because the fallback runs only when the name has no
+			// value (Variables 1 §2.2, §3.1).
 			lo, hi := v.t.Inner(j)
-			lo = v.t.SkipWS(lo, hi)
-			if lo < hi && v.t.Kind(lo) == css.Ident {
-				if k, ok := index[v.t.Value(lo)]; ok {
+			env := substEnv{st: s, budget: &depBudget}
+			if name, _ := env.varName(v.t, lo, hi); name != "" {
+				if k, ok := index[name]; ok {
 					nodes[i].deps = append(nodes[i].deps, k)
 				}
 			}
+			j = v.t.Next(j) - 1
 		}
 	}
 	budget := Limits.MaxStyleSubstituted
+	env := substEnv{vars: vals, budget: &budget, st: s}
 	for _, comp := range sccs(nodes) {
 		cyclic := len(comp) > 1
 		if !cyclic {
@@ -110,18 +120,63 @@ func (s *Style) initCustoms() {
 		for _, k := range comp {
 			n := &nodes[k]
 			if cyclic {
-				delete(vals, n.name)
 				continue
 			}
-			text, ok := substitute(n.e.v.t, n.e.v.lo, n.e.v.hi, vals, &budget)
-			if !ok {
-				delete(vals, n.name)
-				continue
-			}
-			vals[n.name] = strings.TrimSpace(text)
+			s.setCustom(vals, inherited, n, &env)
 		}
 	}
 	s.customs = &customSet{vals}
+}
+
+// setCustom computes one custom property from its winning declaration. A
+// substitution may leave a CSS-wide keyword (a var() fallback can be one), which
+// then acts as if it had been declared (Cascade 5 §7.3).
+func (s *Style) setCustom(vals, inherited map[string]string, n *customNode, env *substEnv) {
+	e := n.e
+	for steps := 0; steps <= len(s.hist); steps++ {
+		text, ok := substitute(e.v.t, e.v.lo, e.v.hi, env)
+		if !ok {
+			delete(vals, n.name)
+			return
+		}
+		text = strings.TrimSpace(text)
+		kw := wideNone
+		if v, ok := textValue(text); ok {
+			kw = v.kw
+		}
+		switch kw {
+		case wideNone:
+			vals[n.name] = text
+			return
+		case wideInitial:
+			delete(vals, n.name)
+			return
+		case wideInherit, wideUnset:
+			if v, ok := inherited[n.name]; ok {
+				vals[n.name] = v
+			} else {
+				delete(vals, n.name)
+			}
+			return
+		}
+		// revert, revert-layer: take what a lower level gave.
+		r := s.resolveHist(s.revertTarget(e, kw == wideRevertLayer), true, false)
+		switch r.kind {
+		case resValue:
+			e = r.e
+		case resInherit:
+			if v, ok := inherited[n.name]; ok {
+				vals[n.name] = v
+			} else {
+				delete(vals, n.name)
+			}
+			return
+		default:
+			delete(vals, n.name)
+			return
+		}
+	}
+	delete(vals, n.name)
 }
 
 // sccs returns the strongly connected components of the graph, dependencies
@@ -187,149 +242,4 @@ func sccs(nodes []customNode) [][]int {
 		}
 	}
 	return out
-}
-
-type substFrame struct {
-	t         *css.Tokens
-	i, hi     int
-	prevEnd   int32
-	fallbackF bool
-}
-
-func nameByte(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.' || c == '%' || c == '#' || c >= 0x80
-}
-
-// substitute replaces every var() in [lo, hi) with the custom property's value
-// or, when it has none, its fallback (Variables 1 §3.1). Fallbacks may hold
-// var() themselves; they run on the same explicit stack. It reports false when
-// a var() has neither a value nor a fallback, or when a limit is exceeded.
-// budget is the text the caller still allows itself in total.
-func substitute(t *css.Tokens, lo, hi int, vars map[string]string, budget *int) (string, bool) {
-	var sb strings.Builder
-	visits := 0
-	frames := []substFrame{{t: t, i: lo, hi: hi, prevEnd: -1}}
-	write := func(s string) bool {
-		if s == "" {
-			return true
-		}
-		if sb.Len() > 0 && nameByte(s[0]) {
-			cur := sb.String()
-			if nameByte(cur[len(cur)-1]) {
-				sb.WriteString("/**/")
-			}
-		}
-		sb.WriteString(s)
-		if sb.Len() > Limits.MaxSubstituted {
-			return false
-		}
-		*budget -= len(s)
-		return *budget >= 0
-	}
-	for len(frames) > 0 {
-		f := &frames[len(frames)-1]
-		if f.i >= f.hi {
-			frames = frames[:len(frames)-1]
-			continue
-		}
-		visits++
-		if visits > Limits.MaxTokenVisits {
-			return "", false
-		}
-		tk := f.t
-		i := f.i
-		tok := &tk.Toks[i]
-		if tok.Kind == css.Function && asciiEq(tk.Value(i), "var") {
-			ilo, ihi := tk.Inner(i)
-			ilo = tk.SkipWS(ilo, ihi)
-			name := ""
-			if ilo < ihi && tk.Kind(ilo) == css.Ident {
-				name = tk.Value(ilo)
-			}
-			f.i = tk.Next(i)
-			f.prevEnd = tk.Toks[f.i-1].End
-			if v, ok := vars[name]; ok {
-				if !write(v) {
-					return "", false
-				}
-				continue
-			}
-			c := ilo + 1
-			for c < ihi && tk.Kind(c) != css.Comma {
-				c = tk.Next(c)
-			}
-			if c >= ihi {
-				return "", false
-			}
-			flo := tk.SkipWS(c+1, ihi)
-			frames = append(frames, substFrame{t: tk, i: flo, hi: ihi, prevEnd: -1, fallbackF: true})
-			continue
-		}
-		f.i++
-		if tok.Kind == css.Whitespace {
-			if !write(tk.Raw(i)) {
-				return "", false
-			}
-			f.prevEnd = tok.End
-			continue
-		}
-		if f.prevEnd >= 0 && tok.Start > f.prevEnd {
-			// A comment sat here: keep the tokens apart.
-			if sb.Len() > 0 && sb.String()[sb.Len()-1] != ' ' {
-				sb.WriteString("/**/")
-			}
-		}
-		f.prevEnd = tok.End
-		if !write(tk.Raw(i)) {
-			return "", false
-		}
-	}
-	return sb.String(), true
-}
-
-// effective returns the value a cascaded entry has once var() is substituted
-// (and a pending shorthand is expanded). It reports false when the declaration
-// is invalid at computed-value time.
-func (s *Style) effective(p Prop, e *hentry) (value, bool) {
-	if !e.pending && !e.d.hasVar {
-		return e.v, true
-	}
-	vars := map[string]string(nil)
-	if s.customs != nil {
-		vars = s.customs.vals
-	}
-	budget := Limits.MaxStyleSubstituted
-	text, ok := substitute(e.v.t, e.v.lo, e.v.hi, vars, &budget)
-	if !ok {
-		return value{}, false
-	}
-	v, ok := textValue(strings.TrimSpace(text))
-	if !ok || v.empty() || v.kw != wideNone {
-		return value{}, false
-	}
-	if !e.pending {
-		return v, true
-	}
-	exp, ok := expandShorthand(e.d.Prop, v)
-	if !ok {
-		return value{}, false
-	}
-	for _, l := range exp {
-		if l.p == p {
-			if l.v.kw != wideNone {
-				return value{}, false
-			}
-			return l.v, true
-		}
-	}
-	return value{}, false
-}
-
-// finalString computes the serialized computed value of p from a cascaded entry.
-func (s *Style) finalString(p Prop, e *hentry) (string, bool) {
-	v, ok := s.effective(p, e)
-	if !ok {
-		return "", false
-	}
-	return s.computeValue(p, v)
 }
