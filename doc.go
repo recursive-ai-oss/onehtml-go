@@ -53,6 +53,16 @@
 // parse fail with a [*LimitError] (which matches [ErrLimit] with errors.Is).
 // Nothing is fetched and no script is run: scripts are inert text.
 //
+// # Selectors
+//
+// [Node.Select], [Node.Matches] and [Node.Closest] take Selectors Level 4
+// text; [CompileSelector] compiles it once for reuse, and [Matcher] is the
+// low-level interface the cascade drives. Matching follows HTML (ASCII
+// case-insensitive type and attribute names, the HTML pseudo-classes such as
+// :checked, :disabled, :lang(), :dir() and :valid) and never recurses on
+// document depth. :hover, :focus and the other interaction states match only
+// when the caller supplies them with [WithState].
+//
 // # Serialization
 //
 // [Node.OuterHTML] and [Node.InnerHTML] implement the standard's HTML

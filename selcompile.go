@@ -1,0 +1,141 @@
+package onehtml
+
+import (
+	"recursiveai.org/go/onehtml/internal/atom"
+	"recursiveai.org/go/onehtml/internal/selector"
+)
+
+// The compiled form of a selector. It is built once from the parser's AST and
+// carries what matching would otherwise recompute for every element: folded
+// names, static atoms and the facts that let :has() use its caches.
+
+type cList struct {
+	items []*cComplex
+}
+
+// fast kinds of a relative selector (see matcher.hasFast).
+const (
+	fastNone uint8 = iota
+	fastDesc       // :has(<compound>): a descendant matches
+	fastSub        // :has(~ <compound>): a later sibling matches
+)
+
+type cComplex struct {
+	comps  []cCompound
+	spec   Specificity
+	never  bool             // invalid forgiving item, "||", or a nesting that cannot match
+	pseudo *selector.Simple // the pseudo-element the selector ends in, kept out of comps
+	fast   uint8
+	scoped bool // mentions :scope or &
+}
+
+type cCompound struct {
+	comb    selector.Combinator
+	simples []cSimple
+}
+
+type cSimple struct {
+	*selector.Simple
+	lname  string    // ASCII-lower-case Name
+	atom   atom.Atom // static atom of Name, or 0
+	latom  atom.Atom // static atom of lname, or 0
+	lvalue string    // ASCII-lower-case Value
+	sub    *cList
+	ntype  bool // the -of-type pseudo-classes: positions count same-type siblings only
+}
+
+type compiler struct{}
+
+func (c *compiler) list(l *selector.List) *cList {
+	out := &cList{items: make([]*cComplex, len(l.Items))}
+	for i := range l.Items {
+		out.items[i] = c.complex(&l.Items[i])
+	}
+	return out
+}
+
+func (c *compiler) complex(x *selector.Complex) *cComplex {
+	out := &cComplex{spec: x.Specificity, never: x.Invalid}
+	out.comps = make([]cCompound, len(x.Compounds))
+	for i := range x.Compounds {
+		src := &x.Compounds[i]
+		cc := &out.comps[i]
+		cc.comb = src.Comb
+		if src.Comb == selector.CombColumn {
+			out.never = true
+		}
+		cc.simples = make([]cSimple, 0, len(src.Simples))
+		for j := range src.Simples {
+			s := &src.Simples[j]
+			if s.Kind == selector.KindPseudoElement {
+				// Only the last compound may carry one; the parser enforces it.
+				out.pseudo = s
+				continue
+			}
+			cs := c.simple(s)
+			if cs.scopedSimple() {
+				out.scoped = true
+			}
+			cc.simples = append(cc.simples, cs)
+			if cs.sub != nil {
+				for _, it := range cs.sub.items {
+					if it.scoped {
+						out.scoped = true
+					}
+				}
+			}
+		}
+	}
+	if x.Relative && len(out.comps) == 1 && len(out.comps[0].simples) > 0 {
+		switch out.comps[0].comb {
+		case selector.CombDescendant:
+			out.fast = fastDesc
+		case selector.CombSubsequentSibling:
+			out.fast = fastSub
+		}
+	}
+	return out
+}
+
+func (s *cSimple) scopedSimple() bool {
+	return s.Kind == selector.KindNesting || (s.Kind == selector.KindPseudoClass && s.Class == selector.PseudoScope)
+}
+
+func (c *compiler) simple(s *selector.Simple) cSimple {
+	cs := cSimple{Simple: s}
+	switch s.Kind {
+	case selector.KindID, selector.KindClass:
+		cs.lname = asciiLowerString(s.Name) // for quirks mode, which folds both
+	case selector.KindType, selector.KindAttribute:
+		cs.lname = asciiLowerString(s.Name)
+		cs.atom = atom.LookupString(s.Name)
+		cs.latom = atom.LookupString(cs.lname)
+		if s.Kind == selector.KindAttribute {
+			cs.lvalue = asciiLowerString(s.Value)
+		}
+	case selector.KindPseudoClass:
+		switch s.Class {
+		case selector.PseudoNthOfType, selector.PseudoLastOfType, selector.PseudoFirstOfType, selector.PseudoOnlyOfType, selector.PseudoNthLastOfType:
+			cs.ntype = true
+		}
+	}
+	if s.Sub != nil && s.Kind == selector.KindPseudoClass {
+		cs.sub = c.list(s.Sub)
+	}
+	return cs
+}
+
+// asciiLowerString folds ASCII upper case only, as the selector and HTML
+// specifications ask for.
+func asciiLowerString(s string) string {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; 'A' <= c && c <= 'Z' {
+			b := []byte(s)
+			for j := i; j < len(b); j++ {
+				b[j] = lowerASCII(b[j])
+			}
+			return string(b)
+		}
+	}
+	return s
+}
