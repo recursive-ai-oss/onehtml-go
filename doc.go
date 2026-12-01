@@ -45,6 +45,24 @@
 // Comparisons the standard defines as ASCII case-insensitive ([Node.Attribute],
 // [Node.Is]) fold ASCII only.
 //
+// # Editing
+//
+// A [Document] never changes. [Document.Apply] takes a list of [Edit] values
+// (set or remove an attribute, replace text, insert, append, prepend, wrap,
+// unwrap, replace or remove nodes, with markup parsed in the target's
+// context) and returns a new snapshot, or fails with an [*EditError] and
+// applies nothing. [Document.Edit] returns an [Editor] for building edits up
+// node by node and committing them. A commit copies the node records (one
+// memory copy) and shares everything else with the snapshot before it: the
+// source, the decoded text, the source map and the attribute records. Handles
+// into an older snapshot go on reading that snapshot. Each commit returns a
+// [ChangeSet]: the net added, removed, moved, re-parented, re-attributed and
+// re-texted nodes, with the attributes that differ, and the ranges of the
+// original input the edits made stale. Surviving nodes keep their
+// [Node.Index], so a consumer can carry per-node results across snapshots.
+// Edited nodes keep their original source ranges; [Node.Edited] and
+// [Node.Moved] say where the tree no longer matches them.
+//
 // # Hostile input
 //
 // No input makes the parser panic or run unboundedly. [Limits] bound input

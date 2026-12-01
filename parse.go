@@ -206,7 +206,7 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, 
 
 func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *FragmentContext) (*Document, *parser) {
 	text, omap := encoding.Decode(enc, src)
-	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting}
+	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, lin: &lineage{}}
 	// Rough sizing: most documents have a node per few dozen bytes.
 	d.nodes = make([]node, 0, 16+len(text)/32)
 	d.newNode(DocumentNode)

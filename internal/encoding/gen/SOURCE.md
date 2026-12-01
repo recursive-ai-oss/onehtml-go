@@ -2,7 +2,7 @@
 
 `encodings.json` and `indexes.json` are the machine-readable data of the WHATWG Encoding Standard,
 fetched on 2026-12-01 from <https://encoding.spec.whatwg.org/encodings.json> and
-<https://encoding.spec.whatwg.org/indexes.json>. The standard's data is published under CC0.
+<https://encoding.spec.whatwg.org/indexes.json>. The standard's text and data are published under CC BY 4.0 (BSD-3-Clause for code), see `THIRD-PARTY-NOTICES.md`.
 
 | File | SHA-256 |
 |---|---|

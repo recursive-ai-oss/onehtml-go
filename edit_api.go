@@ -1,0 +1,160 @@
+package onehtml
+
+// editOp names an operation of the edit list.
+type editOp uint8
+
+const (
+	opSetAttribute editOp = iota + 1
+	opRemoveAttribute
+	opReplaceText
+	opInsertBefore
+	opInsertAfter
+	opPrepend
+	opAppend
+	opWrap
+	opUnwrap
+	opReplace
+	opRemove
+)
+
+// Edit is one operation on one node of a snapshot, made with one of the
+// constructors below and applied, with others, by [Document.Apply]. The
+// operations are those of the family's edit list that work on the tree;
+// edits of style attributes and stylesheets are made by setting the
+// attribute or, for stylesheet text, with a separate editor.
+type Edit struct {
+	op     editOp
+	target Node
+	name   string // attribute name
+	text   string // attribute value, text, or markup
+	count  int
+}
+
+// SetAttribute sets an attribute of an element; see [Editor.SetAttribute].
+func SetAttribute(el Node, name, value string) Edit {
+	return Edit{op: opSetAttribute, target: el, name: name, text: value}
+}
+
+// RemoveAttribute removes an attribute of an element; see
+// [Editor.RemoveAttribute].
+func RemoveAttribute(el Node, name string) Edit {
+	return Edit{op: opRemoveAttribute, target: el, name: name}
+}
+
+// ReplaceText replaces the data of a text or comment node, or all the
+// children of an element with one text node; see [Editor.ReplaceText].
+func ReplaceText(n Node, text string) Edit { return Edit{op: opReplaceText, target: n, text: text} }
+
+// InsertHTMLBefore inserts parsed markup before n; see
+// [Editor.InsertHTMLBefore].
+func InsertHTMLBefore(n Node, html string) Edit {
+	return Edit{op: opInsertBefore, target: n, text: html}
+}
+
+// InsertHTMLAfter inserts parsed markup after n; see [Editor.InsertHTMLAfter].
+func InsertHTMLAfter(n Node, html string) Edit {
+	return Edit{op: opInsertAfter, target: n, text: html}
+}
+
+// PrependHTML inserts parsed markup as the first children of an element; see
+// [Editor.PrependHTML].
+func PrependHTML(el Node, html string) Edit { return Edit{op: opPrepend, target: el, text: html} }
+
+// AppendHTML inserts parsed markup as the last children of an element; see
+// [Editor.AppendHTML].
+func AppendHTML(el Node, html string) Edit { return Edit{op: opAppend, target: el, text: html} }
+
+// WrapHTML wraps count siblings from n in the one element html describes;
+// see [Editor.WrapHTML].
+func WrapHTML(n Node, count int, html string) Edit {
+	return Edit{op: opWrap, target: n, count: count, text: html}
+}
+
+// Unwrap replaces an element with its children; see [Editor.Unwrap].
+func Unwrap(el Node) Edit { return Edit{op: opUnwrap, target: el} }
+
+// ReplaceWithHTML replaces n with parsed markup; see [Editor.ReplaceWithHTML].
+func ReplaceWithHTML(n Node, html string) Edit {
+	return Edit{op: opReplace, target: n, text: html}
+}
+
+// RemoveNode removes n from the tree; see [Editor.Remove].
+func RemoveNode(n Node) Edit { return Edit{op: opRemove, target: n} }
+
+// Apply makes the edit through e.
+func (x Edit) Apply(e *Editor) error {
+	switch x.op {
+	case opSetAttribute:
+		return e.SetAttribute(x.target, x.name, x.text)
+	case opRemoveAttribute:
+		return e.RemoveAttribute(x.target, x.name)
+	case opReplaceText:
+		return e.ReplaceText(x.target, x.text)
+	case opInsertBefore:
+		return e.InsertHTMLBefore(x.target, x.text)
+	case opInsertAfter:
+		return e.InsertHTMLAfter(x.target, x.text)
+	case opPrepend:
+		return e.PrependHTML(x.target, x.text)
+	case opAppend:
+		return e.AppendHTML(x.target, x.text)
+	case opWrap:
+		return e.WrapHTML(x.target, x.count, x.text)
+	case opUnwrap:
+		return e.Unwrap(x.target)
+	case opReplace:
+		return e.ReplaceWithHTML(x.target, x.text)
+	case opRemove:
+		return e.Remove(x.target)
+	}
+	return editErr("edit", "the zero Edit does nothing; use a constructor")
+}
+
+// Apply makes the edits in order on a copy of d and returns the new
+// snapshot with the net [ChangeSet]. All of them apply or none does: on the
+// first refusal it returns an [*EditError] carrying the index of the edit,
+// and d, which is never changed in any case, is all there is. Targets are
+// nodes of d; edits that build on nodes an earlier edit made go through an
+// [Editor]. With no net change the new document is d itself.
+func (d *Document) Apply(edits ...Edit) (*Document, *ChangeSet, error) {
+	ed := d.Edit()
+	for i, x := range edits {
+		if err := x.Apply(ed); err != nil {
+			ed.Discard()
+			if ee, ok := err.(*EditError); ok {
+				ee.Index = i
+			} else {
+				err = &EditError{Index: i, Op: "edit", Reason: "failed", Err: err}
+			}
+			return nil, nil, err
+		}
+	}
+	cs := ed.Commit()
+	return cs.New, cs, nil
+}
+
+// NodeAt returns the node with the given [Node.Index] in d, or the zero Node
+// when there is none. It finds a node again in a later snapshot, since a
+// surviving node keeps its index across commits.
+func (d *Document) NodeAt(index int) Node {
+	if index < 0 || index >= len(d.nodes) {
+		return Node{}
+	}
+	return Node{d, int32(index)}
+}
+
+// Generation returns the number of commits behind this snapshot: 0 for a
+// parsed document.
+func (d *Document) Generation() int { return d.gen }
+
+// Edited reports whether an edit changed the node's own attributes or
+// character data since the parse. Source ranges of an edited node still
+// describe the original text; an edited element's attributes without a
+// [Attr.Span] are the ones the edits wrote.
+func (n Node) Edited() bool { return n.doc != nil && n.rec().flags&flagEdited != 0 }
+
+// Moved reports whether an edit placed the node, which has source text,
+// under a parent: its source range is where it was in the original input,
+// not where it is in the tree. Nodes an edit created have no source and are
+// not reported.
+func (n Node) Moved() bool { return n.doc != nil && n.rec().flags&flagMoved != 0 }
