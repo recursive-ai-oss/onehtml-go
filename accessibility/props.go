@@ -148,7 +148,7 @@ func (t *AXTree) fillProps(ax *axNode, n onehtml.Node) {
 	// editable
 	if ed := t.editableState(n); ed != "" && !t.insideDisabledField(n) {
 		add(pStr("editable", ed))
-	} else if (name == "input" || name == "textarea") && t.isTextField(n, role) && !t.isDisabledNative(n) && !n.Has("readonly") {
+	} else if t.isNativeTextField(n, typ) && t.isTextField(n, role) {
 		add(pStr("editable", "plaintext"))
 	}
 	if ignored {
@@ -165,7 +165,7 @@ func (t *AXTree) fillProps(ax *axNode, n onehtml.Node) {
 	if ks := t.keyshortcuts(n); ks != "" {
 		add(pStr("keyshortcuts", ks))
 	}
-	if rd := trimSpace(attrOr(n, "aria-roledescription")); rd != "" && role != "generic" && role != "none" && role != "" {
+	if rd := attrOr(n, "aria-roledescription"); trimSpace(rd) != "" && role != "generic" && role != "none" && role != "" {
 		add(pStr("roledescription", latin1Bytes(rd)))
 	}
 	// live regions
@@ -203,6 +203,9 @@ func (t *AXTree) fillProps(ax *axNode, n onehtml.Node) {
 		if role == "textbox" {
 			if v, set := ariaBoolAttr(n, "aria-multiline"); set && !native {
 				ml = v
+			}
+			if !n.Is("input") && !n.Is("textarea") && isEditingHost(n) {
+				ml = true
 			}
 			add(pBool("multiline", ml))
 		}
@@ -288,9 +291,7 @@ func (t *AXTree) isTextField(n onehtml.Node, role string) bool {
 // isDisabledState follows profile disabled-inheritance.
 func (t *AXTree) isDisabledState(n onehtml.Node, role string) bool {
 	if v, set := ariaBoolAttr(n, "aria-disabled"); set {
-		if v {
-			return true
-		}
+		return v
 	}
 	if n.Namespace() == onehtml.HTML {
 		switch n.Name() {
@@ -315,7 +316,7 @@ func (t *AXTree) isDisabledState(n onehtml.Node, role string) bool {
 		}
 	}
 	// Inheritance: only descendants that can take focus.
-	if !(t.focusableByMarkup(n) || t.nativeControl(n) || role == "link") {
+	if !(t.focusableByMarkup(n) || t.nativeControl(n)) {
 		return false
 	}
 	for p := n.Parent(); p.IsElement(); p = p.Parent() {
@@ -490,7 +491,7 @@ func (t *AXTree) requiredExposed(n onehtml.Node, role string) bool {
 	case "searchbox", "checkbox", "radio", "switch":
 		return false
 	}
-	if n.Is("select") {
+	if n.Is("select") && role == "combobox" {
 		return false
 	}
 	if n.Is("input") {
@@ -516,6 +517,9 @@ func (t *AXTree) isReadonly(n onehtml.Node, role string) bool {
 func (t *AXTree) readonlyExposed(n onehtml.Node, role string) bool {
 	switch role {
 	case "textbox":
+		if t.isDisabledState(n, role) {
+			return false
+		}
 		if n.Is("input") {
 			switch asciiLower(trimSpace(attrOr(n, "type"))) {
 			case "", "text", "tel", "url", "email", "password":
@@ -572,7 +576,7 @@ func (t *AXTree) selectedState(n onehtml.Node, role string) (bool, bool) {
 			if v, set := ariaBoolAttr(n, "aria-selected"); set {
 				return v, true
 			}
-			if n.Has("disabled") {
+			if t.isDisabledState(n, role) {
 				return false, false
 			}
 			sel := t.enclosingSelect(n)
@@ -673,41 +677,155 @@ func (t *AXTree) invalidState(n onehtml.Node, role string) string {
 	}
 	switch n.Name() {
 	case "input":
-		ty := asciiLower(trimSpace(attrOr(n, "type")))
-		v := attrOr(n, "value")
-		switch ty {
-		case "checkbox":
-			if n.Has("required") && !n.Has("checked") {
-				return "true"
-			}
-		case "email":
-			if v != "" && !validEmail(v) {
-				return "true"
-			}
-		case "number":
-			if f, ok := parseFloat(v); ok {
-				if mn, ok := parseFloat(attrOr(n, "min")); ok && f < mn {
-					return "true"
-				}
-				if mx, ok := parseFloat(attrOr(n, "max")); ok && f > mx {
-					return "true"
-				}
-			}
-		}
-		switch ty {
-		case "", "text", "search", "tel", "url", "email", "password":
-			if p, ok := n.Get("pattern"); ok && v != "" && !patternMatches(p, v) {
-				return "true"
-			}
-		}
-		if n.Has("required") && ty == "file" {
+		if t.inputInvalid(n) {
 			return "true"
+		}
+	case "select":
+		if n.Has("required") {
+			sel := t.selectedOptions(n)
+			if n.Has("multiple") || t.selectSize(n) > 1 {
+				if len(sel) == 0 {
+					return "true"
+				}
+			} else {
+				var first onehtml.Node
+				for d := range n.Descendants() {
+					if d.Is("option") {
+						first = d
+						break
+					}
+				}
+				if len(sel) == 0 || (first.Valid() && len(sel) > 0 && sel[0].Index() == first.Index() && attrOr(first, "value") == "" && first.Has("value")) {
+					return "true"
+				}
+			}
 		}
 	}
 	return ""
 }
 
+func (t *AXTree) selectSize(n onehtml.Node) int {
+	if v, ok := n.Get("size"); ok {
+		if k, ok := parseInt(v); ok && k > 0 {
+			return k
+		}
+	}
+	return 1
+}
+
+func (t *AXTree) inputInvalid(n onehtml.Node) bool {
+	ty := asciiLower(trimSpace(attrOr(n, "type")))
+	v := attrOr(n, "value")
+	required := n.Has("required")
+	switch ty {
+	case "checkbox":
+		return required && !n.Has("checked")
+	case "radio":
+		if !required {
+			return false
+		}
+		name := attrOr(n, "name")
+		form := nearestFormIdx(n)
+		for d := range t.doc.Nodes() {
+			if d.Is("input") && asciiLower(trimSpace(attrOr(d, "type"))) == "radio" && attrOr(d, "name") == name && nearestFormIdx(d) == form && d.Has("checked") {
+				return false
+			}
+		}
+		return true
+	case "file":
+		return required
+	case "date", "time", "month", "week", "datetime-local":
+		if required && v == "" {
+			return true
+		}
+		if v != "" && (ty == "date" || ty == "month") {
+			if mn := attrOr(n, "min"); mn != "" && v < mn {
+				return true
+			}
+			if mx := attrOr(n, "max"); mx != "" && v > mx {
+				return true
+			}
+		}
+	case "email":
+		if v == "" {
+			return false
+		}
+		if n.Has("multiple") {
+			for _, part := range strings.Split(v, ",") {
+				if !validEmail(trimSpace(part)) {
+					return true
+				}
+			}
+		} else if !validEmail(trimSpace(v)) {
+			return true
+		}
+	case "url":
+		if v != "" && !validURL(trimSpace(v)) {
+			return true
+		}
+	case "number":
+		if f, ok := parseFloat(v); ok {
+			mn, hasMin := parseFloat(attrOr(n, "min"))
+			mx, hasMax := parseFloat(attrOr(n, "max"))
+			if hasMin && f < mn || hasMax && f > mx {
+				return true
+			}
+			step := 1.0
+			anyStep := false
+			if sv, ok := n.Get("step"); ok {
+				if asciiLower(trimSpace(sv)) == "any" {
+					anyStep = true
+				} else if sf, ok := parseFloat(sv); ok && sf > 0 {
+					step = sf
+				}
+			}
+			if hasMin && !anyStep {
+				q := (f - mn) / step
+				if math.Abs(q-math.Round(q)) > 1e-9 {
+					return true
+				}
+			}
+		}
+	}
+	switch ty {
+	case "", "text", "search", "tel", "url", "email", "password":
+		if p, ok := n.Get("pattern"); ok && v != "" && !patternMatches(p, v) {
+			return true
+		}
+	}
+	return false
+}
+
+func validURL(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == ':' {
+			return i > 0 && i < len(s)-1
+		}
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || i > 0 && ('0' <= c && c <= '9' || c == '+' || c == '-' || c == '.')) {
+			return false
+		}
+	}
+	return false
+}
+
 func validEmail(v string) bool {
 	at := strings.IndexByte(v, '@')
 	return at > 0 && at < len(v)-1 && !strings.ContainsAny(v, " \t") && strings.Count(v, "@") == 1
+}
+
+// isNativeTextField reports whether the element is an input whose type is a
+// text field, or a textarea.
+func (t *AXTree) isNativeTextField(n onehtml.Node, typ string) bool {
+	if n.Is("textarea") {
+		return true
+	}
+	if !n.Is("input") {
+		return false
+	}
+	switch typ {
+	case "", "text", "search", "tel", "url", "email", "password", "number":
+		return true
+	}
+	return false
 }

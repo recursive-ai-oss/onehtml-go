@@ -246,6 +246,7 @@ func (t *AXTree) build() {
 	t.passOwns()
 	t.passRoles()
 	t.applyLayoutTables()
+	t.applySVG()
 	t.passNodes()
 	t.passDetails()
 }
@@ -364,6 +365,30 @@ func (t *AXTree) passOwns() {
 				t.owned = map[int32][]int32{}
 			}
 			t.owned[idx] = append(t.owned[idx], tg)
+			t.rebaseAria(tn, t.hid[idx]&hAria)
+		}
+	}
+}
+
+// rebaseAria recomputes aria-hidden for an owned element and its subtree: an
+// owned element is hidden by aria-hidden through its owner, not through the
+// DOM ancestors it left (WAI-ARIA 1.2 6.6.6).
+func (t *AXTree) rebaseAria(n onehtml.Node, inherited uint8) {
+	var stack []onehtml.Node
+	bits := map[int]uint8{n.Index(): inherited}
+	stack = append(stack, n)
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		in := bits[cur.Index()]
+		b := in
+		if v, ok := cur.Get("aria-hidden"); ok && asciiLower(trimSpace(v)) == "true" && cur.IsElement() {
+			b = hAria
+		}
+		t.hid[cur.Index()] = t.hid[cur.Index()]&^hAria | b
+		for c := range cur.Children() {
+			bits[c.Index()] = b
+			stack = append(stack, c)
 		}
 	}
 }

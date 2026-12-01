@@ -130,13 +130,15 @@ func (t *AXTree) link(parent int32, n axNode) int32 {
 
 func (t *AXTree) addElement(parent int32, n onehtml.Node) (int32, bool) {
 	ri := t.roles[n.Index()]
-	ax := axNode{dom: int32(n.Index()), kind: kElement, role: ri.role, chrome: ri.chrome}
+	ax := axNode{dom: int32(n.Index()), kind: kElement, role: computedRoleName(ri.role), chrome: ri.chrome}
 	ax.reasons = t.ignoredReasons(n, ri)
-	if t.facts != nil && len(ax.reasons) == 0 || t.facts != nil && ax.reasons[0] == "uninteresting" {
+	if t.facts != nil && (len(ax.reasons) == 0 || ax.reasons[0] == "uninteresting" && ri.role == "generic") {
 		if ig, none := t.pruneGeneric(n, ri); none {
 			return parent, false
-		} else if ig && len(ax.reasons) == 0 {
+		} else if ig {
 			ax.reasons = []string{"uninteresting"}
+		} else {
+			ax.reasons = nil
 		}
 	}
 	ax.ignored = len(ax.reasons) > 0

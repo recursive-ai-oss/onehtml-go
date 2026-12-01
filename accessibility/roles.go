@@ -275,8 +275,10 @@ func (t *AXTree) implicitRole(n onehtml.Node, named func() bool) (role, chrome s
 		return "listbox", ""
 	case "dd":
 		return "definition", ""
-	case "del":
+	case "del", "s":
 		return "deletion", ""
+	case "abbr":
+		return "", "Abbr"
 	case "details", "hgroup", "address", "fieldset", "optgroup":
 		return "group", ""
 	case "dfn", "dt":
@@ -299,9 +301,9 @@ func (t *AXTree) implicitRole(n onehtml.Node, named func() bool) (role, chrome s
 			return "banner", ""
 		}
 		if name == "footer" {
-			return "generic", "SectionFooter"
+			return "generic", "sectionfooter"
 		}
-		return "generic", "SectionHeader"
+		return "generic", "sectionheader"
 	case "form":
 		return "form", ""
 	case "h1", "h2", "h3", "h4", "h5", "h6":
@@ -330,7 +332,7 @@ func (t *AXTree) implicitRole(n onehtml.Node, named func() bool) (role, chrome s
 		return "main", ""
 	case "mark":
 		return "mark", ""
-	case "menu", "ol", "ul":
+	case "menu", "ol", "ul", "dir":
 		return "list", ""
 	case "meter":
 		return "meter", ""
@@ -397,7 +399,7 @@ func (t *AXTree) implicitRole(n onehtml.Node, named func() bool) (role, chrome s
 		return "time", ""
 	case "tr":
 		return "row", ""
-	case "area_", "audio", "canvas", "col", "colgroup", "embed", "head", "map", "noscript", "object", "param", "picture", "script", "slot", "source", "style", "template", "title", "track", "video", "wbr", "link", "meta", "base":
+	case "audio", "canvas", "col", "colgroup", "embed", "head", "map", "noscript", "object", "param", "picture", "script", "slot", "source", "style", "template", "title", "track", "video", "wbr", "link", "meta", "base":
 		return "", ""
 	}
 	return "generic", ""
@@ -495,6 +497,7 @@ func (t *AXTree) computeRole(n onehtml.Node, named func() bool) roleInfo {
 	switch exp {
 	case "":
 		ri.role, ri.chrome = impl, chrome
+		ri = t.adjustContext(n, ri)
 		// img with an empty alt but a name stays an image.
 		if n.Is("img") && impl == "none" {
 			if lb, ok := n.Get("aria-labelledby"); ok && t.refersToElement(lb) {
@@ -517,6 +520,7 @@ func (t *AXTree) computeRole(n onehtml.Node, named func() bool) roleInfo {
 		if (exp == "option") && !t.optionContext(n) {
 			// option-needs-listbox: the native role stays.
 			ri.role, ri.chrome, ri.explicit = impl, chrome, false
+			ri = t.adjustContext(n, ri)
 		}
 	}
 	if ri.role == "image" {
@@ -551,4 +555,69 @@ func (t *AXTree) optionContext(n onehtml.Node) bool {
 		return false
 	}
 	return false
+}
+
+// adjustContext applies the rules that depend on the element's parent: list
+// items of presentational lists and widget menus, and the parts of a
+// presentational table (profile: list-item-in-widget, presentational-table).
+func (t *AXTree) adjustContext(n onehtml.Node, ri roleInfo) roleInfo {
+	if n.Namespace() != onehtml.HTML {
+		return ri
+	}
+	switch n.Name() {
+	case "li":
+		p := n.Parent()
+		if p.Is("ul") || p.Is("ol") || p.Is("menu") {
+			switch t.roles[p.Index()].role {
+			case "list", "generic", "":
+			default:
+				ri.role, ri.chrome = "none", ""
+			}
+		}
+	case "td", "th", "tr", "tbody", "thead", "tfoot":
+		if tab := nearestTable(n); tab.Valid() && t.roles[tab.Index()].role == "none" {
+			switch n.Name() {
+			case "td", "th":
+				ri.role, ri.chrome = "generic", ""
+			default:
+				ri.role, ri.chrome = "", ""
+			}
+		}
+	}
+	return ri
+}
+
+// applySVG gives an svg root Chrome's internal role: SvgRoot when something
+// inside it is exposed, image otherwise (profile: svg-root-role).
+func (t *AXTree) applySVG() {
+	root := t.doc.Root()
+	for n := nextNode(root, root, false); n.Valid(); n = nextNode(n, root, false) {
+		if !n.IsElement() || n.Namespace() != onehtml.SVG || n.Name() != "svg" {
+			continue
+		}
+		ri := &t.roles[n.Index()]
+		if ri.explicit || ri.role != "graphics-document" {
+			continue
+		}
+		ri.chrome = "image"
+		for d := range n.Descendants() {
+			if !d.IsElement() || d.Namespace() != onehtml.SVG {
+				continue
+			}
+			switch d.Name() {
+			case "text", "tspan", "foreignObject", "g":
+				ri.chrome = "SvgRoot"
+			case "a":
+				if d.Has("href") || d.Has("xlink:href") {
+					ri.chrome = "SvgRoot"
+				}
+			}
+			if _, ok := d.Get("role"); ok {
+				ri.chrome = "SvgRoot"
+			}
+			if ri.chrome == "SvgRoot" {
+				break
+			}
+		}
+	}
 }

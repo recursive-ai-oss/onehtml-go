@@ -133,7 +133,7 @@ func keepsByAttribute(n onehtml.Node) bool {
 	for a := range n.Attrs() {
 		name := asciiLower(a.Name())
 		switch {
-		case name == "id", name == "title", name == "tabindex", name == "role", strings.HasPrefix(name, "aria-"):
+		case name == "id", name == "title", name == "tabindex", name == "role", name == "contenteditable", strings.HasPrefix(name, "aria-"):
 			return true
 		}
 	}
@@ -176,13 +176,13 @@ func (t *AXTree) pruneGeneric(n onehtml.Node, ri roleInfo) (ignore, noNode bool)
 		keep = true
 	case keepsByAttribute(n):
 		keep = true
-	case v.style(idx, "position") != "" && v.style(idx, "position") != "static":
+	case name != "span" && v.style(idx, "position") != "" && v.style(idx, "position") != "static":
 		keep = true
 	case t.scrolls(n):
 		keep = true
 	case disp == "inline-block" || disp == "inline-flex" || disp == "inline-grid" || disp == "inline-table":
 		keep = true
-	case (disp == "block" || disp == "flow-root" || disp == "list-item") && inline && !block:
+	case name != "span" && (disp == "block" || disp == "flow-root" || disp == "list-item") && inline && !block:
 		keep = true
 	}
 	if keep {

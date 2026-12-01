@@ -39,7 +39,7 @@ func (t *AXTree) fillValue(ax *axNode, n onehtml.Node, role, name, typ string, p
 		case name == "input":
 			setVal(t.inputValue(n))
 		case name == "textarea":
-			setVal(strings.NewReplacer("\n", " ", "\r", "").Replace(t.textareaValue(n)))
+			setVal(strings.ReplaceAll(t.textareaValue(n), "\r", ""))
 		default:
 			nc := t.newNameCtx(n)
 			setVal(collapse(nc.plainContents(n)))
@@ -61,6 +61,14 @@ func (t *AXTree) fillValue(ax *axNode, n onehtml.Node, role, name, typ string, p
 			if s := collapse(nc.plainContents(n)); s != "" {
 				setVal(s)
 			}
+		}
+	}
+	if name == "input" && typ == "file" {
+		setVal("No file chosen")
+	}
+	if !ax.hasVal && isEditingHost(n) && role != "textbox" && role != "searchbox" && role != "combobox" {
+		if !t.hasBlockChild(n) {
+			setVal(n.TextContent())
 		}
 	}
 	switch t.chromeRoleOf(n) {
@@ -146,19 +154,30 @@ func (t *AXTree) fillValue(ax *axNode, n onehtml.Node, role, name, typ string, p
 		}
 		if f, ok := parseFloat(attrOr(n, "value")); ok && f >= 0 {
 			now = clamp(f, 0, max)
+			hasNow = true
 		}
-		hasNow = true
 	default:
 		min, max = 0, 100
 		if role == "spinbutton" {
 			max = 0
 		}
+		if f, ok := parseFloat(attrOr(n, "aria-valuemin")); ok {
+			min = f
+		}
+		if f, ok := parseFloat(attrOr(n, "aria-valuemax")); ok {
+			max = f
+		}
 		if f, ok := parseFloat(attrOr(n, "aria-valuenow")); ok {
 			now, hasNow = f, true
 		} else if role == "slider" || role == "scrollbar" || role == "separator" {
 			now, hasNow = (min+max)/2, true
-		} else {
+		} else if role == "spinbutton" {
 			hasNow = true
+		}
+		if name == "input" {
+			if raw, ok := n.Get("value"); ok && raw != "" {
+				valuetext = raw
+			}
 		}
 	}
 	// Author attributes win over the native ones.
@@ -195,13 +214,7 @@ func (t *AXTree) transformText(n onehtml.Node, s string) string {
 	if cs == nil {
 		return s
 	}
-	switch cs.Get("text-transform") {
-	case "uppercase":
-		return strings.ToUpper(s)
-	case "lowercase":
-		return strings.ToLower(s)
-	}
-	return s
+	return applyTransform(s, cs.Get("text-transform"))
 }
 
 // passSets computes position in set and set size (Core-AAM 5.4; profile:
@@ -291,4 +304,15 @@ func nearestFormIdx(n onehtml.Node) int32 {
 		}
 	}
 	return -1
+}
+
+// hasBlockChild reports whether an element has a child element that is not
+// phrasing content (a block, a list, a table).
+func (t *AXTree) hasBlockChild(n onehtml.Node) bool {
+	for c := range n.Children() {
+		if c.IsElement() && t.isBlockForName(c) {
+			return true
+		}
+	}
+	return false
 }

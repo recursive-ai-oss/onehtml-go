@@ -67,7 +67,7 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 			}
 			seen[ref] = true
 			c.used[ref] = true
-			rc := nameCtx{t: t, rootBits: t.hid[ref], root: ref, used: c.used, active: map[int32]bool{}}
+			rc := nameCtx{t: t, rootBits: t.hid[ref], root: c.root, used: c.used, active: map[int32]bool{}}
 			s := rc.node(t.doc.NodeAt(int(ref)), nameFlags{direct: true, traversed: true, lb: true})
 			parts = append(parts, s)
 		}
@@ -117,6 +117,9 @@ func (c *nameCtx) text(n onehtml.Node) string {
 func (t *AXTree) transformed(n onehtml.Node) string {
 	d := n.Data()
 	p := n.Parent()
+	if p.Is("option") {
+		return d // an option's label is not styled by its select
+	}
 	if !p.IsElement() || t.styles == nil {
 		return d
 	}
@@ -124,7 +127,12 @@ func (t *AXTree) transformed(n onehtml.Node) string {
 	if cs == nil {
 		return d
 	}
-	switch tt := cs.Get("text-transform"); tt {
+	return applyTransform(d, cs.Get("text-transform"))
+}
+
+// applyTransform applies text-transform (CSS Text 3) to rendered text.
+func applyTransform(d, tt string) string {
+	switch tt {
 	case "uppercase":
 		return strings.ToUpper(d)
 	case "lowercase":
@@ -166,8 +174,12 @@ func (c *nameCtx) node(n onehtml.Node, fl nameFlags) string {
 	idx := int32(n.Index())
 	// 2A: hidden nodes contribute nothing unless hidden only for reasons the
 	// root has too (profile: name-hidden-referenced).
-	if !fl.direct && t.hid[idx]&^c.rootBits != 0 {
-		return ""
+	onlyVis := false
+	if d := t.hid[idx] &^ c.rootBits; !fl.direct && d != 0 {
+		if d != hVis {
+			return ""
+		}
+		onlyVis = true
 	}
 	if !fl.direct && c.used[idx] {
 		return ""
@@ -180,6 +192,10 @@ func (c *nameCtx) node(n onehtml.Node, fl nameFlags) string {
 	defer func() { c.active[idx] = false; c.depth-- }()
 	if n.Is("wbr") {
 		return ""
+	}
+	if onlyVis {
+		// Hidden by visibility only: its visible descendants still count.
+		return c.contents(n, fl)
 	}
 	role := t.roleOf(n)
 	embedded := (fl.traversed || fl.direct) && idx != c.root && t.isEmbeddedControl(n, role)
@@ -206,7 +222,16 @@ func (c *nameCtx) node(n onehtml.Node, fl nameFlags) string {
 				}
 				for _, r := range refs {
 					rn := t.doc.NodeAt(int(r))
-					sub := nameCtx{t: t, rootBits: t.hid[r], root: r, used: c.used, active: c.active, depth: c.depth}
+					if r == idx {
+						// Naming itself: its own label counts, the rest does not loop.
+						if s := trimSpace(attrOr(n, "aria-label")); s != "" {
+							parts = append(parts, s)
+						} else if s := trimSpace(attrOr(n, "title")); s != "" {
+							parts = append(parts, s)
+						}
+						continue
+					}
+					sub := nameCtx{t: t, rootBits: t.hid[r], root: c.root, used: c.used, active: c.active, depth: c.depth}
 					s := sub.node(rn, nameFlags{lb: true, direct: true, traversed: true})
 					if sub.title {
 						c.title = c.title || false
@@ -271,22 +296,22 @@ func (c *nameCtx) node(n onehtml.Node, fl nameFlags) string {
 }
 
 func (c *nameCtx) allowsContents(n onehtml.Node, role string, fl nameFlags) bool {
-	if fl.traversed {
-		return true
-	}
 	if n.Is("select") {
 		return false
+	}
+	if fl.traversed {
+		return true
 	}
 	if fl.direct && !fl.traversed {
 		// The root: its role decides.
 		r := role
 		if r == "" {
 			switch c.t.chromeRoleOf(n) {
-			case "LabelText", "DisclosureTriangle", "Legend", "Figcaption":
+			case "DisclosureTriangle":
 				return true
 			}
 		}
-		if r == "generic" && false {
+		if r == "row" || n.Namespace() == onehtml.HTML && isEditingHost(n) {
 			return false
 		}
 		return roleNameFrom(r) == nameContents
@@ -322,7 +347,7 @@ func (c *nameCtx) contents(n onehtml.Node, fl nameFlags) string {
 		case onehtml.ElementNode:
 			s := c.node(ch, nameFlags{traversed: true, lb: fl.lb, label: fl.label})
 			if s == "" {
-				if ch.Is("br") {
+				if ch.Is("br") || t.hid[ch.Index()]&hDisplay == 0 && t.isBlockForName(ch) {
 					b.WriteByte(' ')
 				}
 				continue
@@ -613,9 +638,20 @@ func (t *AXTree) inputValue(n onehtml.Node) string {
 	v := attrOr(n, "value")
 	ty := asciiLower(trimSpace(attrOr(n, "type")))
 	if ty == "password" {
-		return strings.Repeat("\u2022", len([]rune(v)))
+		return strings.Repeat("\u2022", utf16Len(v))
 	}
 	return strings.NewReplacer("\n", "", "\r", "").Replace(v)
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if r > 0xffff {
+			n++
+		}
+	}
+	return n
 }
 
 // selectedOptions follows HTML 4.10.7: options with selectedness, and for a
@@ -643,7 +679,7 @@ func (t *AXTree) selectedOptions(sel onehtml.Node) []onehtml.Node {
 		}
 		if size <= 1 {
 			for _, o := range opts {
-				if !o.Has("disabled") {
+				if !o.Has("disabled") && !(o.Parent().Is("optgroup") && o.Parent().Has("disabled")) {
 					return []onehtml.Node{o}
 				}
 			}
@@ -697,6 +733,19 @@ func isLabelable(n onehtml.Node) bool {
 		return true
 	case "input":
 		return asciiLower(trimSpace(attrOr(n, "type"))) != "hidden"
+	}
+	return false
+}
+
+// isEditingHost reports whether the element is a contenteditable host.
+func isEditingHost(n onehtml.Node) bool {
+	v, ok := n.Get("contenteditable")
+	if !ok {
+		return false
+	}
+	switch asciiLower(trimSpace(v)) {
+	case "", "true", "plaintext-only":
+		return true
 	}
 	return false
 }
