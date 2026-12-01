@@ -143,11 +143,19 @@ func (s *Style) add(d *Declaration) {
 		for _, l := range p.leaves(nil) {
 			s.push(l, hentry{d: d, v: d.val})
 		}
+		if !hasGrammar(p) {
+			s.push(p, hentry{d: d, v: d.val}) // read back under its own name
+		}
 		return
 	}
 	if d.hasVar {
 		for _, l := range p.leaves(nil) {
 			s.push(l, hentry{d: d, v: d.val, pending: true})
+		}
+		if !hasGrammar(p) {
+			// No longhands are known for it: the shorthand reads back the
+			// substituted text under its own name.
+			s.push(p, hentry{d: d, v: d.val, pending: true})
 		}
 		return
 	}
@@ -172,6 +180,7 @@ const (
 type resolved struct {
 	kind resKind
 	e    *hentry
+	idx  int32 // hist index of e
 }
 
 func lowerRank(a, b *Declaration, layerToo bool) bool {
@@ -181,18 +190,37 @@ func lowerRank(a, b *Declaration, layerToo bool) bool {
 	return layerToo && a.Layer < b.Layer
 }
 
+// revertTarget finds the entry a revert or revert-layer at e gives way to: the
+// next older one of the same property at a lower level of the cascade (Cascade
+// 5 §7.3, §7.4). It is -1 when there is none.
+func (s *Style) revertTarget(e *hentry, layerToo bool) int32 {
+	j := e.prev
+	for j >= 0 && !lowerRank(s.hist[j].d, e.d, layerToo) {
+		j = s.hist[j].prev
+	}
+	return j
+}
+
 // resolveHist finds the cascaded value at hist index idx, following revert and
-// revert-layer to the value a lower level gave (CSS Cascade 5 §7.3, §7.4).
-func (s *Style) resolveHist(idx int32, inherited bool) resolved {
+// revert-layer to the value a lower level gave. With sub set, a value that holds
+// var() is substituted to see whether it came out as one of those keywords, as
+// it can through a fallback (Cascade 5 §7.3, Variables 1 §3.1).
+func (s *Style) resolveHist(idx int32, inherited, sub bool) resolved {
 	unset := resolved{kind: resInitial}
 	if inherited {
 		unset.kind = resInherit
 	}
 	for steps := 0; idx >= 0 && steps <= len(s.hist); steps++ {
 		e := &s.hist[idx]
-		switch e.v.kw {
+		kw := e.v.kw
+		if kw == wideNone && sub && e.mayBeKeyword() {
+			if v, ok := s.substValue(e); ok {
+				kw = v.kw
+			}
+		}
+		switch kw {
 		case wideNone:
-			return resolved{resValue, e}
+			return resolved{resValue, e, idx}
 		case wideInitial:
 			return resolved{kind: resInitial}
 		case wideInherit:
@@ -200,11 +228,7 @@ func (s *Style) resolveHist(idx int32, inherited bool) resolved {
 		case wideUnset:
 			return unset
 		case wideRevert, wideRevertLayer:
-			j := e.prev
-			for j >= 0 && !lowerRank(s.hist[j].d, e.d, e.v.kw == wideRevertLayer) {
-				j = s.hist[j].prev
-			}
-			idx = j
+			idx = s.revertTarget(e, kw == wideRevertLayer)
 		}
 	}
 	return unset
@@ -218,7 +242,7 @@ func (s *Style) resolve(p Prop) resolved {
 		}
 		return resolved{kind: resInitial}
 	}
-	r := s.resolveHist(idx, p.Inherited())
+	r := s.resolveHist(idx, p.Inherited(), true)
 	if p == pColor && r.kind == resValue && !r.e.pending && r.e.v.hi == r.e.v.lo+1 &&
 		r.e.v.t.Kind(r.e.v.lo) == css.Ident && asciiEq(r.e.v.t.Value(r.e.v.lo), "currentcolor") {
 		return resolved{kind: resInherit} // color: currentcolor inherits (Color 4 §4.4)
@@ -387,17 +411,51 @@ func (s *Style) shorthandString(p Prop) string {
 		return a + " " + b
 	}
 	st := s
+	seen := false
 	for st != nil {
-		if i, ok := st.last[p]; ok {
-			if r := st.resolveHist(i, p.Inherited()); r.kind == resValue {
-				return serializeTokens(r.e.v.t, r.e.v.lo, r.e.v.hi)
+		i, ok := st.last[p]
+		if !ok {
+			if !p.Inherited() {
+				break
 			}
-			break
+			st = st.parent
+			continue
 		}
-		if !p.Inherited() {
-			break
+		seen = true
+		r := st.resolveHist(i, p.Inherited(), true)
+		switch r.kind {
+		case resValue:
+			if !r.e.needsSubst() {
+				return st.shorthandText(p, r.e.v)
+			}
+			if v, ok := st.substValue(r.e); ok {
+				return st.shorthandText(p, v)
+			}
+			// Invalid at computed-value time: the property behaves as unset.
+			if p.Inherited() {
+				st = st.parent
+				continue
+			}
+			return s.initialString(p)
+		case resInherit:
+			st = st.parent
+			continue
 		}
-		st = st.parent
+		return s.initialString(p)
+	}
+	if seen {
+		return s.initialString(p)
 	}
 	return ""
+}
+
+// shorthandText serializes the value of a shorthand that has no grammar here;
+// box-shadow, which Borders 4 made a shorthand, reads back as a computed shadow.
+func (s *Style) shorthandText(p Prop, v value) string {
+	if p.Name() == "box-shadow" {
+		if str, ok := s.shadowValue(v, true); ok {
+			return str
+		}
+	}
+	return serializeTokens(v.t, v.lo, v.hi)
 }

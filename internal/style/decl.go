@@ -27,7 +27,8 @@ type Declaration struct {
 	Group, Layer int32
 
 	val    value
-	hasVar bool
+	mayKW  bool      // substitution can leave a CSS-wide keyword: a var() has a fallback, or random-item() picks
+	hasVar bool      // the value holds var(), ident() or random-item(): it is substituted per element
 	exp    []longval // expansion of a shorthand without var()
 	id     uint64
 }
@@ -76,7 +77,8 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 	if p == pAll {
 		return nil, false // all takes only a CSS-wide keyword
 	}
-	d.hasVar = hasVarFn(t, d.val.lo, d.val.hi)
+	d.hasVar = hasSubstFn(t, d.val.lo, d.val.hi)
+	d.mayKW = d.hasVar && mayYieldKeyword(t, d.val.lo, d.val.hi)
 	if d.hasVar {
 		return d, validVarSyntax(t, d.val.lo, d.val.hi)
 	}
@@ -169,7 +171,7 @@ func validCustomValue(t *css.Tokens, lo, hi int) bool {
 }
 
 // validVarSyntax checks every var() in the range: the first argument is a
-// dashed identifier, followed by nothing or a comma (Variables 1 §3).
+// dashed identifier or an ident(), followed by nothing or a comma (Variables 1 §3).
 func validVarSyntax(t *css.Tokens, lo, hi int) bool {
 	for i := lo; i < hi; i++ {
 		if t.Kind(i) != css.Function || !asciiEq(t.Value(i), "var") {
@@ -177,13 +179,20 @@ func validVarSyntax(t *css.Tokens, lo, hi int) bool {
 		}
 		ilo, ihi := t.Inner(i)
 		ilo = t.SkipWS(ilo, ihi)
-		if ilo >= ihi || t.Kind(ilo) != css.Ident {
+		if ilo >= ihi {
 			return false
 		}
-		if n := t.Value(ilo); len(n) < 2 || n[0] != '-' || n[1] != '-' {
+		switch {
+		case t.Kind(ilo) == css.Function && asciiEq(t.Value(ilo), "ident"):
+			// ident() makes the name at computed-value time (Values 5 §9.1).
+		case t.Kind(ilo) == css.Ident:
+			if n := t.Value(ilo); len(n) < 2 || n[0] != '-' || n[1] != '-' {
+				return false
+			}
+		default:
 			return false
 		}
-		j := t.SkipWS(ilo+1, ihi)
+		j := t.SkipWS(t.Next(ilo), ihi)
 		if j < ihi && t.Kind(j) != css.Comma {
 			return false
 		}

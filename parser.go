@@ -443,7 +443,7 @@ func (p *parser) closeSpan(n int32) {
 		return
 	}
 	switch {
-	case p.kind == tokEnd && r.ns == HTML && p.tag != 0 && r.name == p.tag:
+	case p.kind == tokEnd && r.ns == HTML && (p.tag != 0 && r.name == p.tag || p.tag == 0 && equalFold(p.doc.atomString(r.name), string(p.tok.name))):
 		r.closeStart, r.end = int32(p.tok.start), int32(p.tok.end)
 		r.flags |= flagHasEndTag
 	case p.kind == tokEnd && r.ns != HTML && r.closeStart < 0 && equalFold(p.doc.atomString(r.name), string(p.tok.name)):

@@ -523,7 +523,11 @@ func (a Attr) HasValue() bool { return a.rec().hasVal }
 
 // Quote returns the quote character that delimited the value in the source,
 // '"' or '\”, or 0.
-func (a Attr) Quote() byte { return a.rec().quote }
+func (a Attr) Quote() byte { return a.rec().quote &^ attrEdited }
+
+// Edited reports whether an edit gave the attribute a new value; the spans
+// still describe the value in the source.
+func (a Attr) Edited() bool { return a.rec().quote&attrEdited != 0 }
 
 // Span returns the byte range of the whole attribute, name through the
 // closing quote.
