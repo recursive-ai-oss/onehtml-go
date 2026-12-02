@@ -83,7 +83,7 @@ func inC0(c rune) bool { return c <= 0x1F || c > 0x7E }
 func inFragment(c rune) bool {
 	return inC0(c) || c == ' ' || c == '"' || c == '<' || c == '>' || c == '`'
 }
-func inQuery(c rune) bool { return inC0(c) || c == ' ' || c == '"' || c == '#' || c == '<' || c == '>' }
+func inQuery(c rune) bool        { return inC0(c) || c == ' ' || c == '"' || c == '#' || c == '<' || c == '>' }
 func inSpecialQuery(c rune) bool { return inQuery(c) || c == '\'' }
 func inPath(c rune) bool {
 	return inQuery(c) || c == '?' || c == '^' || c == '`' || c == '{' || c == '}'

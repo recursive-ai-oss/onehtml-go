@@ -101,7 +101,7 @@ func punyEncode(s string) (string, bool) {
 				m = int(r)
 			}
 		}
-		if (m-n) > (int(^uint32(0)>>1)-delta)/(h+1) {
+		if (m - n) > (int(^uint32(0)>>1)-delta)/(h+1) {
 			return "", false
 		}
 		delta += (m - n) * (h + 1)
