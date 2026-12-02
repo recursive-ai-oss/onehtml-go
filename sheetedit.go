@@ -408,11 +408,12 @@ func (s *Stylesheet) planSetDeclaration(e *Edit) ([]splice, *editFail) {
 			out = append(out, splice{start: vs, end: ve, text: e.text})
 		}
 		has := n.Bang != css.None
+		important := e.important || e.keepImportant && has
 		switch {
-		case e.important && !has:
+		case important && !has:
 			_, bang := s.declStyle(last)
 			out = append(out, splice{start: ve, end: ve, text: bang + "!important"})
-		case !e.important && has:
+		case !important && has:
 			out = append(out, splice{start: ve, end: s.importantEnd(last)})
 		}
 		return out, nil
@@ -871,7 +872,7 @@ func styleValue(old string, has bool, e *Edit) (string, *editFail) {
 		}
 	}
 	s.rules = []sheetRule{r}
-	ed := Edit{rule: Rule{s, 0}, prop: e.prop, text: e.text, important: e.important}
+	ed := Edit{rule: Rule{s, 0}, prop: e.prop, text: e.text, important: e.important, keepImportant: e.keepImportant}
 	var sp []splice
 	var f *editFail
 	if e.op == opSetStyle {

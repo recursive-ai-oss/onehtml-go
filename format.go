@@ -123,6 +123,10 @@ type Fingerprint struct {
 	Text         string
 	Path         string
 	Declarations string
+	// PathText is the text Path hashes: "html[1]/body[2]/div[1]", each step
+	// the tag and its 1-based position among element siblings. It is set by
+	// [ElementFingerprint] and is not part of the saved form.
+	PathText string
 	// has records which members the file had, so a file writes back as it was
 	// read.
 	has uint8
@@ -246,6 +250,19 @@ func ReadEditFile(data []byte, opts ...EditFileOption) (*EditFile, error) {
 	if bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}) {
 		base = 3
 		data = data[3:]
+	}
+	// JSON text is UTF-8 (RFC 8259 section 8.1); encoding/json would quietly
+	// replace the bad bytes, which would change what an edit says.
+	if !u8.Valid(data) {
+		i := 0
+		for i < len(data) {
+			r, n := u8.DecodeRune(data[i:])
+			if r == u8.RuneError && n == 1 {
+				break
+			}
+			i += n
+		}
+		return nil, at(syntaxErr("not valid UTF-8"), base+i)
 	}
 	if err := prescan(data, base, lim.get(lim.MaxDepth, 32), lim.get(lim.MaxString, 16<<20), lim.get(lim.MaxEdits, 100000)); err != nil {
 		return nil, err
@@ -556,7 +573,36 @@ func readTarget(raw json.RawMessage, lim EditLimits, depth int) (*Target, error)
 // member order. The same envelope always gives the same bytes: strings are
 // escaped only as RFC 8259 requires plus the C0 controls; non-ASCII text,
 // "<", ">", "&" and "'" are written as they are.
-func MarshalEditFile(f *EditFile) []byte {
+//
+// With [WithEditFileIndent] the same JSON value is written indented by two
+// spaces per level, one member or array item per line; the format defines no
+// layout, so only the value is the same.
+func MarshalEditFile(f *EditFile, opts ...MarshalOption) []byte {
+	var cfg marshalConfig
+	for _, o := range opts {
+		if o != nil {
+			o(&cfg)
+		}
+	}
+	out := marshalEditFile(f)
+	if cfg.indent {
+		var b bytes.Buffer
+		if json.Indent(&b, out, "", "  ") == nil {
+			return b.Bytes()
+		}
+	}
+	return out
+}
+
+// MarshalOption configures [MarshalEditFile].
+type MarshalOption func(*marshalConfig)
+
+type marshalConfig struct{ indent bool }
+
+// WithEditFileIndent writes the envelope indented, for people to read.
+func WithEditFileIndent(on bool) MarshalOption { return func(c *marshalConfig) { c.indent = on } }
+
+func marshalEditFile(f *EditFile) []byte {
 	if f == nil {
 		f = &EditFile{}
 	}

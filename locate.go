@@ -166,7 +166,10 @@ func textHash(s string) string { return sha256Tag([]byte(normalizeSpace(s))) }
 
 // pathHash hashes "tag[k]/…" from the document element to n, k being the
 // 1-based position among element siblings.
-func pathHash(n Node) string {
+func pathHash(n Node) string { return sha256Tag([]byte(pathText(n))) }
+
+// pathText is the text pathHash hashes.
+func pathText(n Node) string {
 	var parts []string
 	for x := n; x.Valid() && x.Kind() == ElementNode; x = x.Parent() {
 		k := 1
@@ -180,18 +183,65 @@ func pathHash(n Node) string {
 	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
 		parts[i], parts[j] = parts[j], parts[i]
 	}
-	return sha256Tag([]byte(strings.Join(parts, "/")))
+	return strings.Join(parts, "/")
 }
+
+// NormalizeText returns s as a fingerprint reads text: every run of ASCII
+// white space (space, tab, line feed, form feed, carriage return) becomes one
+// space and the ends are trimmed. Other characters, no-break space included,
+// are left alone.
+func NormalizeText(s string) string { return normalizeSpace(s) }
+
+// IsGeneratedName reports whether a class name or id looks minted by a build
+// tool, such as "Button_primary__3xK9z" or "css-1x2y3z". Locators never use
+// such an id and fingerprints leave such names out. The name is cut into
+// segments at every character that is not an ASCII letter or digit; it is
+// generated when some segment of five or more characters is all digits,
+// letters and digits with at least two changes between a digit and a
+// non-digit, or ASCII letters of both cases that are not a run of camel-case
+// words ("navLink" is not generated, "bdfBwQ" is).
+func IsGeneratedName(name string) bool { return isHashLike(name) }
 
 // ElementFingerprint returns the fingerprint of an element: its tag, key
 // attributes, the hash of its normalized text, and the hash of its position
-// path.
+// path (PathText holds the text that is hashed). It returns nil for a node
+// that is not an element.
 func ElementFingerprint(n Node) *Fingerprint {
 	if n.Kind() != ElementNode {
 		return nil
 	}
-	return &Fingerprint{Tag: n.Name(), Attrs: keyAttrs(n), Text: textHash(n.TextContent()), Path: pathHash(n),
+	pt := pathText(n)
+	return &Fingerprint{Tag: n.Name(), Attrs: keyAttrs(n), Text: textHash(n.TextContent()), Path: sha256Tag([]byte(pt)), PathText: pt,
 		has: fpTag | fpAttrs | fpText | fpPath}
+}
+
+// FingerprintMatch is the three-way comparison of two fingerprints.
+type FingerprintMatch struct {
+	// TagAndAttributes reports that the tags are equal and the key
+	// attributes are the same set with equal values.
+	TagAndAttributes bool
+	// Text reports equal text hashes, and Path equal path hashes.
+	Text, Path bool
+}
+
+// Compare compares two element fingerprints field by field, as [Replay] does
+// when a locator selects an element: tag and attributes together, text, and
+// path. A nil fingerprint matches nothing.
+func (f *Fingerprint) Compare(o *Fingerprint) FingerprintMatch {
+	if f == nil || o == nil {
+		return FingerprintMatch{}
+	}
+	m := FingerprintMatch{Text: f.Text == o.Text, Path: f.Path == o.Path}
+	m.TagAndAttributes = f.Tag == o.Tag && len(f.Attrs) == len(o.Attrs)
+	if m.TagAndAttributes {
+		for k, v := range f.Attrs {
+			if w, ok := o.Attrs[k]; !ok || w != v {
+				m.TagAndAttributes = false
+				break
+			}
+		}
+	}
+	return m
 }
 
 // --- locators ---
@@ -339,6 +389,28 @@ func (ix *LocatorIndex) step(x Node) string {
 	return tag + ":nth-of-type(" + strconv.Itoa(k) + ")"
 }
 
+// Verify reports whether locator is a selector that matches exactly n among
+// the elements of the document: one that does not parse, matches nothing,
+// matches another element or matches several is false. It queries the whole
+// document, so it costs a full pass; it is meant for tests and audits.
+func (ix *LocatorIndex) Verify(n Node, locator string) bool {
+	if ix == nil || ix.doc == nil || n.doc != ix.doc || n.Kind() != ElementNode {
+		return false
+	}
+	s, err := CompileSelector(locator)
+	if err != nil {
+		return false
+	}
+	found := 0
+	for m := range s.All(ix.doc.Root()) {
+		if m != n {
+			return false
+		}
+		found++
+	}
+	return found == 1
+}
+
 // Target returns the durable target of a node: for an element its locator,
 // fingerprint and, when it has source, its anchor; for a text or comment
 // node its parent's target, index and text hash. It reports false when no
@@ -371,8 +443,12 @@ func (ix *LocatorIndex) Target(n Node) (*Target, bool) {
 		if n.Kind() == CommentNode {
 			kind = "comment"
 		}
-		return &Target{Kind: kind, Parent: p, Index: idx, HasIndex: true,
-			Fingerprint: &Fingerprint{Text: textHash(n.Data()), has: fpText}}, true
+		t := &Target{Kind: kind, Parent: p, Index: idx, HasIndex: true,
+			Fingerprint: &Fingerprint{Text: textHash(n.Data()), has: fpText}}
+		if sp := n.Span(); sp.Valid() {
+			t.Anchor = &Anchor{Start: sp.Start, End: sp.End, Bytes: sha256Tag(ix.doc.source[sp.Start:sp.End])}
+		}
+		return t, true
 	}
 	return nil, false
 }

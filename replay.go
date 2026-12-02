@@ -1,6 +1,7 @@
 package onehtml
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"recursiveai.org/go/onehtml/internal/selector"
@@ -20,10 +21,29 @@ type ReplayResult struct {
 	Sheets map[string][]byte
 	// Ranges lists the rewritten regions of the document.
 	Ranges []EditedRange
-	// Edits are the saved edits resolved against the document, in order, when
-	// every edit resolved. Pass them to [Document.Apply] to get the edited
-	// document and its [ChangeSet], for example to re-check it incrementally.
-	Edits []Edit
+	// Details has one entry per saved edit, saying how its target was found.
+	// An edit whose target was not resolved has the zero detail.
+	Details []ReplayDetail
+	// Rewrite is the result of the [Rewrite] that made the edits: the
+	// verification count, the tree changes and the stylesheet reports. It is
+	// nil when some edit did not resolve, so that nothing was rewritten.
+	Rewrite *RewriteResult
+}
+
+// ReplayDetail says how [Replay] found the target of one saved edit.
+type ReplayDetail struct {
+	// UsedAnchor reports that the target's anchor still held and named the
+	// element, rather than the locator and fingerprint.
+	UsedAnchor bool
+	// PathMatched reports that the target's saved path hash equals the
+	// resolved element's. It is advisory: a locator that stands alone
+	// ([Replay] documents which) is accepted when the path differs.
+	PathMatched bool
+	// Node is the element the target resolved to; it is the zero Node for a
+	// target that is not an element (text, comment or rule).
+	Node Node
+	// Meta is the edit's meta value as compact JSON, or nil.
+	Meta json.RawMessage
 }
 
 // Applied reports whether every edit applied.
@@ -44,12 +64,22 @@ type resolver struct {
 	sheets map[string]*Stylesheet
 	spans  map[[2]int][]Node
 	sel    map[string]*Selector
+	det    ReplayDetail // how the element target being resolved was found
 }
 
 // ReplayOption configures [Replay].
 type ReplayOption func(*replayConfig)
 
-type replayConfig struct{ sheets []*Stylesheet }
+type replayConfig struct {
+	sheets  []*Stylesheet
+	rewrite []RewriteOption
+}
+
+// WithRewriteOptions passes options to the [Rewrite] that [Replay] makes the
+// edits with, such as [WithMaxEdits].
+func WithRewriteOptions(opts ...RewriteOption) ReplayOption {
+	return func(c *replayConfig) { c.rewrite = append(c.rewrite, opts...) }
+}
 
 // WithSheets gives Replay the stylesheets saved edits may target besides the
 // <style> elements of the document, each found by its [WithSheetName].
@@ -91,9 +121,15 @@ func Replay(d *Document, f *EditFile, opts ...ReplayOption) *ReplayResult {
 		}
 	}
 	edits := make([]Edit, n)
+	res.Details = make([]ReplayDetail, n)
 	bad := false
 	for i := range f.Edits {
+		rs.det = ReplayDetail{}
 		e, o, why := rs.edit(&f.Edits[i])
+		if o == EditApplied {
+			rs.det.Meta = f.Edits[i].Meta
+			res.Details[i] = rs.det
+		}
 		edits[i] = e
 		res.Outcomes[i], res.Reasons[i] = o, why
 		if o != EditApplied {
@@ -108,14 +144,14 @@ func Replay(d *Document, f *EditFile, opts ...ReplayOption) *ReplayResult {
 		}
 		return res
 	}
-	rw := Rewrite(d, edits)
+	rw := Rewrite(d, edits, cfg.rewrite...)
+	res.Rewrite = rw
 	copy(res.Outcomes, rw.Outcomes)
 	copy(res.Reasons, rw.Reasons)
 	if !rw.Applied() {
 		return res
 	}
 	res.Document, res.Ranges = rw.Document, rw.Ranges
-	res.Edits = edits
 	res.Sheets = map[string][]byte{}
 	for _, s := range sheets {
 		if b, ok := rw.Sheets[s]; ok {
@@ -256,7 +292,11 @@ func (rs *resolver) edit(e *SavedEdit) (Edit, EditOutcome, string) {
 	case "remove":
 		x = RemoveNode(n)
 	case "setStyle":
-		x = SetStyle(n, e.Property, e.Value, e.Important)
+		if e.Has(MemberImportant) {
+			x = SetStyle(n, e.Property, e.Value, e.Important)
+		} else {
+			x = SetStyleKeepImportant(n, e.Property, e.Value)
+		}
 	case "removeStyle":
 		x = RemoveStyle(n, e.Property)
 	}
@@ -382,6 +422,7 @@ func (rs *resolver) element(t *Target) (Node, EditOutcome, string) {
 		if len(matches) == 1 && matches[0] != cand {
 			return Node{}, EditStale, "the locator selects another element than the anchor"
 		}
+		rs.found(cand, true, t)
 		return cand, EditApplied, ""
 	}
 	if t.Locator == "" {
@@ -418,7 +459,14 @@ func (rs *resolver) element(t *Target) (Node, EditOutcome, string) {
 	if fp.has&fpPath != 0 && pathHash(n) != fp.Path && !standalone(t.Locator) {
 		return Node{}, EditStale, "the position differs"
 	}
+	rs.found(n, false, t)
 	return n, EditApplied, ""
+}
+
+// found records how an element target was resolved.
+func (rs *resolver) found(n Node, anchor bool, t *Target) {
+	rs.det.UsedAnchor, rs.det.Node = anchor, n
+	rs.det.PathMatched = t.Fingerprint != nil && t.Fingerprint.has&fpPath != 0 && pathHash(n) == t.Fingerprint.Path
 }
 
 func (rs *resolver) textTarget(t *Target) (Node, EditOutcome, string) {
@@ -454,5 +502,6 @@ func (rs *resolver) textTarget(t *Target) (Node, EditOutcome, string) {
 	if textHash(n.Data()) != t.Fingerprint.Text {
 		return Node{}, EditStale, "the text differs"
 	}
+	rs.det.Node = Node{}
 	return n, EditApplied, ""
 }
