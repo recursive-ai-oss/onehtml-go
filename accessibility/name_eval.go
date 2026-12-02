@@ -61,10 +61,9 @@ type nframe struct {
 	single  bool
 
 	// contents
-	kids  []onehtml.Node
-	ki    int
-	buf   []byte
-	after bool
+	kids []onehtml.Node
+	ki   int
+	buf  []byte
 }
 
 // nameRun is one name or description computation.
@@ -158,6 +157,24 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 	}
 	if d := collapse(attrOr(el, "aria-description")); d != "" {
 		return d
+	}
+	// SVG-AAM: an svg element's desc child describes it.
+	if el.Namespace() == onehtml.SVG {
+		for ch := range el.Children() {
+			if ch.Namespace() == onehtml.SVG && ch.Name() == "desc" {
+				if d := collapse(ch.TextContent()); d != "" {
+					return d
+				}
+				break
+			}
+		}
+	}
+	// A summary named by something other than its text (an aria-label, say)
+	// is described by that text, as Chrome reports it.
+	if el.Is("summary") && !name.fromContents {
+		if d := collapse(el.TextContent()); d != "" && d != name.text {
+			return d
+		}
 	}
 	if title, ok := el.Get("title"); ok && !name.fromTitle {
 		if d := collapse(title); d != "" && d != name.text {
@@ -309,7 +326,15 @@ func (r *nameRun) stepNode(f *nframe, ret string) step {
 		return r.stepNative(f, ret)
 	case nContents:
 		// 2F: contents.
-		if trimSpace(ret) != "" || fl.traversed {
+		if f.embedded && trimSpace(ret) == "" {
+			if s := trimSpace(attrOr(f.n, "aria-label")); s != "" {
+				return finish(s) // see afterContents
+			}
+		}
+		// Contents that are blank fall through to the tooltip (2I); a traversed
+		// node with no title still returns its blank contents, which set the
+		// spacing around it.
+		if trimSpace(ret) != "" || fl.traversed && trimSpace(attrOr(f.n, "title")) == "" {
 			if f.idx == r.root {
 				r.content = true
 			}
@@ -410,6 +435,12 @@ func (r *nameRun) nativeStart(f *nframe) step {
 			return r.nativeValues(f)
 		}
 	case "img", "area":
+		// A presentational image is not exposed, so inside another name it
+		// says nothing: its alt text is not read (HTML-AAM 4.1.1 note; ACT
+		// ffd0e9).
+		if name == "img" && f.role == "none" && !fl.direct {
+			return finish("")
+		}
 		if alt, ok := n.Get("alt"); ok {
 			if a := trimSpace(alt); a != "" {
 				return finish(a)
@@ -513,6 +544,14 @@ func (r *nameRun) afterNative(f *nframe) step {
 func (r *nameRun) afterContents(f *nframe) step {
 	n := f.n
 	fl := f.fl
+	// An embedded control with no value and nothing else to name it is named
+	// by its aria-label, as Chrome does, though the algorithm says to skip
+	// aria-label for an embedded control.
+	if f.embedded {
+		if s := trimSpace(attrOr(n, "aria-label")); s != "" {
+			return finish(s)
+		}
+	}
 	if title := trimSpace(attrOr(n, "title")); title != "" && !(f.role == "generic" && !fl.traversed) {
 		if n.Has("title") {
 			r.title = f.idx == r.root
@@ -571,7 +610,12 @@ func (r *nameRun) allowsContents(n onehtml.Node, role string, fl nameFlags) bool
 		if role == "" && r.t.chromeRoleOf(n) == "DisclosureTriangle" {
 			return true
 		}
-		if role == "row" || n.Namespace() == onehtml.HTML && isEditingHost(n) {
+		if n.Namespace() == onehtml.HTML && isEditingHost(n) {
+			return false
+		}
+		// A row is named from its cells only inside a grid or tree grid; a
+		// row of a table, or one outside both, has no name of its own.
+		if role == "row" && !r.t.inGridRole(n) {
 			return false
 		}
 		return roleNameFrom(role) == nameContents

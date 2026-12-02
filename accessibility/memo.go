@@ -69,3 +69,14 @@ func (t *AXTree) enclosing(n onehtml.Node, kind int, match func(onehtml.Node) bo
 	}
 	return int(memo[n.Index()]) - 1
 }
+
+// inGridRole reports whether the element is inside a grid or tree grid.
+func (t *AXTree) inGridRole(n onehtml.Node) bool {
+	return t.enclosing(n, 2, func(p onehtml.Node) bool {
+		switch t.roles[p.Index()].role {
+		case "grid", "treegrid":
+			return true
+		}
+		return false
+	}) > 0
+}

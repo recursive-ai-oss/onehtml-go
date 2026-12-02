@@ -46,7 +46,7 @@ func everything(t *testing.T, name, html string) *accessibility.AXTree {
 	for range tr.Walk() {
 		n++
 	}
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > 10*raceScale*time.Second {
 		t.Errorf("%s: took %v", name, d)
 	}
 	return tr
@@ -54,7 +54,10 @@ func everything(t *testing.T, name, html string) *accessibility.AXTree {
 
 // Nothing follows input depth with the Go stack: these nest 100,000 deep.
 func TestDeepNesting(t *testing.T) {
-	const depth = 100000
+	depth := 100000
+	if testing.Short() {
+		depth = 20000 // the full depth runs without -short
+	}
 	cases := map[string]string{
 		"divs":    `<button>` + strings.Repeat(`<div>`, depth) + `deep`,
 		"spans":   `<button>` + strings.Repeat(`<span>`, depth) + `deep`,
@@ -71,7 +74,10 @@ func TestDeepNesting(t *testing.T) {
 
 // A name reaches text 100,000 elements down.
 func TestDeepName(t *testing.T) {
-	const depth = 100000
+	depth := 100000
+	if testing.Short() {
+		depth = 20000 // the full depth runs without -short
+	}
 	tr := everything(t, "deep name", `<button id=b>`+strings.Repeat(`<span>`, depth)+`deep`)
 	if got := byID(t, tr, "b").Name(); got != "deep" {
 		t.Errorf("name = %q, want deep", got)
@@ -80,7 +86,10 @@ func TestDeepName(t *testing.T) {
 
 // aria-owns chains and aria-labelledby chains 100,000 long, and loops.
 func TestAdversarialReferences(t *testing.T) {
-	const n = 100000
+	n := 100000
+	if testing.Short() {
+		n = 20000
+	}
 	var owns, labels, loop strings.Builder
 	for i := 0; i < n; i++ {
 		next := ""

@@ -227,7 +227,7 @@ func TestHostileDocuments(t *testing.T) {
 		}
 		_ = got
 	}
-	if d := time.Since(start); d > 20*time.Second {
+	if d := time.Since(start); d > 20*raceScale*time.Second {
 		t.Errorf("took %v", d)
 	}
 	got, _ := doc.Select("div:has(span)")

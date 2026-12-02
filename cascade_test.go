@@ -335,7 +335,7 @@ func TestHostileCascade(t *testing.T) {
 			st.ComputedStyle(n)
 		}
 	}
-	if d := time.Since(start); d > 20*time.Second {
+	if d := time.Since(start); d > 20*raceScale*time.Second {
 		t.Errorf("scoped rules over a deep document took %v", d)
 	}
 	nest := strings.Repeat("a{", 5000) + "color:red" + strings.Repeat("}", 5000)

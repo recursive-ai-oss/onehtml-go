@@ -128,7 +128,7 @@ type AXTree struct {
 	editMemo []uint8
 	langDone []bool
 	langVal  []string
-	encl     [2][]int32
+	encl     [3][]int32
 
 	actStamp  []uint32 // name computation: nodes active in the current run
 	actGen    uint32
@@ -432,6 +432,15 @@ func (t *AXTree) passRoles() {
 			needName = append(needName, n)
 		}
 	}
+	// An aria-owns target's role may depend on its owner, which can come later
+	// in the document than the target.
+	for _, tgs := range t.owned {
+		for _, tg := range tgs {
+			if n := t.doc.NodeAt(int(tg)); n.Is("li") {
+				t.roles[tg] = t.computeRole(n, func() bool { return false })
+			}
+		}
+	}
 	if len(needName) == 0 {
 		return
 	}
@@ -511,13 +520,28 @@ type Node struct {
 	id int32
 }
 
-func (n Node) rec() *axNode { return &n.t.nodes[n.id] }
+// noNode is what the zero Node reads as: every method of an invalid Node
+// answers with empty values instead of panicking.
+var noNode = axNode{dom: -1, parent: -1}
 
-// Valid reports whether the handle refers to a node.
+func (n Node) rec() *axNode {
+	if n.t == nil || n.id < 0 || int(n.id) >= len(n.t.nodes) {
+		return &noNode
+	}
+	return &n.t.nodes[n.id]
+}
+
+// Valid reports whether the handle refers to a node. Every other method of
+// the zero Node is safe and answers with an empty value.
 func (n Node) Valid() bool { return n.t != nil }
 
-// ID is the node's position in tree order.
-func (n Node) ID() int { return int(n.id) }
+// ID is the node's position in tree order, or -1 for the zero Node.
+func (n Node) ID() int {
+	if n.t == nil {
+		return -1
+	}
+	return int(n.id)
+}
 
 // DOM returns the DOM node the tree node stands for: the element, the text
 // node, or the document. It is the zero node for a generated node (a list
@@ -587,7 +611,7 @@ func (n Node) Depth() int { return int(n.rec().depth) }
 
 // Parent returns the parent node, or the zero Node for the document.
 func (n Node) Parent() Node {
-	if n.id == 0 {
+	if n.t == nil || n.id == 0 {
 		return Node{}
 	}
 	return Node{n.t, n.rec().parent}

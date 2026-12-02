@@ -73,7 +73,7 @@ func TestVarBounded(t *testing.T) {
 	if got := s.Get("--a39"); got != "" {
 		t.Errorf("expansion beyond the limit produced %d bytes", len(got))
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > 5*raceScale*time.Second {
 		t.Errorf("took %v", d)
 	}
 	// A long dependency chain is evaluated without recursion.
@@ -413,7 +413,7 @@ func TestHostileValues(t *testing.T) {
 	_ = computed("background: "+strings.Repeat("url(a) ,", 50000)+"red", "background-color")
 	_ = computed("border: "+strings.Repeat("1px ", 100000), "border-top-width")
 	_ = computed("font-family: "+strings.Repeat("a b c,", 100000)+"d", "font-family")
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > 10*raceScale*time.Second {
 		t.Errorf("hostile values took %v", d)
 	}
 }

@@ -186,7 +186,12 @@ func (t *AXTree) pruneGeneric(n onehtml.Node, ri roleInfo) (ignore, noNode bool)
 	if keep {
 		return false, false
 	}
-	if (disp == "inline" || disp == "contents" || disp == "") && !hasGen {
+	// A display:contents element has no box (so no captured style) but stays
+	// in the tree, ignored.
+	if cs := t.cstyle(n); cs != nil && cs.Get("display") == "contents" {
+		return true, false
+	}
+	if (disp == "inline" || disp == "") && !hasGen {
 		return true, true
 	}
 	return true, false
