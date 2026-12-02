@@ -28,17 +28,7 @@ func (p *Page) AX(n onehtml.Node) (accessibility.Node, bool) {
 	return t.NodeFor(n)
 }
 
-// inTree reports whether the element is included in the accessibility tree
-// (the "included in the accessibility tree" of the ACT rules).
-func (p *Page) inTree(n onehtml.Node) (accessibility.Node, bool) {
-	ax, ok := p.AX(n)
-	if !ok || ax.Ignored() {
-		return ax, false
-	}
-	return ax, true
-}
-
-// namedRule registers a rule that applies to elements for which match holds
+// registerNamed registers a rule that applies to elements for which match holds
 // and that are in the accessibility tree, and passes when the accessible name
 // is not empty (WCAG 4.1.2 or 1.1.1).
 func registerNamed(s spec, match func(n onehtml.Node, role string) bool) {

@@ -70,7 +70,7 @@ func helpURI(i *Info) string {
 }
 
 func understandingURL(c Criterion) string {
-	return "https://www.w3.org/WAI/WCAG22/Understanding/" + strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(c.Name, " ", "-"), "(", ""))
+	return "https://www.w3.org/WAI/WCAG22/Understanding/" + lower(strings.ReplaceAll(strings.ReplaceAll(c.Name, " ", "-"), "(", ""))
 }
 
 // WriteSARIF writes the report as SARIF 2.1.0. Failed results are kind fail

@@ -218,7 +218,7 @@ func outcomeName(res *Result) string {
 	case res.Outcome == CantTell:
 		return "needs-review"
 	}
-	return strings.ToLower(res.Outcome.String())
+	return lower(res.Outcome.String())
 }
 
 // WriteJSON writes the report as the native results document: format

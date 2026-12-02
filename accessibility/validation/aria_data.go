@@ -195,11 +195,7 @@ doc-subtitle
 doc-tip
 doc-toc`
 
-// abstractRoles are not allowed as values of the role attribute.
-var abstractRoles = map[string]bool{"command": true, "composite": true, "input": true, "landmark": true, "range": true,
-	"roletype": true, "section": true, "sectionhead": true, "select": true, "structure": true, "widget": true, "window": true}
-
-// namePro lists the roles that prohibit aria-label and aria-labelledby (and
+// nameProhibited lists the roles that prohibit aria-label and aria-labelledby (and
 // the braille and description cousins): ARIA 1.2 "Naming prohibited".
 var nameProhibited = map[string]bool{"caption": true, "code": true, "deletion": true, "emphasis": true, "generic": true,
 	"insertion": true, "none": true, "paragraph": true, "presentation": true, "strong": true, "subscript": true,

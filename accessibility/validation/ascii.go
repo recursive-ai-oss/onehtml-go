@@ -72,7 +72,6 @@ func fields(s string) []string {
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
-func isAlpha(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
 
 // hasPrefixFold reports whether s starts with the lower-case prefix, ASCII
 // case-insensitively.

@@ -1,7 +1,5 @@
 package validation
 
-import "strings"
-
 // Level is a WCAG conformance level.
 type Level uint8
 
@@ -53,7 +51,7 @@ func (c Criterion) LevelTag() string {
 	case WCAG22:
 		v = "22"
 	}
-	return "wcag" + v + strings.ToLower(c.Level.String())
+	return "wcag" + v + lower(c.Level.String())
 }
 
 // In reports whether the criterion is part of the version.
