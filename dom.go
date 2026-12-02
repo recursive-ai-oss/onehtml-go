@@ -155,6 +155,7 @@ const (
 	flagOpen                          // on the parser\'s stack of open elements
 	flagEdited                        // attributes or text changed by an edit
 	flagMoved                         // placed where it is by an edit
+	flagMergedText                    // a text node that took in text from a non-adjacent token
 )
 
 // node is one record of the arena; Node handles refer to records by index.
@@ -220,6 +221,11 @@ type Document struct {
 	fragment  bool
 	errors    []ParseError
 	errCount  int
+
+	// prov holds the origin of the few nodes the parser made without a tag of
+	// their own (implied elements, clones) or changed afterwards. It is written
+	// during the parse only, so snapshots share it.
+	prov map[int32]provRec
 
 	lin *lineage // shared by every snapshot derived from one parse
 	gen int      // number of commits since the parse

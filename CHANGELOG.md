@@ -8,6 +8,14 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- DOM reads: `Node.ChildElements`, `ChildElementCount`, `FirstElementChild`, `LastElementChild`,
+  `NextElementSibling`, `PrevElementSibling`, `DescendantElements`, `TagName`, `ID`, `ClassName`,
+  `Classes`, `HasClass`, `Contains`, `IsConnected`, `RootNode`, `ComparePosition` with
+  `DocumentPosition`, `ElementsByTagName`, `ElementsByTagNameNS`, `ElementsByClassName`,
+  `AttributeNS`, `Document.ElementByID`.
+- Source map: `Attr.QualifiedName`, `Attr.NameSpan`, `Node.DataSpan`, `Node.AnchorSpan` and
+  `Node.Provenance` with the `Provenance` flags (implied, cloned, reparented, attributes merged,
+  self-closing, merged text, synthesized).
 - Parsing: `WithContentType`, `WithDefaultEncoding` and `WithPrescanLimit`;
   `SniffEncoding` reports the encoding a parse starts with; the limits
   `MaxFormattingElements`, `MaxTotalAttributes` and `MaxOffsetRuns`;
@@ -69,6 +77,9 @@ follows [Semantic Versioning](https://semver.org/).
 - A saved `setStyle` with no `important` member keeps the declaration's
   `!important`.
 - Edits inside a synthesized `selectedcontent` clone are invalid.
+- A `selectedcontent` element in a parsed fragment mirrors the selected option, as in a document.
+- The end tag `</html>` after the body is recorded as the html element's end tag; an end tag
+  `</br>` makes a `br` element with no start tag of its own (no start tag span).
 
 ## [1.0.0] - 2026-12-01
 

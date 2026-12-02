@@ -270,9 +270,7 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, 
 			continue
 		}
 		p.finish()
-		if !doc.fragment {
-			doc.updateSelectedContent()
-		}
+		doc.updateSelectedContent()
 		return doc, nil
 	}
 }
