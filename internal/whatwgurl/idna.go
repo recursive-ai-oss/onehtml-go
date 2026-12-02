@@ -42,6 +42,11 @@ func domainToASCII(s string) (string, bool) {
 	}
 	labels := strings.Split(sb.String(), ".")
 	for i, l := range labels {
+		// Punycode work grows with the square of a label, so a label far
+		// longer than any host name is a failure rather than a slow parse.
+		if len(l) > 4096 {
+			return "", false
+		}
 		ascii := true
 		for j := 0; j < len(l); j++ {
 			if l[j] >= 0x80 {
@@ -205,9 +210,6 @@ func punyDecode(s string) (string, bool) {
 		}
 		out = append(out[:i], append([]rune{rune(n)}, out[i:]...)...)
 		i++
-		if len(out) > 256 {
-			return "", false
-		}
 	}
 	return string(out), true
 }

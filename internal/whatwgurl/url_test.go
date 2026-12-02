@@ -1,6 +1,9 @@
 package whatwgurl
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestResolve(t *testing.T) {
 	for _, c := range []struct{ href, base, want string }{
@@ -24,6 +27,31 @@ func TestResolve(t *testing.T) {
 	for _, bad := range []string{"http://", "http://a b/", "http://[::1/", "http://1.2.3.256/"} {
 		if got, ok := Resolve(bad, ""); ok {
 			t.Errorf("Resolve(%q) = %q, want failure", bad, got)
+		}
+	}
+}
+
+// A long non-ASCII label must resolve to something that resolves again (it
+// once decoded differently the second time) and never takes quadratic time.
+func TestLongLabels(t *testing.T) {
+	long := "http://" + string(make([]byte, 0)) + "ü" + strings.Repeat("0", 200) + "/"
+	out, ok := Resolve(long, "")
+	if !ok {
+		t.Fatal("refused")
+	}
+	if again, ok := Resolve(out, ""); !ok || again != out {
+		t.Errorf("%q resolves to %q", out, again)
+	}
+	if _, ok := Resolve("http://"+strings.Repeat("é", 5000)+"/", ""); ok {
+		t.Error("a 5000-character label was accepted")
+	}
+}
+
+func BenchmarkResolve(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, ok := Resolve("../a/./b/c?q=1#f", "http://example.com/x/y/z"); !ok {
+			b.Fatal("refused")
 		}
 	}
 }

@@ -247,7 +247,6 @@ type bgSample struct {
 	backend   *int64
 	snapshot  *int
 	bg        Background
-	hasPixels bool
 }
 
 // BackgroundSamples are background colours measured behind elements, read by
