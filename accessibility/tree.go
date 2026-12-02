@@ -148,6 +148,8 @@ type AXTree struct {
 	limitHit bool
 
 	facts *factsView
+
+	update UpdateInfo
 }
 
 // ErrNoDocument is returned by [Tree] for a nil or zero document.
