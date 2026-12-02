@@ -26,7 +26,7 @@ func TestSerialize(t *testing.T) {
 		{"table foster parenting", "<table>a<tr><td>b</table>", "a<table><tbody><tr><td>b</td></tr></tbody></table>"},
 	}
 	for _, c := range cases {
-		d, _ := ParseFragmentBytes([]byte(c.in), FragmentContext{HTML, "body"})
+		d, _ := ParseFragmentBytes([]byte(c.in), FragmentContext{Namespace: HTML, Name: "body"})
 		if got := d.Root().InnerHTML(); got != c.want {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
 		}
@@ -130,7 +130,7 @@ var roundTripCorpus = []string{
 }
 
 func TestSerializeRoundTrip(t *testing.T) {
-	ctxs := []FragmentContext{{HTML, "body"}, {HTML, "div"}, {HTML, "table"}, {HTML, "tr"}, {HTML, "select"}, {HTML, "template"}}
+	ctxs := []FragmentContext{{Namespace: HTML, Name: "body"}, {Namespace: HTML, Name: "div"}, {Namespace: HTML, Name: "table"}, {Namespace: HTML, Name: "tr"}, {Namespace: HTML, Name: "select"}, {Namespace: HTML, Name: "template"}}
 	for _, in := range roundTripCorpus {
 		d := mustParse(t, in, utf8)
 		s1 := d.Root().OuterHTML()

@@ -11,11 +11,14 @@ import (
 
 // Default limits; see [Limits].
 const (
-	defaultMaxInput  = 64 << 20
-	defaultMaxDepth  = 1024
-	defaultMaxAttrs  = 4096
-	defaultMaxNodes  = 4 << 20
-	defaultMaxErrors = 1000
+	defaultMaxInput      = 64 << 20
+	defaultMaxDepth      = 4096
+	defaultMaxFormat     = 1024
+	defaultMaxAttrs      = 4096
+	defaultMaxNodes      = 4 << 20
+	defaultMaxErrors     = 1000
+	defaultMaxTotalAttrs = 8 << 20
+	defaultMaxRuns       = 16 << 20
 )
 
 // Limits bound what the parser accepts from untrusted input. A zero field
@@ -27,12 +30,24 @@ const (
 type Limits struct {
 	// MaxInputBytes is the largest input read, in bytes. Default 64 MiB.
 	MaxInputBytes int
-	// MaxDepth is the deepest nesting of open elements, and the longest list
-	// of active formatting elements. Default 1024.
+	// MaxDepth is the deepest nesting of open elements, html and body
+	// included. Default 4096.
 	MaxDepth int
-	// MaxAttributes is the most attributes one tag may have. Default 4096;
-	// 65535 is the most any setting allows.
+	// MaxFormattingElements is the longest list of active formatting
+	// elements. Default 1024.
+	MaxFormattingElements int
+	// MaxAttributes is the most attributes one tag may have, duplicates
+	// counted. Default 4096; 65535 is the most any setting allows.
 	MaxAttributes int
+	// MaxTotalAttributes is the most attributes all elements of a document
+	// may have together, the copies made when active formatting elements
+	// are reconstructed included. Default 8,388,608.
+	MaxTotalAttributes int
+	// MaxOffsetRuns is the most runs the map from decoded text back to the
+	// input bytes may have. Input in UTF-8 needs one run however much
+	// non-ASCII text it holds; other encodings need a run for each
+	// character whose width changes in decoding. Default 16,777,216.
+	MaxOffsetRuns int
 	// MaxNodes is the most nodes a document may have, text and template
 	// contents included. Default 4,194,304.
 	MaxNodes int
@@ -42,13 +57,19 @@ type Limits struct {
 }
 
 type config struct {
-	scripting bool
-	transport string
-	maxInput  int
-	maxDepth  int
-	maxAttrs  int
-	maxNodes  int
-	maxErrors int
+	scripting     bool
+	transport     string
+	maxInput      int
+	maxDepth      int
+	maxAttrs      int
+	maxNodes      int
+	maxErrors     int
+	maxFormat     int
+	maxTotalAttrs int
+	maxRuns       int
+	contentType   string
+	defaultEnc    string
+	prescan       int
 }
 
 // ParseOption configures a parse.
@@ -61,16 +82,39 @@ func WithScripting(enabled bool) ParseOption { return func(c *config) { c.script
 
 // WithEncoding names the encoding the transport layer declared (the charset
 // of a Content-Type header), by any label of the Encoding Standard. It is
-// certain: a <meta> cannot change it, though a byte order mark still wins.
+// certain: a <meta> cannot change it, though a byte order mark still wins. It
+// also ranks above the charset of [WithContentType].
 // An unknown label is ignored. Fragment parsing always reads UTF-8 and
 // ignores this option.
 func WithEncoding(label string) ParseOption { return func(c *config) { c.transport = label } }
+
+// WithContentType gives the transport's Content-Type header. A charset
+// parameter that names a known encoding is certain, as [WithEncoding]'s label
+// is, but ranks below it: the header is used only when no usable
+// [WithEncoding] label is given. Parameter names and encoding labels are
+// matched ignoring ASCII case, and the value may be quoted. A header with no
+// charset, or an unknown one, is ignored.
+func WithContentType(header string) ParseOption { return func(c *config) { c.contentType = header } }
+
+// WithDefaultEncoding names the encoding used when nothing decides: no byte
+// order mark, no transport charset and no <meta> in the prescan. The default
+// is windows-1252, as the standard recommends for unlabelled content; a
+// <meta> met later while parsing still replaces it. An unknown label is
+// ignored. Fragment parsing ignores it.
+func WithDefaultEncoding(label string) ParseOption { return func(c *config) { c.defaultEnc = label } }
+
+// WithPrescanLimit sets how many bytes the <meta> prescan reads. The default
+// is 1024, the standard's number; a value of zero or less selects it. A
+// <meta> beyond the limit is still honoured when the parser meets it, which
+// restarts the parse with that encoding.
+func WithPrescanLimit(n int) ParseOption { return func(c *config) { c.prescan = n } }
 
 // WithLimits replaces the limits; see [Limits] for the defaults.
 func WithLimits(l Limits) ParseOption {
 	return func(c *config) {
 		c.maxInput, c.maxDepth, c.maxAttrs, c.maxNodes, c.maxErrors =
 			l.MaxInputBytes, l.MaxDepth, l.MaxAttributes, l.MaxNodes, l.MaxErrors
+		c.maxFormat, c.maxTotalAttrs, c.maxRuns = l.MaxFormattingElements, l.MaxTotalAttributes, l.MaxOffsetRuns
 	}
 }
 
@@ -94,6 +138,9 @@ func newConfig(opts []ParseOption) *config {
 	def(&c.maxAttrs, defaultMaxAttrs)
 	def(&c.maxNodes, defaultMaxNodes)
 	def(&c.maxErrors, defaultMaxErrors)
+	def(&c.maxFormat, defaultMaxFormat)
+	def(&c.maxTotalAttrs, defaultMaxTotalAttrs)
+	def(&c.maxRuns, defaultMaxRuns)
 	if c.maxAttrs > 65535 || c.maxAttrs < 0 {
 		c.maxAttrs = 65535
 	}
@@ -107,6 +154,18 @@ type FragmentContext struct {
 	Namespace Namespace
 	// Name is the context element's local name, for example "div" or "td".
 	Name string
+	// InsideForm says the context element is, or is inside, a form element:
+	// a form start tag in the fragment is then ignored, as the standard says
+	// for the form element pointer.
+	InsideForm bool
+	// IntegrationPoint says the context element, a MathML annotation-xml, is
+	// an HTML integration point (its encoding attribute is text/html or
+	// application/xhtml+xml). SVG foreignObject, desc and title are integration
+	// points by name and need no flag.
+	IntegrationPoint bool
+	// QuirksMode is the quirks mode of the context element's document; the
+	// zero value is [NoQuirks].
+	QuirksMode QuirksMode
 }
 
 var errNilReader = errors.New("onehtml: nil reader")
@@ -192,11 +251,15 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, 
 	if frag != nil {
 		enc, conf = encoding.Utf8, encoding.Certain
 	} else {
-		enc, conf = encoding.Sniff(src, cfg.transport)
+		enc, conf, _ = encoding.SniffWith(src, encoding.SniffOptions{
+			Override: cfg.transport, ContentType: cfg.contentType, Default: cfg.defaultEnc, PrescanLimit: cfg.prescan})
 	}
 	for {
 		var p *parser
-		doc, p = newDocParser(src, cfg, enc, frag)
+		doc, p, err = newDocParser(src, cfg, enc, frag)
+		if err != nil {
+			return nil, err
+		}
 		p.tentative = conf == encoding.Tentative && frag == nil
 		p.run()
 		if p.limit != nil {
@@ -212,8 +275,11 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, 
 	}
 }
 
-func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *FragmentContext) (*Document, *parser) {
-	text, omap := encoding.Decode(enc, src)
+func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *FragmentContext) (*Document, *parser, error) {
+	text, omap, over := encoding.DecodeLimit(enc, src, cfg.maxRuns)
+	if over {
+		return nil, nil, &LimitError{LimitOffsetRuns, cfg.maxRuns}
+	}
 	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, lin: &lineage{}}
 	// Size the arena from the number of tags: real markup has about 1.4 nodes
 	// per "<" (elements, and the text between them). Growing by doubling
@@ -236,7 +302,7 @@ func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *Fragment
 		d.fragment = true
 		p.initFragment(frag)
 	}
-	return d, p
+	return d, p, nil
 }
 
 // initFragment sets up the parser for the fragment case (13.4).
@@ -253,6 +319,17 @@ func (p *parser) initFragment(f *FragmentContext) {
 	if ns == HTML && name == atom.Template {
 		c := d.newNode(FragmentNode)
 		d.nodes[ctx].aux = c
+	}
+	if ns == MathML && name == atom.AnnotationXml && f.IntegrationPoint {
+		// The parser decides integration points from the element's encoding
+		// attribute, so give the synthetic context the one that makes it so.
+		first := int32(len(d.attrs))
+		d.attrs = append(d.attrs, attrRec{name: d.internString("encoding"), hasVal: true,
+			value: d.materialise([]byte("text/html")), start: -1, end: -1, vstart: -1, vend: -1})
+		d.nodes[ctx].attr, d.nodes[ctx].nattr = first, 1
+	}
+	if f.QuirksMode == Quirks || f.QuirksMode == LimitedQuirks {
+		d.quirks = f.QuirksMode
 	}
 	p.ctx = ctx
 	if ns == HTML {
@@ -272,6 +349,9 @@ func (p *parser) initFragment(f *FragmentContext) {
 		case atom.Form:
 			p.form = ctx
 		}
+	}
+	if f.InsideForm && p.form < 0 {
+		p.form = ctx
 	}
 	root := d.newNode(ElementNode)
 	d.nodes[root].ns, d.nodes[root].name = HTML, atom.Html

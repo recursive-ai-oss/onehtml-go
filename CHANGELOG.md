@@ -16,6 +16,14 @@ follows [Semantic Versioning](https://semver.org/).
 - Source map: `Attr.QualifiedName`, `Attr.NameSpan`, `Node.DataSpan`, `Node.AnchorSpan` and
   `Node.Provenance` with the `Provenance` flags (implied, cloned, reparented, attributes merged,
   self-closing, merged text, synthesized).
+- Parsing: `WithContentType`, `WithDefaultEncoding` and `WithPrescanLimit`;
+  `SniffEncoding` reports the encoding a parse starts with; the limits
+  `MaxFormattingElements`, `MaxTotalAttributes` and `MaxOffsetRuns`;
+  `FragmentContext.InsideForm`, `IntegrationPoint` and `QuirksMode`, and
+  `FragmentContextOf` to take a context from an element; `ParseError.TreeConstruction`.
+- Tokenizer: byte ranges for tag, doctype and processing-instruction names and
+  for every attribute (`TokenAttr.Quote`, `Duplicates`), `SetForeignContent`,
+  `Err`, and `WithLimits` for `NewTokenizer`.
 - Editing: `WithMaxEdits`, `WithMaxInsertedLength` and `WithMaxVerifications`
   for `Rewrite` (and, through `WithRewriteOptions`, `Replay`);
   `RewriteResult.Verifications`, `Changes` and `SheetReports`;
@@ -53,8 +61,18 @@ follows [Semantic Versioning](https://semver.org/).
   `reducedMotion` and `contrast` as media-feature values.
 - The `tabindex` fix is offered only when zero keeps the focus order.
 
+### Changed
+
+- The default `MaxDepth` is 4096 (it was 1024) and counts only open elements;
+  the list of active formatting elements has its own limit,
+  `MaxFormattingElements`, default 1024.
+
 ### Fixed
 
+- The ISO-2022-JP decoder gives half-width katakana, as the Encoding Standard
+  says, and re-reads the byte after an escape that input ends inside. The
+  gb18030 decoder reports input that ends inside a four-byte sequence as one
+  error.
 - `ReadEditFile` refuses an envelope that is not valid UTF-8.
 - A saved `setStyle` with no `important` member keeps the declaration's
   `!important`.

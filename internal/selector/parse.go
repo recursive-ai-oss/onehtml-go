@@ -416,6 +416,13 @@ func (p *parser) parseTypeSelector(i, hi int, first bool) (Simple, int, error) {
 			s.Prefix = prefix
 		}
 		setName(n)
+		// CSSOM serialization: with no default namespace declared, "*|*" is the
+		// same selector as "*" and serializes as "*".
+		if s.Kind == KindUniversal && kind == NSAny {
+			if _, ok := p.ns[""]; !ok {
+				s.NSKind = NSDefault
+			}
+		}
 		return s, i + 3, nil
 	}
 	n, _ := name(i)

@@ -60,8 +60,8 @@ func FuzzParse(f *testing.F) {
 		var d *Document
 		var err error
 		if mode&4 != 0 {
-			ctxs := []FragmentContext{{HTML, "div"}, {HTML, "table"}, {HTML, "tr"}, {HTML, "select"}, {HTML, "template"},
-				{HTML, "title"}, {HTML, "script"}, {HTML, "plaintext"}, {SVG, "svg"}, {MathML, "mi"}, {HTML, "html"}}
+			ctxs := []FragmentContext{{Namespace: HTML, Name: "div"}, {Namespace: HTML, Name: "table"}, {Namespace: HTML, Name: "tr"}, {Namespace: HTML, Name: "select"}, {Namespace: HTML, Name: "template"},
+				{Namespace: HTML, Name: "title"}, {Namespace: HTML, Name: "script"}, {Namespace: HTML, Name: "plaintext"}, {Namespace: SVG, Name: "svg"}, {Namespace: MathML, Name: "mi"}, {Namespace: HTML, Name: "html"}}
 			d, err = ParseFragmentBytes(b, ctxs[int(mode>>3)%len(ctxs)], opts...)
 		} else {
 			d, err = ParseBytes(b, opts...)
