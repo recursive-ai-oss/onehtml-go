@@ -108,7 +108,7 @@ func (m *matcher) invalid(id int32) bool {
 	if m.hasAttr(r, "required") {
 		switch t {
 		case "checkbox":
-			if !m.hasAttr(r, "checked") {
+			if !m.checked(id) {
 				return true
 			}
 		case "radio":
@@ -153,7 +153,7 @@ func (m *matcher) invalid(id int32) bool {
 func (m *matcher) radioGroupChecked(id int32) bool {
 	k := m.radioKeyOf(id)
 	if k.name == "" {
-		return m.hasAttr(&m.d.nodes[id], "checked")
+		return m.radioFlag(id)
 	}
 	_, ok := m.radioIndex()[k]
 	return ok

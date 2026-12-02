@@ -54,28 +54,37 @@ func (m *matcher) inputType(id int32) string {
 
 // --- disabled ---
 
+// disabledAttr is the element's own disabled flag: the disabled attribute,
+// unless a form-state override says otherwise.
+func (m *matcher) disabledAttr(id int32) bool {
+	if v, ok := m.override(id, FormDisabled); ok {
+		return v
+	}
+	return m.hasAttr(&m.d.nodes[id], "disabled")
+}
+
 // disabled reports whether the element (one that can be disabled) is.
 func (m *matcher) disabled(id int32) bool {
 	d := m.d
 	r := &d.nodes[id]
 	switch d.atomString(r.name) {
 	case "optgroup":
-		return m.hasAttr(r, "disabled")
+		return m.disabledAttr(id)
 	case "option":
-		if m.hasAttr(r, "disabled") {
+		if m.disabledAttr(id) {
 			return true
 		}
 		p := r.parent
-		return p >= 0 && m.isHTML(p, "optgroup") && m.hasAttr(&d.nodes[p], "disabled")
+		return p >= 0 && m.isHTML(p, "optgroup") && m.disabledAttr(p)
 	}
-	if m.hasAttr(r, "disabled") {
+	if m.disabledAttr(id) {
 		return true
 	}
 	// HTML, "disabled fieldset": a descendant of a disabled fieldset is
 	// disabled unless it is inside that fieldset's first legend child.
 	child := id
 	for p := r.parent; p >= 0 && d.nodes[p].kind == ElementNode; child, p = p, d.nodes[p].parent {
-		if m.isHTML(p, "fieldset") && m.hasAttr(&d.nodes[p], "disabled") {
+		if m.isHTML(p, "fieldset") && m.disabledAttr(p) {
 			legend := int32(-1)
 			for c := d.nodes[p].first; c >= 0; c = d.nodes[c].next {
 				if m.isHTML(c, "legend") {
@@ -99,6 +108,9 @@ func (m *matcher) checked(id int32) bool {
 	case "input":
 		switch m.inputType(id) {
 		case "checkbox":
+			if v, ok := m.override(id, FormChecked); ok {
+				return v
+			}
 			return m.hasAttr(r, "checked")
 		case "radio":
 			return m.radioChecked(id)
@@ -115,12 +127,12 @@ func (m *matcher) optionSelected(id int32) bool {
 	d := m.d
 	sel := m.selectOf(id)
 	if sel < 0 {
-		return m.hasAttr(&d.nodes[id], "selected")
+		return m.optionFlag(id)
 	}
 	f := m.f()
 	if w, ok := f.selected[sel]; ok {
 		if w == -2 { // multiple
-			return m.hasAttr(&d.nodes[id], "selected")
+			return m.optionFlag(id)
 		}
 		return w == id
 	}
@@ -130,7 +142,7 @@ func (m *matcher) optionSelected(id int32) bool {
 	sr := &d.nodes[sel]
 	if m.hasAttr(sr, "multiple") {
 		f.selected[sel] = -2
-		return m.hasAttr(&d.nodes[id], "selected")
+		return m.optionFlag(id)
 	}
 	size := 1
 	if v, ok := m.attrStr(sr, "size"); ok {
@@ -140,7 +152,7 @@ func (m *matcher) optionSelected(id int32) bool {
 	}
 	winner, first := int32(-1), int32(-1)
 	m.eachOption(sel, func(o int32) {
-		if m.hasAttr(&d.nodes[o], "selected") {
+		if m.optionFlag(o) {
 			winner = o
 		}
 		if first < 0 && !m.disabled(o) {
@@ -152,6 +164,15 @@ func (m *matcher) optionSelected(id int32) bool {
 	}
 	f.selected[sel] = winner
 	return winner == id
+}
+
+// optionFlag is the option's own selectedness before the select resets it:
+// the selected attribute, unless a form-state override says otherwise.
+func (m *matcher) optionFlag(id int32) bool {
+	if v, ok := m.override(id, FormChecked); ok {
+		return v
+	}
+	return m.hasAttr(&m.d.nodes[id], "selected")
 }
 
 // selectOf returns the select an option belongs to: its parent, or the parent
@@ -225,6 +246,15 @@ func (m *matcher) radioKeyOf(id int32) radioKey {
 	return radioKey{m.rootOf(id), m.formOwner(id), name}
 }
 
+// radioFlag is a radio button's own checkedness before its group's
+// exclusivity applies: the checked attribute, unless overridden.
+func (m *matcher) radioFlag(id int32) bool {
+	if v, ok := m.override(id, FormChecked); ok {
+		return v
+	}
+	return m.hasAttr(&m.d.nodes[id], "checked")
+}
+
 // radioIndex records, for each radio button group, the last button in tree
 // order whose checked attribute is set: inserting a checked radio unchecks
 // the others of its group.
@@ -245,7 +275,7 @@ func (m *matcher) radioIndex() map[radioKey]int32 {
 			if rec.kind != ElementNode || rec.ns != HTML || rec.name != atom.Input {
 				continue
 			}
-			if m.inputType(n.id) != "radio" || !m.hasAttr(rec, "checked") {
+			if m.inputType(n.id) != "radio" || !m.radioFlag(n.id) {
 				continue
 			}
 			if k := m.radioKeyOf(n.id); k.name != "" {
@@ -257,7 +287,7 @@ func (m *matcher) radioIndex() map[radioKey]int32 {
 }
 
 func (m *matcher) radioChecked(id int32) bool {
-	if !m.hasAttr(&m.d.nodes[id], "checked") {
+	if !m.radioFlag(id) {
 		return false
 	}
 	k := m.radioKeyOf(id)
@@ -271,16 +301,26 @@ func (m *matcher) indeterminate(id int32) bool {
 	r := &m.d.nodes[id]
 	switch m.name(id) {
 	case "progress":
+		if v, ok := m.override(id, FormIndeterminate); ok {
+			return v
+		}
 		return !m.hasAttr(r, "value")
 	case "input":
+		t := m.inputType(id)
+		if t != "radio" && t != "checkbox" {
+			return false
+		}
+		if v, ok := m.override(id, FormIndeterminate); ok {
+			return v
+		}
 		// The indeterminate IDL attribute cannot be set in markup, so a
 		// checkbox never is; a radio button is when its group has no checked button.
-		if m.inputType(id) != "radio" {
+		if t != "radio" {
 			return false
 		}
 		k := m.radioKeyOf(id)
 		if k.name == "" {
-			return !m.hasAttr(r, "checked")
+			return !m.radioFlag(id)
 		}
 		_, any := m.radioIndex()[k]
 		return !any
