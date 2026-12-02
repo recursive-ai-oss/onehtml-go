@@ -349,8 +349,47 @@ func TestLimits(t *testing.T) {
 		}
 		tr.ReadingView()
 		tr.NavigationLists()
-		if d := time.Since(start); d > 5*time.Second {
+		if d := time.Since(start); d > 5*raceScale*time.Second {
 			t.Errorf("%s: %v for 20000 elements", name, d)
 		}
+	}
+}
+
+// The zero Node, which NodeFor returns for an element that has no node in
+// the tree, answers every question with an empty value.
+func TestZeroNode(t *testing.T) {
+	tr := build(t, `<div id=gone style="display:none"><p>x</p></div><p>y</p>`)
+	var gone onehtml.Node
+	for n := range tr.Document().Root().Descendants() {
+		if v, _ := n.Get("id"); v == "gone" {
+			gone = n
+		}
+	}
+	z, ok := tr.NodeFor(gone)
+	if ok || z.Valid() {
+		t.Fatalf("hidden element has a node: %v %v", z, ok)
+	}
+	if z.Role() != "" || z.ChromeRole() != "" || z.Name() != "" || z.Description() != "" ||
+		z.Ignored() || z.IgnoredReasons() != nil || z.IsText() || z.IsGenerated() ||
+		z.Depth() != 0 || z.ID() != -1 || z.Parent().Valid() || z.DOM().Valid() {
+		t.Error("zero Node answered a non-empty value")
+	}
+	if v, has := z.Value(); v != "" || has {
+		t.Error("zero Node has a value")
+	}
+	if z.Properties() != nil {
+		t.Error("zero Node has properties")
+	}
+	if _, ok := z.Property("checked"); ok {
+		t.Error("zero Node has a property")
+	}
+	if _, _, ok := z.Position(); ok {
+		t.Error("zero Node has a position")
+	}
+	for range z.Children() {
+		t.Error("zero Node has children")
+	}
+	for range z.Exposed() {
+		t.Error("zero Node has exposed children")
 	}
 }

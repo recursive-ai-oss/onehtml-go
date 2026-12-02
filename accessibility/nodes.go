@@ -212,6 +212,13 @@ func (t *AXTree) uninteresting(n onehtml.Node, ri roleInfo) bool {
 	if ri.role == "svgskip" {
 		return true
 	}
+	// Without layout facts, a generic box that display:contents removes
+	// leaves only its children.
+	if ri.role == "generic" && t.facts == nil && t.styles != nil {
+		if cs := t.cstyle(n); cs != nil && cs.Get("display") == "contents" {
+			return true
+		}
+	}
 	return false
 }
 
