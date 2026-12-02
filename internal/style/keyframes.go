@@ -79,7 +79,8 @@ func (v value) keyword() string {
 // longhand p holds a var() that makes it invalid at computed-value time
 // (Variables 1, section 3.1): the property then behaves as unset.
 func (s *Style) InvalidAtComputedValueTime(p Prop) bool {
-	r := s.resolve(p)
+	wm, rtl := s.mode()
+	r := s.resolve(physical(p, wm, rtl))
 	if r.kind != resValue {
 		return false
 	}
@@ -99,7 +100,8 @@ func (t *Table) ComputeFresh(parent *Style, decls []*Declaration) *Style {
 // time. ok is false when no declaration sets p or the winner is a CSS-wide
 // keyword, which has no text of its own to report.
 func (s *Style) SpecifiedValue(p Prop) (text string, invalid, ok bool) {
-	r := s.resolve(p)
+	wm, rtl := s.mode()
+	r := s.resolve(physical(p, wm, rtl))
 	if r.kind != resValue {
 		return "", false, false
 	}
