@@ -584,7 +584,7 @@ func (r *nameRun) afterContents(f *nframe) step {
 			return finish(s)
 		}
 	}
-	if title := trimSpace(attrOr(n, "title")); title != "" && !(f.role == "generic" && !fl.traversed) {
+	if title := trimSpace(attrOr(n, "title")); title != "" && !((f.role == "generic" || f.role == "paragraph") && !fl.traversed) {
 		if n.Has("title") {
 			r.title = f.idx == r.root
 			return r.from(f, srcAttribute, "title", title)

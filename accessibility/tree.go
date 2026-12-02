@@ -156,7 +156,8 @@ type AXTree struct {
 	locIx     *onehtml.LocatorIndex
 	labelUsed map[int32]bool
 	selOpts   map[int][]onehtml.Node
-	radioSet  map[radioKey]bool
+	radioSet  map[radioKey]bool // radio groups with a checked button
+	radioReq  map[radioKey]bool // radio groups with a required button
 
 	pseudoCache map[int32]pseudoText
 	counterText map[int32]pseudoText
