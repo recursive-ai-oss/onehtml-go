@@ -91,8 +91,23 @@ func init() {
 			d.supported[a] = true
 		}
 		roles[r.Name] = d
+		if len(r.Prohibited) > 0 {
+			prohibited[r.Name] = map[string]bool{}
+			for _, a := range r.Prohibited {
+				prohibited[r.Name][a] = true
+			}
+		}
+	}
+	// "presentation" is the synonym of "none"; the generated table lists
+	// the prohibitions on the one name only.
+	if m := prohibited["none"]; m != nil {
+		prohibited["presentation"] = m
 	}
 }
+
+// prohibited maps a role to the states and properties WAI-ARIA lists as
+// prohibited on it (ARIA 1.2, 5.2.5), taken from the generated taxonomy.
+var prohibited = map[string]map[string]bool{}
 
 // nameProhibited lists the roles that prohibit aria-label and aria-labelledby (and
 // the braille and description cousins): ARIA 1.2 "Naming prohibited".
