@@ -160,7 +160,13 @@ func (s *Simple) appendArgs(dst []byte, kind argKind) []byte {
 			case a.Quoted:
 				dst = css.AppendString(dst, a.Value)
 			case containsByte(a.Value, '*'):
-				dst = append(dst, a.Value...)
+				// A wildcard range is written as is when it reads back as the
+				// same tokens, and as a string when it holds anything else.
+				if plainRange(a.Value) {
+					dst = append(dst, a.Value...)
+				} else {
+					dst = css.AppendString(dst, a.Value)
+				}
 			default:
 				dst = css.AppendIdent(dst, a.Value)
 			}
@@ -216,4 +222,16 @@ func containsByte(s string, c byte) bool {
 		}
 	}
 	return false
+}
+
+// plainRange reports whether a :lang() range is made only of letters, digits,
+// hyphens and wildcards, which need no quoting or escaping.
+func plainRange(v string) bool {
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '*') {
+			return false
+		}
+	}
+	return true
 }

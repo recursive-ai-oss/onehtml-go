@@ -211,10 +211,11 @@ func unitNeedsEscape(u string) bool {
 }
 
 // AppendTokens appends the serialization of the tokens [lo,hi) (CSS Syntax 9):
-// every token in canonical form, a single space for each whitespace token and
-// no comments, except an empty comment where two adjacent tokens would
+// every token in canonical form, a single space for each run of whitespace
+// tokens (a comment between two of them leaves two) and no comments, except an empty comment where two adjacent tokens would
 // otherwise read as one. Blocks and functions left open are closed. The result
-// tokenizes to the same tokens, apart from runs of whitespace.
+// tokenizes to the same tokens, and serializing those again gives the same
+// bytes.
 func (t *Tokens) AppendTokens(dst []byte, lo, hi int) []byte {
 	type open struct {
 		hi     int
@@ -222,8 +223,10 @@ func (t *Tokens) AppendTokens(dst []byte, lo, hi int) []byte {
 	}
 	var stack []open
 	prevRow := rowNone
+	lastSpace := false // the last token written was whitespace
 	closeAt := func(i int) {
 		for len(stack) > 0 && stack[len(stack)-1].hi <= i {
+			lastSpace = false
 			dst = append(dst, stack[len(stack)-1].closer)
 			stack = stack[:len(stack)-1]
 			prevRow = rowNone
@@ -240,7 +243,13 @@ func (t *Tokens) AppendTokens(dst []byte, lo, hi int) []byte {
 		prevRow = t.serRow(i)
 		switch tok.Kind {
 		case Whitespace:
-			dst = append(dst, ' ')
+			// Two whitespace tokens in a row only come from a comment between
+			// them, which is not written, so they would read back as one.
+			if !lastSpace {
+				dst = append(dst, ' ')
+			}
+			lastSpace = true
+			continue
 		case Ident:
 			dst = AppendIdent(dst, t.Value(i))
 		case Function:
@@ -290,6 +299,7 @@ func (t *Tokens) AppendTokens(dst []byte, lo, hi int) []byte {
 			// urls and stray closers cannot be written back in another form.
 			dst = append(dst, t.Raw(i)...)
 		}
+		lastSpace = false
 		if tok.Kind.Opens() && tok.Flags&FlagClosed == 0 {
 			var c byte
 			switch tok.Kind {
