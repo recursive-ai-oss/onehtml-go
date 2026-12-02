@@ -72,6 +72,9 @@ type StyleContext struct {
 	// TargetFragment is the fragment of the document's URL, without "#", which
 	// :target and :target-within read.
 	TargetFragment string
+	// Forms overrides what the markup says about checked, disabled and
+	// indeterminate controls, as the user's changes to a form would.
+	Forms FormStates
 }
 
 func (c *StyleContext) env(scripting bool) cond.Env {
@@ -240,6 +243,9 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 	opts := []QueryOption{WithState(s.interaction)}
 	if ctx.TargetFragment != "" {
 		opts = append(opts, WithTargetFragment(ctx.TargetFragment))
+	}
+	if ctx.Forms.Len() > 0 {
+		opts = append(opts, WithFormStates(ctx.Forms))
 	}
 	s.matcher = NewMatcher(opts...)
 	s.focusWithin = s.ancestorsOf(ctx.Focus, false)
