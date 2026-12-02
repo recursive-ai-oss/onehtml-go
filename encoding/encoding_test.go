@@ -88,10 +88,10 @@ func TestSplitDecodeEqualsWhole(t *testing.T) {
 			if got := splitDecode(e, bm, randomCuts(rng, len(bm))); string(got) != wb.Text {
 				t.Fatalf("%s BOM % x: split %q, whole %q", e, bm, got, wb.Text)
 			}
-			// IgnoreBOM agrees with itself and keeps U+FEFF in UTF-8.
-			wi, _ := e.Decode(bm, encoding.IgnoreBOM())
-			if got := splitDecode(e, bm, randomCuts(rng, len(bm)), encoding.IgnoreBOM()); string(got) != wi.Text {
-				t.Fatalf("%s IgnoreBOM % x: split %q, whole %q", e, bm, got, wi.Text)
+			// WithBOMSniffing(false) agrees with itself and keeps U+FEFF in UTF-8.
+			wi, _ := e.Decode(bm, encoding.WithBOMSniffing(false))
+			if got := splitDecode(e, bm, randomCuts(rng, len(bm)), encoding.WithBOMSniffing(false)); string(got) != wi.Text {
+				t.Fatalf("%s WithBOMSniffing(false) % x: split %q, whole %q", e, bm, got, wi.Text)
 			}
 		}
 	}
@@ -159,7 +159,7 @@ func FuzzDecodeSplit(f *testing.F) {
 			t.Fatalf("%s % x step %d: split %q, whole %q", e, b, step, got, whole.Text)
 		}
 		enc2 := e.Encode(whole.Text)
-		again, _ := e.Decode(enc2, encoding.IgnoreBOM())
+		again, _ := e.Decode(enc2, encoding.WithBOMSniffing(false))
 		_ = again
 	})
 }
@@ -205,9 +205,9 @@ func TestDecodeDetails(t *testing.T) {
 	if err != nil || r.Encoding != encoding.UTF8 || r.BOMLength != 3 || r.Text != "a\uFFFDb" || r.Errors != 1 {
 		t.Fatalf("%+v %v", r, err)
 	}
-	r, _ = encoding.Windows1252.Decode([]byte("\xef\xbb\xbfa"), encoding.IgnoreBOM())
+	r, _ = encoding.Windows1252.Decode([]byte("\xef\xbb\xbfa"), encoding.WithBOMSniffing(false))
 	if r.Encoding != encoding.Windows1252 || r.BOMLength != 0 || r.Text != "ï»¿a" {
-		t.Fatalf("IgnoreBOM: %+v", r)
+		t.Fatalf("WithBOMSniffing(false): %+v", r)
 	}
 	// Offsets: "é€" in UTF-8 after a BOM.
 	in := []byte("\xef\xbb\xbfx\xc3\xa9\xe2\x82\xacy")

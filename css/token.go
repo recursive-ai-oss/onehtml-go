@@ -45,8 +45,8 @@ func (k TokenKind) String() string { return icss.Kind(k).String() }
 // Token is one CSS token with the facts its kind carries. Fields that do not
 // apply to the kind are zero.
 type Token struct {
-	Kind  TokenKind
-	Range Range
+	Kind TokenKind
+	Span Span
 	// Raw is the token as written in the source.
 	Raw string
 	// Value is the decoded text of an ident, function name, at-keyword, hash,
@@ -71,7 +71,7 @@ type Token struct {
 
 func makeToken(tk *icss.Tokens, i int) Token {
 	t := &tk.Toks[i]
-	o := Token{Kind: TokenKind(t.Kind), Range: Range{int(t.Start), int(t.End)}, Raw: tk.Raw(i), Terminated: true}
+	o := Token{Kind: TokenKind(t.Kind), Span: Span{int(t.Start), int(t.End)}, Raw: tk.Raw(i), Terminated: true}
 	switch t.Kind {
 	case icss.Ident, icss.AtKeyword, icss.Function:
 		o.Value = tk.Value(i)
@@ -149,13 +149,13 @@ func (v ComponentValue) Closed() bool {
 	return v.tk == nil || !v.tk.Toks[v.i].Kind.Opens() || v.tk.Closed(v.i)
 }
 
-// Range returns the source range of the value, a whole block included.
-func (v ComponentValue) Range() Range {
+// Span returns the source range of the value, a whole block included.
+func (v ComponentValue) Span() Span {
 	if v.tk == nil {
-		return Range{}
+		return Span{}
 	}
 	s := v.tk.Span(v.i)
-	return Range{s.Start, s.End}
+	return Span{s.Start, s.End}
 }
 
 // Raw returns the value as written in the source.
@@ -221,14 +221,14 @@ func (l ComponentValues) Trim() ComponentValues {
 	return l
 }
 
-// Range returns the source range from the first value to the end of the last;
+// Span returns the source range from the first value to the end of the last;
 // for an empty list, an empty range where the list would start.
-func (l ComponentValues) Range() Range {
+func (l ComponentValues) Span() Span {
 	if l.tk == nil {
-		return Range{}
+		return Span{}
 	}
 	s := l.tk.SpanOf(l.lo, l.hi)
-	return Range{s.Start, s.End}
+	return Span{s.Start, s.End}
 }
 
 // Raw returns the list as written in the source, comments included.

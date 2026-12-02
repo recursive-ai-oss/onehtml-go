@@ -2,48 +2,69 @@ package css
 
 import (
 	"iter"
+	"math"
 	"strings"
 
 	icss "recursiveai.org/go/onehtml/internal/css"
 )
 
-// Range is a half-open range [Start, End) of byte offsets into the source.
-type Range struct{ Start, End int }
+// Span is a half-open range [Start, End) of byte offsets into the source.
+type Span struct{ Start, End int }
 
 // Len returns the number of bytes in the range.
-func (r Range) Len() int { return r.End - r.Start }
+func (r Span) Len() int { return r.End - r.Start }
 
-// ParseOption configures a parse function.
-type ParseOption func(*icss.Options)
+// ParseOption configures a parse function. Limits follow the root package's
+// rule: zero means the default and a negative value means no limit.
+type ParseOption func(*parseConfig)
+
+type parseConfig struct{ maxInput, maxNesting, maxTokens int }
 
 // WithMaxInput limits the input to n bytes (default 16 MiB). Larger input is
-// a *[LimitError]. A value of zero or less keeps the default.
-func WithMaxInput(n int) ParseOption { return func(o *icss.Options) { o.MaxInput = n } }
+// a *[LimitError]. Zero keeps the default; a negative n lifts the limit as
+// far as the parser can go, 2 GiB less one byte.
+func WithMaxInput(n int) ParseOption { return func(c *parseConfig) { c.maxInput = n } }
 
-// WithMaxTokens limits the input to n tokens (default: only the input limit
-// applies). More tokens is a *[LimitError], reported as soon as the limit is
-// passed. A value of zero or less means no limit.
-func WithMaxTokens(n int) ParseOption { return func(o *icss.Options) { o.MaxTokens = n } }
+// WithMaxTokens limits the input to n tokens. More tokens is a *[LimitError],
+// reported as soon as the limit is passed. Zero (the default) or a negative n
+// means only the input limit applies.
+func WithMaxTokens(n int) ParseOption { return func(c *parseConfig) { c.maxTokens = n } }
 
 // WithMaxNesting sets the deepest nesting of blocks and functions that is
 // paired and parsed (default 256). Deeper input is not an error: the block
 // that crosses the limit, and what follows, stay unparsed, and
-// [Tree.NestingLimitReached] is set. A value of zero or less keeps the default.
-func WithMaxNesting(n int) ParseOption { return func(o *icss.Options) { o.MaxDepth = n } }
+// [Tree.NestingLimitReached] is set. Zero keeps the default; a negative n
+// pairs every block, which costs memory in proportion to the input but never
+// recursion.
+func WithMaxNesting(n int) ParseOption { return func(c *parseConfig) { c.maxNesting = n } }
 
 func options(opts []ParseOption) *icss.Options {
-	o := &icss.Options{}
+	var c parseConfig
 	for _, f := range opts {
 		if f != nil {
-			f(o)
+			f(&c)
 		}
+	}
+	o := &icss.Options{MaxInput: c.maxInput, MaxDepth: c.maxNesting, MaxTokens: c.maxTokens}
+	if c.maxInput < 0 {
+		o.MaxInput = math.MaxInt32
+	}
+	if c.maxNesting < 0 {
+		o.MaxDepth = math.MaxInt32
+	}
+	if c.maxTokens < 0 {
+		o.MaxTokens = 0
 	}
 	return o
 }
 
 func wrapErr(err error) error {
 	if le, ok := err.(*icss.LimitError); ok {
-		return &LimitError{What: le.What, Limit: le.Limit}
+		name := LimitInputSize
+		if le.What == "token count" {
+			name = LimitTokens
+		}
+		return &LimitError{Limit: name, Max: le.Limit}
 	}
 	return err
 }
@@ -93,7 +114,9 @@ func ParseDeclarations(src string, opts ...ParseOption) (*Tree, error) {
 }
 
 // ParseValues tokenizes src and returns the tree whose [Tree.Values] are its
-// component values (CSS Syntax 5.4.9). It has no nodes.
+// component values (CSS Syntax 5.4.9). It has no nodes. The tree is returned,
+// not the list, because it also holds the tokens and comments of the source
+// (see [Tree.Tokens]); [ParseValue] returns the one value it asks for.
 func ParseValues(src string, opts ...ParseOption) (*Tree, error) {
 	tk, err := icss.Tokenize(src, options(opts))
 	if err != nil {
@@ -210,8 +233,8 @@ func (t *Tree) Tokens() iter.Seq[Token] {
 
 // Comments returns the ranges of the comments, in source order. An unclosed
 // comment runs to the end of the source.
-func (t *Tree) Comments() iter.Seq[Range] {
-	return func(yield func(Range) bool) {
+func (t *Tree) Comments() iter.Seq[Span] {
+	return func(yield func(Span) bool) {
 		if t == nil {
 			return
 		}
@@ -226,7 +249,7 @@ func (t *Tree) Comments() iter.Seq[Range] {
 					} else {
 						j = to
 					}
-					if !yield(Range{i, j}) {
+					if !yield(Span{i, j}) {
 						return false
 					}
 					i = j

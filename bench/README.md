@@ -5,7 +5,8 @@ compares onehtml with the Go libraries that do the same job, through their
 public APIs only:
 
 - parsing against [golang.org/x/net/html](https://pkg.go.dev/golang.org/x/net/html)
-  (v0.38.0, the faster of the two versions measured, and the latest);
+  (the module pins v0.55.0; the rows in `docs/performance.md` were measured
+  with v0.38.0 and are not re-measured);
 - selecting against [cascadia](https://pkg.go.dev/github.com/andybalholm/cascadia)
   over x/net/html trees.
 

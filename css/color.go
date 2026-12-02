@@ -62,30 +62,32 @@ func WithDarkScheme() ColorOption { return func(c *colorConfig) { c.dark = true 
 //
 // currentcolor has no value of its own: the colour returned reports
 // [Color.IsCurrentColor] and has no meaningful coordinates. It returns
-// [ErrInvalidValue] for anything else that is not one colour, and an error
-// matching [onehtml.ErrLimit] for text over 16 MiB.
+// [ErrInvalid] for anything else that is not one colour, and an error
+// matching [ErrLimit] for text over 16 MiB.
 func ParseColor(text string, opts ...ColorOption) (Color, error) {
 	if err := checkSize(text); err != nil {
 		return Color{}, err
 	}
 	var cfg colorConfig
 	for _, o := range opts {
-		o(&cfg)
+		if o != nil {
+			o(&cfg)
+		}
 	}
 	c, cur, sys, ok := style.ParseColorValue(text, cfg.dark)
 	if !ok {
-		return Color{}, ErrInvalidValue
+		return Color{}, ErrInvalid
 	}
 	return Color{c: c, current: cur, system: sys}, nil
 }
 
 // NewColor builds a colour from coordinates in a space. A NaN coordinate or
-// alpha is a missing component (none). It returns [ErrInvalidValue] for an
+// alpha is a missing component (none). It returns [ErrInvalid] for an
 // unknown space. The result is not in a legacy syntax.
 func NewColor(space ColorSpace, c0, c1, c2, alpha float64) (Color, error) {
 	sp, ok := style.SpaceByName(string(space))
 	if !ok {
-		return Color{}, ErrInvalidValue
+		return Color{}, ErrInvalid
 	}
 	col := style.Color{Space: sp, C: [3]float64{c0, c1, c2}, Alpha: alpha}
 	for i, v := range col.C {
@@ -143,11 +145,11 @@ func (c Color) SystemName() string { return c.system }
 
 // Convert returns the colour in another space (CSS Color 4 §12). A conversion
 // to a polar space marks the hue missing when the colour has no chroma. It
-// returns [ErrInvalidValue] for an unknown space or for currentcolor.
+// returns [ErrInvalid] for an unknown space or for currentcolor.
 func (c Color) Convert(to ColorSpace) (Color, error) {
 	sp, ok := style.SpaceByName(string(to))
 	if !ok || c.current {
-		return Color{}, ErrInvalidValue
+		return Color{}, ErrInvalid
 	}
 	return Color{c: c.c.To(sp)}, nil
 }

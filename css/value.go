@@ -1,18 +1,9 @@
 package css
 
 import (
-	"errors"
-
-	"recursiveai.org/go/onehtml"
 	icss "recursiveai.org/go/onehtml/internal/css"
 	"recursiveai.org/go/onehtml/internal/style"
 )
-
-// ErrInvalidValue is matched by [errors.Is] for every refusal of a value:
-// text that is not a valid number, colour, declaration or substitution.
-// Input beyond the size limit is reported as an [*onehtml.LimitError]
-// instead, which matches [onehtml.ErrLimit].
-var ErrInvalidValue = errors.New("css: invalid value")
 
 // maxValueBytes bounds the text any function of this package reads, before
 // any work is done on it.
@@ -21,7 +12,7 @@ const maxValueBytes = icss.DefaultMaxInput
 // checkSize refuses text above the size limit.
 func checkSize(text string) error {
 	if len(text) > maxValueBytes {
-		return &onehtml.LimitError{Limit: onehtml.LimitInputSize, Max: maxValueBytes}
+		return &LimitError{Limit: LimitInputSize, Max: maxValueBytes}
 	}
 	return nil
 }
@@ -172,20 +163,22 @@ func WithPercentBase(base float64) QuantityOption {
 // percentage in a calculation is refused where accept has no percentage.
 // Surrounding white space is ignored.
 //
-// It returns [ErrInvalidValue] for text that is no such value or is not
-// allowed, and an error matching [onehtml.ErrLimit] for text over 16 MiB.
+// It returns [ErrInvalid] for text that is no such value or is not
+// allowed, and an error matching [ErrLimit] for text over 16 MiB.
 func ParseQuantity(text string, accept Accept, opts ...QuantityOption) (Quantity, error) {
 	if err := checkSize(text); err != nil {
 		return Quantity{}, err
 	}
 	var cfg quantityConfig
 	for _, o := range opts {
-		o(&cfg)
+		if o != nil {
+			o(&cfg)
+		}
 	}
 	q := style.ParseQuantity(text, style.QuantityOptions{Allow: accept.names(), PercentBase: cfg.base,
 		Context: style.LengthContext(cfg.ctx)})
 	if !q.Valid {
-		return Quantity{}, ErrInvalidValue
+		return Quantity{}, ErrInvalid
 	}
 	return Quantity{CSS: q.CSS, Dimension: dimensionOf(q.Dimension), Value: q.Resolved,
 		HasValue: q.HasResolved, HasPercentage: q.ContainsPercentage}, nil

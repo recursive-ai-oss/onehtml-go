@@ -21,7 +21,7 @@ func ExampleParseQuantity() {
 	fmt.Println(q.CSS, q.Value, q.HasPercentage)
 
 	_, err = css.ParseQuantity("10deg", css.AcceptLength)
-	fmt.Println(errors.Is(err, css.ErrInvalidValue))
+	fmt.Println(errors.Is(err, css.ErrInvalid))
 	// Output:
 	// calc(24px) length 24 <nil>
 	// calc(50% + 10px) 110 true
@@ -116,7 +116,7 @@ func ExampleSubstituteVars() {
 	fmt.Println(err)
 	// Output:
 	// calc(4px * 2) 1px <nil>
-	// css: invalid value
+	// css: invalid input
 }
 
 func ExampleResolveCustomProperties() {

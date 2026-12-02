@@ -1,8 +1,9 @@
 package onehtml
 
 import (
-	"errors"
 	"fmt"
+
+	"recursiveai.org/go/onehtml/internal/limit"
 )
 
 // ParseError is a parse error the standard defines. Parse errors never stop
@@ -34,7 +35,10 @@ func (e ParseError) String() string { return fmt.Sprintf("%s at byte %d", e.Code
 func (e ParseError) Error() string { return e.String() }
 
 // ErrLimit is matched by [errors.Is] for every [LimitError].
-var ErrLimit = errors.New("onehtml: limit exceeded")
+//
+// The same value is css.ErrLimit and encoding.ErrLimit, so one check covers
+// every package of the module.
+var ErrLimit = limit.Err
 
 // The names a [LimitError.Limit] or [SelectorLimitError.Limit] can hold.
 const (
