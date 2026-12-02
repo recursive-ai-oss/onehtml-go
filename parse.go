@@ -342,6 +342,31 @@ func (p *parser) chars(skipLF bool) {
 			start++
 		}
 	}
+	// "in body" (and foreign content) treats white space and other characters
+	// alike, except that other characters clear the frameset-ok flag: a text
+	// token with no NUL is one run, however many words it holds. Feeding it
+	// word by word costs a trip through the tree builder for each.
+	if p.mode == imInBody && len(data) > 0 && bytes.IndexByte(data, 0) < 0 {
+		cls := clsSpace
+		for _, c := range data {
+			if !isWS(c) {
+				cls = clsOther
+				break
+			}
+		}
+		p.kind = tokChars
+		p.tag = 0
+		p.cdata = data
+		p.cclass = cls
+		p.craw = tok.raw
+		if tok.raw {
+			p.cstart, p.cend = start, start+len(data)
+		} else {
+			p.cstart, p.cend = tok.start, tok.end
+		}
+		p.feed()
+		return
+	}
 	for len(data) > 0 && !p.stopped {
 		var cls charClass
 		n := 1
