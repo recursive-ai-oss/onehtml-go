@@ -50,6 +50,43 @@ type lenCtx struct {
 	fontSize, rootFontSize     float64
 	viewW, viewH               float64
 	lineHeight, rootLineHeight float64 // 0: normal, 1.2 em
+
+	// Optional measurements; zero takes the default: ex and ch are half an em,
+	// cap 0.7 em, the small, large and dynamic viewports are the viewport, and
+	// the container is the small viewport.
+	exRatio, capRatio, rootExRatio, rootCapRatio float64
+	smallW, smallH, largeW, largeH, dynW, dynH   float64
+	contW, contH                                 float64
+	vertical                                     bool // vertical writing mode: the inline axis is the height
+	cq                                           bool // container query units are measured (against contW and contH)
+}
+
+func def(v, d float64) float64 {
+	if v > 0 {
+		return v
+	}
+	return d
+}
+
+// viewport returns the viewport width or height of one of the viewport kinds
+// ('v' standard, 's' small, 'l' large, 'd' dynamic, 'c' container).
+func (c *lenCtx) viewport(kind byte, wide bool) float64 {
+	w, h := c.viewW, c.viewH
+	switch kind {
+	case 's':
+		w, h = def(c.smallW, w), def(c.smallH, h)
+	case 'l':
+		w, h = def(c.largeW, w), def(c.largeH, h)
+	case 'd':
+		w, h = def(c.dynW, w), def(c.dynH, h)
+	case 'c':
+		sw, sh := def(c.smallW, w), def(c.smallH, h)
+		w, h = def(c.contW, sw), def(c.contH, sh)
+	}
+	if wide {
+		return w
+	}
+	return h
 }
 
 var unitTable = map[string]struct {
@@ -78,13 +115,13 @@ func (c *lenCtx) unit(u string) (kind dimKind, f float64, ok bool) {
 	case "rem":
 		return dkLen, c.rootFontSize, true
 	case "ex", "ch":
-		return dkLen, c.fontSize / 2, true
+		return dkLen, c.fontSize * def(c.exRatio, 0.5), true
 	case "rex", "rch":
-		return dkLen, c.rootFontSize / 2, true
+		return dkLen, c.rootFontSize * def(c.rootExRatio, 0.5), true
 	case "cap":
-		return dkLen, c.fontSize * 0.7, true
+		return dkLen, c.fontSize * def(c.capRatio, 0.7), true
 	case "rcap":
-		return dkLen, c.rootFontSize * 0.7, true
+		return dkLen, c.rootFontSize * def(c.rootCapRatio, 0.7), true
 	case "ic":
 		return dkLen, c.fontSize, true
 	case "ric":
@@ -99,14 +136,43 @@ func (c *lenCtx) unit(u string) (kind dimKind, f float64, ok bool) {
 			return dkLen, c.rootLineHeight, true
 		}
 		return dkLen, c.rootFontSize * 1.2, true
-	case "vw", "svw", "lvw", "dvw", "vi", "svi", "lvi", "dvi":
-		return dkLen, c.viewW / 100, true
-	case "vh", "svh", "lvh", "dvh", "vb", "svb", "lvb", "dvb":
-		return dkLen, c.viewH / 100, true
-	case "vmin", "svmin", "lvmin", "dvmin":
-		return dkLen, math.Min(c.viewW, c.viewH) / 100, true
-	case "vmax", "svmax", "lvmax", "dvmax":
-		return dkLen, math.Max(c.viewW, c.viewH) / 100, true
+	}
+	// Viewport and container units: v, sv, lv, dv or cq, then w, h, i, b, min or max.
+	var vk byte
+	var rest string
+	switch {
+	case len(u) > 2 && u[:2] == "cq":
+		if !c.cq {
+			return 0, 0, false // the cascade has no layout to size containers
+		}
+		vk, rest = 'c', u[2:]
+	case len(u) > 2 && (u[:2] == "sv" || u[:2] == "lv" || u[:2] == "dv"):
+		vk, rest = u[0], u[2:]
+	case len(u) > 1 && u[0] == 'v':
+		vk, rest = 'v', u[1:]
+	default:
+		return 0, 0, false
+	}
+	w, h := c.viewport(vk, true), c.viewport(vk, false)
+	switch rest {
+	case "w":
+		return dkLen, w / 100, true
+	case "h":
+		return dkLen, h / 100, true
+	case "i":
+		if c.vertical {
+			return dkLen, h / 100, true
+		}
+		return dkLen, w / 100, true
+	case "b":
+		if c.vertical {
+			return dkLen, w / 100, true
+		}
+		return dkLen, h / 100, true
+	case "min":
+		return dkLen, math.Min(w, h) / 100, true
+	case "max":
+		return dkLen, math.Max(w, h) / 100, true
 	}
 	return 0, 0, false
 }
@@ -116,6 +182,11 @@ type mathCtx struct {
 	len *lenCtx
 	env map[string]cv // ident -> value (relative color channel keywords)
 	ops int           // work done, against maxMathOps
+
+	// pctBase, when set, resolves percentages at once to a quantity of kind
+	// pctKind, a base in canonical units: the percentage of a length is a length.
+	pctBase *float64
+	pctKind dimKind
 }
 
 // maxMathOps bounds the nodes of one expression.
@@ -149,6 +220,9 @@ func (m *mathCtx) operand(t *css.Tokens, i int) (cv, bool) {
 	case css.Number:
 		return cv{kind: dkNum, v: t.Number(i)}, true
 	case css.Percentage:
+		if m.pctBase != nil {
+			return cv{kind: m.pctKind, v: t.Number(i) / 100 * *m.pctBase}, true
+		}
 		return cv{kind: dkNum, pct: t.Number(i), hasPct: true}, true
 	case css.Dimension:
 		k, f, ok := m.len.unit(t.Unit(i))
@@ -516,7 +590,14 @@ func applyFn(fn string, args []cv) (cv, bool) {
 		if !sameKind(parts) {
 			return cv{}, false
 		}
-		return cv{kind: v.kind, hasPct: true, isFn: true, text: "clamp(" + lo.term() + ", " + v.term() + ", " + hi.term() + ")"}, true
+		k := v.kind
+		for _, a := range parts {
+			if !a.pctOnly() {
+				k = a.kind
+				break
+			}
+		}
+		return cv{kind: k, hasPct: true, isFn: true, text: "clamp(" + lo.term() + ", " + v.term() + ", " + hi.term() + ")"}, true
 	}
 	return applyNumeric(fn, args)
 }

@@ -26,6 +26,7 @@ type prop struct {
 	LegacyAliasOf  string   `json:"legacyAliasOf"`
 	Longhands      []string `json:"longhands"`
 	ResetLonghands []string `json:"resetLonghands"`
+	LogicalGroup   string   `json:"logicalPropertyGroup"`
 	Href           string   `json:"href"`
 	Syntax         string   `json:"syntax"`
 }
@@ -55,7 +56,7 @@ func main() {
 	fmt.Fprintf(&b, "// Property definitions: ed/css.json of https://github.com/w3c/webref (branch curated),\n")
 	fmt.Fprintf(&b, "// commit %s of %s, SHA-256 %x.\n", *commit, *date, sha256.Sum256(raw))
 	fmt.Fprintf(&b, "// It merges the property indexes of every CSS specification: name, inheritance,\n")
-	fmt.Fprintf(&b, "// initial value, longhands of shorthands, legacy aliases.\n")
+	fmt.Fprintf(&b, "// initial value, longhands of shorthands, legacy aliases, logical property groups.\n")
 	fmt.Fprintf(&b, "var propTable = [...]propInfo{\n")
 	seen := map[string]bool{}
 	n := 0
@@ -71,8 +72,8 @@ func main() {
 		case strings.HasPrefix(p.Inherited, "no"):
 			inh = 0
 		}
-		fmt.Fprintf(&b, "\t{%q, %d, %q, %q, %q, %q, %q},\n", p.Name, inh, p.Initial, p.LegacyAliasOf,
-			strings.Join(p.Longhands, " "), strings.Join(p.ResetLonghands, " "), keywords(p.Syntax))
+		fmt.Fprintf(&b, "\t{%q, %d, %q, %q, %q, %q, %q, %q},\n", p.Name, inh, p.Initial, p.LegacyAliasOf,
+			strings.Join(p.Longhands, " "), strings.Join(p.ResetLonghands, " "), keywords(p.Syntax), p.LogicalGroup)
 		n++
 	}
 	fmt.Fprintf(&b, "}\n")

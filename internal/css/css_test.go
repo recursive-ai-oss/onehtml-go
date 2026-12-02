@@ -186,7 +186,7 @@ func TestInvalidUTF8AndNUL(t *testing.T) {
 func TestSerializeIdentAndString(t *testing.T) {
 	for _, c := range []struct{ in, ident string }{
 		{"foo", "foo"}, {"1a", `\31 a`}, {"-1a", `-\31 a`}, {"-", `\-`}, {"a b", `a\ b`}, {"a:b", `a\:b`},
-		{"\x01x", `\1 x`}, {"é", "é"}, {"a\x00", "a\uFFFD"}, {"--x", "--x"}, {"\u0080", "\\\u0080"},
+		{"\x01x", `\1 x`}, {"é", "é"}, {"a\x00", "a\uFFFD"}, {"--x", "--x"}, {"\u0080", "\\80 "},
 	} {
 		if got := SerializeIdent(c.in); got != c.ident {
 			t.Errorf("SerializeIdent(%q) = %q, want %q", c.in, got, c.ident)

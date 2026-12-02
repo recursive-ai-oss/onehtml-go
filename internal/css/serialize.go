@@ -33,7 +33,9 @@ func appendName(dst []byte, s string, ident bool) []byte {
 		switch {
 		case r == 0:
 			dst = utf8.AppendRune(dst, utf8.RuneError)
-		case r <= 0x1F || r == 0x7F:
+		case r <= 0x1F || r >= 0x7F && r <= 0x9F:
+			// Controls, C1 included, are never written raw: they are not
+			// name code points and read badly as an escaped literal.
 			dst = appendCodePointEscape(dst, r)
 		case ident && first && '0' <= r && r <= '9':
 			dst = appendCodePointEscape(dst, r)
