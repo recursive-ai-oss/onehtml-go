@@ -12,6 +12,8 @@ const (
 	maxSpanRows  = 65534
 	maxTableCell = 100000
 	maxCellHeads = 16
+	// maxHeaderScan bounds the header comparisons of one reading view.
+	maxHeaderScan = 1 << 24
 )
 
 type rvCell struct {
@@ -61,6 +63,29 @@ func (b *rvBuilder) spanOf(id int32, attr, aria string, max, min int) int {
 	return n
 }
 
+// subtreeEnd gives, per node, the index just past its subtree. Nested tables
+// are skipped with it: scanning each nested subtree instead is quadratic in
+// the nesting depth.
+func (b *rvBuilder) subtreeEnd() []int32 {
+	if b.ends != nil {
+		return b.ends
+	}
+	nodes := b.t.nodes
+	b.ends = make([]int32, len(nodes))
+	var open []int32
+	for i := range nodes {
+		for len(open) > 0 && nodes[open[len(open)-1]].depth >= nodes[i].depth {
+			b.ends[open[len(open)-1]] = int32(i)
+			open = open[:len(open)-1]
+		}
+		open = append(open, int32(i))
+	}
+	for _, o := range open {
+		b.ends[o] = int32(len(nodes))
+	}
+	return b.ends
+}
+
 // table lays out the table node id.
 func (b *rvBuilder) table(id int32) *rvTable {
 	if tb, ok := b.tables[id]; ok {
@@ -84,10 +109,7 @@ func (b *rvBuilder) table(id int32) *rvTable {
 		switch {
 		case n.role == "table" || n.role == "grid" || n.role == "treegrid":
 			// A nested table's parts belong to it: skip its subtree.
-			d := n.depth
-			for j+1 < len(t.nodes) && t.nodes[j+1].depth > d {
-				j++
-			}
+			j = int(b.subtreeEnd()[j]) - 1
 		case n.role == "row":
 			rows = append(rows, nil)
 			curRow = len(rows) - 1
@@ -135,7 +157,15 @@ func (b *rvBuilder) table(id int32) *rvTable {
 func intersects(a0, a1, b0, b1 int) bool { return a0 < b1 && b0 < a1 }
 
 // headersOf lists the names of the column and row headers that apply to a cell.
+//
+// Each cell looks at every header of its table, so a table of many headers and
+// cells would be quadratic: after maxHeaderScan looks in one reading view the
+// cells state no more headers.
 func (b *rvBuilder) headersOf(tb *rvTable, cell *rvCell) (cols, rows []string) {
+	b.headScan += len(tb.colHeads) + len(tb.rowHeads)
+	if b.headScan > maxHeaderScan {
+		return nil, nil
+	}
 	for _, h := range tb.colHeads {
 		if h.row+0 < cell.row && intersects(h.col, h.col+h.cspan, cell.col, cell.col+cell.cspan) && len(cols) < maxCellHeads {
 			cols = append(cols, b.t.nodes[h.id].name)

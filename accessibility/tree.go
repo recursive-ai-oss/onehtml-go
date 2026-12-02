@@ -19,6 +19,7 @@ package accessibility
 import (
 	"errors"
 	"iter"
+	"sync"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -68,7 +69,7 @@ func WithFacts(f *Facts) Option { return func(c *config) { c.facts = f } }
 func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 
 // WithMaxNameWork bounds the node visits all name computations of one tree may
-// make together (default 32 million). A name that reaches the bound is cut
+// make together (default 4 million). A name that reaches the bound is cut
 // short and [AXTree.LimitReached] reports it.
 func WithMaxNameWork(n int) Option { return func(c *config) { c.maxNameWork = n } }
 
@@ -118,12 +119,21 @@ type AXTree struct {
 	cs    []*onehtml.ComputedStyle
 	csOK  []bool
 
-	ids       map[string]int32
-	owner     []int32
-	owned     map[int32][]int32
-	labelMap  map[int32][]int32
-	cvRoot    map[int32]bool
-	selMemo   map[int32]bool
+	ids      map[string]int32
+	owner    []int32
+	owned    map[int32][]int32
+	labelMap map[int32][]int32
+	cvRoot   map[int32]bool
+	selMemo  map[int32]bool
+	editMemo []uint8
+	langDone []bool
+	langVal  []string
+	encl     [3][]int32
+
+	actStamp  []uint32 // name computation: nodes active in the current run
+	actGen    uint32
+	nameStack []nframe
+	mu        sync.Mutex // Name and Description share caches and the work count
 	labelUsed map[int32]bool
 	selOpts   map[int][]onehtml.Node
 	radioSet  map[radioKey]bool
@@ -154,7 +164,7 @@ type radioKey struct {
 // [AXTree.Walk] with [Node.Ignored] to prune. Tree returns an error only for
 // rendered facts that do not match the document.
 func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
-	cfg := config{maxNameWork: 32 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20}
+	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20}
 	for _, o := range opts {
 		o(&cfg)
 	}
@@ -422,6 +432,15 @@ func (t *AXTree) passRoles() {
 			needName = append(needName, n)
 		}
 	}
+	// An aria-owns target's role may depend on its owner, which can come later
+	// in the document than the target.
+	for _, tgs := range t.owned {
+		for _, tg := range tgs {
+			if n := t.doc.NodeAt(int(tg)); n.Is("li") {
+				t.roles[tg] = t.computeRole(n, func() bool { return false })
+			}
+		}
+	}
 	if len(needName) == 0 {
 		return
 	}
@@ -478,6 +497,9 @@ func (t *AXTree) Name(n onehtml.Node) string {
 	if !n.IsElement() || n.Document() != t.doc {
 		return ""
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.work = 0 // each call has its own budget
 	return t.computeName(n).text
 }
 
@@ -486,6 +508,9 @@ func (t *AXTree) Description(n onehtml.Node) string {
 	if !n.IsElement() || n.Document() != t.doc {
 		return ""
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.work = 0 // each call has its own budget
 	return t.computeDescription(n, t.computeName(n))
 }
 
@@ -495,13 +520,28 @@ type Node struct {
 	id int32
 }
 
-func (n Node) rec() *axNode { return &n.t.nodes[n.id] }
+// noNode is what the zero Node reads as: every method of an invalid Node
+// answers with empty values instead of panicking.
+var noNode = axNode{dom: -1, parent: -1}
 
-// Valid reports whether the handle refers to a node.
+func (n Node) rec() *axNode {
+	if n.t == nil || n.id < 0 || int(n.id) >= len(n.t.nodes) {
+		return &noNode
+	}
+	return &n.t.nodes[n.id]
+}
+
+// Valid reports whether the handle refers to a node. Every other method of
+// the zero Node is safe and answers with an empty value.
 func (n Node) Valid() bool { return n.t != nil }
 
-// ID is the node's position in tree order.
-func (n Node) ID() int { return int(n.id) }
+// ID is the node's position in tree order, or -1 for the zero Node.
+func (n Node) ID() int {
+	if n.t == nil {
+		return -1
+	}
+	return int(n.id)
+}
 
 // DOM returns the DOM node the tree node stands for: the element, the text
 // node, or the document. It is the zero node for a generated node (a list
@@ -571,7 +611,7 @@ func (n Node) Depth() int { return int(n.rec().depth) }
 
 // Parent returns the parent node, or the zero Node for the document.
 func (n Node) Parent() Node {
-	if n.id == 0 {
+	if n.t == nil || n.id == 0 {
 		return Node{}
 	}
 	return Node{n.t, n.rec().parent}

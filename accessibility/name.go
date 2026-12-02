@@ -11,7 +11,9 @@ import (
 // Description Computation 1.2, section 4.3, with HTML-AAM and SVG-AAM native
 // sources and the Chrome profile).
 
-const maxNameDepth = 2048
+// maxNameStack bounds the frames of one name computation: the name
+// machine keeps its own stack, so input depth never reaches the Go stack.
+const maxNameStack = 1 << 19
 
 // nameResult is the outcome of a name computation.
 type nameResult struct {
@@ -20,72 +22,11 @@ type nameResult struct {
 	fromContents bool // the name is the element's own contents (step 2F)
 }
 
-type nameCtx struct {
-	t        *AXTree
-	rootBits uint8
-	root     int32
-	used     map[int32]bool
-	active   map[int32]bool
-	depth    int
-	title    bool
-	content  bool
-}
-
 type nameFlags struct {
 	lb        bool // inside an aria-labelledby traversal: 2B is skipped
 	direct    bool // the root or a node an attribute references directly
 	traversed bool // reached by recursion into contents or references
 	label     bool // contents of a native label: hidden children are skipped by default
-}
-
-func (t *AXTree) newNameCtx(root onehtml.Node) *nameCtx {
-	return &nameCtx{t: t, rootBits: t.hid[root.Index()], root: int32(root.Index()),
-		used: map[int32]bool{}, active: map[int32]bool{}}
-}
-
-// computeName gives the accessible name of an element, whether or not it has
-// a node in the tree.
-func (t *AXTree) computeName(el onehtml.Node) nameResult {
-	c := t.newNameCtx(el)
-	s := c.node(el, nameFlags{direct: true})
-	return nameResult{text: collapse(s), fromTitle: c.title, fromContents: c.content}
-}
-
-// computeDescription gives the accessible description (section 4.3.3 of
-// AccName, with aria-description and title as the fallbacks).
-func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
-	if v, ok := el.Get("aria-describedby"); ok {
-		c := t.newNameCtx(el)
-		var parts []string
-		seen := map[int32]bool{}
-		for i, id := range fields(v) {
-			if i >= t.cfg.maxIDRefs {
-				t.limitHit = true
-				break
-			}
-			ref, ok := t.ids[id]
-			if !ok || seen[ref] {
-				continue
-			}
-			seen[ref] = true
-			c.used[ref] = true
-			rc := nameCtx{t: t, rootBits: t.hid[ref], root: c.root, used: c.used, active: map[int32]bool{}}
-			s := rc.node(t.doc.NodeAt(int(ref)), nameFlags{direct: true, traversed: true, lb: true})
-			parts = append(parts, s)
-		}
-		if d := collapse(strings.Join(nonEmpty(parts), " ")); d != "" {
-			return d
-		}
-	}
-	if d := collapse(attrOr(el, "aria-description")); d != "" {
-		return d
-	}
-	if title, ok := el.Get("title"); ok && !name.fromTitle {
-		if d := collapse(title); d != "" && d != name.text {
-			return d
-		}
-	}
-	return ""
 }
 
 func nonEmpty(in []string) []string {
@@ -96,23 +37,6 @@ func nonEmpty(in []string) []string {
 		}
 	}
 	return out
-}
-
-func (c *nameCtx) over() bool {
-	c.t.work++
-	if c.t.work > c.t.cfg.maxNameWork {
-		c.t.limitHit = true
-		return true
-	}
-	return false
-}
-
-// text returns a text node's contribution.
-func (c *nameCtx) text(n onehtml.Node) string {
-	if c.t.hid[n.Index()]&^c.rootBits != 0 {
-		return ""
-	}
-	return c.t.transformed(n)
 }
 
 // transformed applies the parent's text-transform to a text node's data.
@@ -158,221 +82,6 @@ func applyTransform(d, tt string) string {
 		return b.String()
 	}
 	return d
-}
-
-// node computes the contribution of one node (steps 2A to 2I).
-func (c *nameCtx) node(n onehtml.Node, fl nameFlags) string {
-	t := c.t
-	switch n.Kind() {
-	case onehtml.TextNode:
-		return c.text(n)
-	case onehtml.ElementNode:
-	default:
-		return ""
-	}
-	if c.over() || c.depth > maxNameDepth {
-		return ""
-	}
-	idx := int32(n.Index())
-	// 2A: hidden nodes contribute nothing unless hidden only for reasons the
-	// root has too (profile: name-hidden-referenced).
-	onlyVis := false
-	if d := t.hid[idx] &^ c.rootBits; !fl.direct && d != 0 {
-		if d != hVis {
-			return ""
-		}
-		onlyVis = true
-	}
-	if !fl.direct && c.used[idx] {
-		return ""
-	}
-	if c.active[idx] {
-		return ""
-	}
-	c.active[idx] = true
-	c.depth++
-	defer func() { c.active[idx] = false; c.depth-- }()
-	if n.Is("wbr") {
-		return ""
-	}
-	if onlyVis {
-		// Hidden by visibility only: its visible descendants still count.
-		return c.contents(n, fl)
-	}
-	role := t.roleOf(n)
-	embedded := (fl.traversed || fl.direct) && idx != c.root && t.isEmbeddedControl(n, role)
-
-	// 2B: aria-labelledby.
-	if !fl.lb {
-		if v, ok := n.Get("aria-labelledby"); ok {
-			var parts []string
-			seen := map[int32]bool{}
-			var refs []int32
-			for i, id := range fields(v) {
-				if i >= t.cfg.maxIDRefs {
-					t.limitHit = true
-					break
-				}
-				if ref, ok := t.ids[id]; ok && !seen[ref] {
-					seen[ref] = true
-					refs = append(refs, ref)
-				}
-			}
-			if len(refs) > 0 {
-				for _, r := range refs {
-					c.used[r] = true
-				}
-				for _, r := range refs {
-					rn := t.doc.NodeAt(int(r))
-					if r == idx {
-						// Naming itself: its own label counts, the rest does not loop.
-						if s := trimSpace(attrOr(n, "aria-label")); s != "" {
-							parts = append(parts, s)
-						} else if s := trimSpace(attrOr(n, "title")); s != "" {
-							parts = append(parts, s)
-						}
-						continue
-					}
-					sub := nameCtx{t: t, rootBits: t.hid[r], root: c.root, used: c.used, active: c.active, depth: c.depth}
-					s := sub.node(rn, nameFlags{lb: true, direct: true, traversed: true})
-					if sub.title {
-						c.title = c.title || false
-					}
-					parts = append(parts, s)
-				}
-				if s := strings.Join(nonEmpty(parts), " "); s != "" {
-					return s
-				}
-			}
-		}
-	}
-	// 2C: aria-label.
-	if !embedded {
-		if s := trimSpace(attrOr(n, "aria-label")); s != "" {
-			return s
-		}
-	}
-	// 2E: an embedded control contributes its value.
-	if embedded {
-		if s := c.embeddedValue(n, role); s != "" {
-			return s
-		}
-	}
-	// 2D: native sources.
-	if s, done := c.native(n, role, fl); done {
-		return s
-	}
-	// 2F: contents.
-	if c.allowsContents(n, role, fl) {
-		if s := c.contents(n, fl); trimSpace(s) != "" || fl.traversed {
-			if idx == c.root {
-				c.content = true
-			}
-			return s
-		}
-	}
-	// 2I: tooltip.
-	if title := trimSpace(attrOr(n, "title")); title != "" && !(role == "generic" && !fl.traversed) {
-		if n.Has("title") {
-			c.title = idx == c.root
-			return title
-		}
-	}
-	// An img with no alt that fills its figure is named by the figcaption.
-	if n.Is("img") && !n.Has("alt") {
-		if fc := figureCaption(n); fc.Valid() {
-			sub := nameCtx{t: t, rootBits: t.hid[fc.Index()], root: c.root, used: c.used, active: c.active, depth: c.depth}
-			if s := sub.sub(fc, fl); trimSpace(s) != "" {
-				return s
-			}
-		}
-	}
-	// Placeholders and defaults.
-	if n.Is("input") || n.Is("textarea") {
-		if p := trimSpace(attrOr(n, "placeholder")); p != "" {
-			return p
-		}
-		if p := trimSpace(attrOr(n, "aria-placeholder")); p != "" {
-			return p
-		}
-	}
-	if n.Is("input") {
-		switch asciiLower(trimSpace(attrOr(n, "type"))) {
-		case "submit":
-			return "Submit"
-		case "reset":
-			return "Reset"
-		case "image":
-			return "Submit"
-		}
-	}
-	return ""
-}
-
-func (c *nameCtx) allowsContents(n onehtml.Node, role string, fl nameFlags) bool {
-	if n.Is("select") {
-		return false
-	}
-	if fl.traversed {
-		return true
-	}
-	if fl.direct && !fl.traversed {
-		// The root: its role decides.
-		r := role
-		if r == "" {
-			switch c.t.chromeRoleOf(n) {
-			case "DisclosureTriangle":
-				return true
-			}
-		}
-		if r == "row" || n.Namespace() == onehtml.HTML && isEditingHost(n) {
-			return false
-		}
-		return roleNameFrom(r) == nameContents
-	}
-	return false
-}
-
-// contents assembles ::before, the children and ::after (step 2F).
-func (c *nameCtx) contents(n onehtml.Node, fl nameFlags) string {
-	t := c.t
-	var b strings.Builder
-	add := func(s string, block bool) {
-		if block {
-			b.WriteByte(' ')
-			b.WriteString(s)
-			b.WriteByte(' ')
-		} else {
-			b.WriteString(s)
-		}
-	}
-	if p := t.pseudo(n, "before"); p.ok {
-		add(p.text, p.block || p.alt)
-	}
-	if n.Is("br") {
-		b.WriteByte(' ')
-	}
-	// Elements with no child nodes in the tree: textarea, option and SVG
-	// title, desc and metadata are read through their text.
-	for _, ch := range t.childrenForName(n) {
-		switch ch.Kind() {
-		case onehtml.TextNode:
-			b.WriteString(c.text(ch))
-		case onehtml.ElementNode:
-			s := c.node(ch, nameFlags{traversed: true, lb: fl.lb, label: fl.label})
-			if s == "" {
-				if ch.Is("br") || t.hid[ch.Index()]&hDisplay == 0 && t.isBlockForName(ch) {
-					b.WriteByte(' ')
-				}
-				continue
-			}
-			add(s, t.isBlockForName(ch))
-		}
-	}
-	if p := t.pseudo(n, "after"); p.ok {
-		add(p.text, p.block || p.alt)
-	}
-	return b.String()
 }
 
 // childrenForName lists the children a name reads: the DOM children that no
@@ -446,139 +155,6 @@ func (t *AXTree) defaultDisplay(n onehtml.Node) string {
 
 // --- native sources ---
 
-// native applies the host language's text alternatives (step 2D). done says
-// the source settled the name, possibly to the empty string.
-func (c *nameCtx) native(n onehtml.Node, role string, fl nameFlags) (string, bool) {
-	t := c.t
-	isRoot := fl.direct
-	switch n.Namespace() {
-	case onehtml.SVG:
-		for ch := range n.Children() {
-			if ch.Namespace() == onehtml.SVG && ch.Name() == "title" {
-				if s := collapse(ch.TextContent()); s != "" {
-					return s, true
-				}
-				break
-			}
-		}
-		return "", false
-	case onehtml.HTML:
-	default:
-		return "", false
-	}
-	name := n.Name()
-	switch name {
-	case "input", "select", "textarea", "meter", "output", "progress", "button":
-		if isRoot {
-			ty := ""
-			if name == "input" {
-				ty = asciiLower(trimSpace(attrOr(n, "type")))
-				if ty == "hidden" {
-					return "", false
-				}
-			}
-			if s := c.labelsText(n); s != "" {
-				return s, true
-			}
-			switch ty {
-			case "button", "submit", "reset":
-				if v := trimSpace(attrOr(n, "value")); v != "" {
-					return v, true
-				}
-			case "image":
-				if v := trimSpace(attrOr(n, "alt")); v != "" {
-					return v, true
-				}
-			}
-		}
-	case "img", "area":
-		if alt, ok := n.Get("alt"); ok {
-			if a := trimSpace(alt); a != "" {
-				return a, true
-			}
-			// An empty alt text is the name; neither title nor contents follow.
-			return "", true
-		}
-		_ = role
-	case "fieldset":
-		for ch := range n.Children() {
-			if ch.Is("legend") {
-				if t.hid[ch.Index()]&hDisplay != 0 {
-					continue
-				}
-				if s := c.sub(ch, fl); trimSpace(s) != "" {
-					return s, true
-				}
-				break
-			}
-		}
-	case "table":
-		for ch := range n.Children() {
-			if ch.Is("caption") {
-				if t.hid[ch.Index()]&hDisplay != 0 {
-					continue
-				}
-				if s := c.sub(ch, fl); trimSpace(s) != "" {
-					return s, true
-				}
-				break
-			}
-		}
-	case "figure":
-		for ch := range n.Children() {
-			if ch.Is("figcaption") {
-				if t.hid[ch.Index()]&hDisplay != 0 {
-					continue
-				}
-				if s := c.sub(ch, fl); trimSpace(s) != "" {
-					return s, true
-				}
-				break
-			}
-		}
-	case "optgroup", "option", "track":
-		if l := trimSpace(attrOr(n, "label")); l != "" {
-			return l, true
-		}
-	}
-	return "", false
-}
-
-// sub reads the contents of a native label-like element (a label, legend,
-// caption) as part of the name of another node.
-func (c *nameCtx) sub(el onehtml.Node, fl nameFlags) string {
-	if c.t.hid[el.Index()]&^c.rootBits != 0 {
-		return ""
-	}
-	idx := int32(el.Index())
-	if c.active[idx] {
-		return ""
-	}
-	c.active[idx] = true
-	defer func() { c.active[idx] = false }()
-	return c.contents(el, nameFlags{traversed: true, lb: fl.lb, label: true})
-}
-
-// labelsText joins the contents of the label elements of a control.
-func (c *nameCtx) labelsText(n onehtml.Node) string {
-	t := c.t
-	labels := t.labelsOf(int32(n.Index()))
-	if len(labels) == 0 {
-		return ""
-	}
-	var parts []string
-	for _, l := range labels {
-		ln := t.doc.NodeAt(int(l))
-		if t.hid[l]&hDisplay != 0 {
-			continue
-		}
-		sub := nameCtx{t: t, rootBits: t.hid[l], root: c.root, used: c.used, active: c.active, depth: c.depth}
-		s := sub.sub(ln, nameFlags{traversed: true})
-		parts = append(parts, s)
-	}
-	return strings.Join(nonEmpty(parts), " ")
-}
-
 // isEmbeddedControl is the set of step 2E: widgets whose value stands for them
 // inside another name.
 func (t *AXTree) isEmbeddedControl(n onehtml.Node, role string) bool {
@@ -589,8 +165,7 @@ func (t *AXTree) isEmbeddedControl(n onehtml.Node, role string) bool {
 	return false
 }
 
-func (c *nameCtx) embeddedValue(n onehtml.Node, role string) string {
-	t := c.t
+func (t *AXTree) embeddedValue(n onehtml.Node, role string) string {
 	switch role {
 	case "textbox", "searchbox":
 		if n.Is("input") {
@@ -599,7 +174,7 @@ func (c *nameCtx) embeddedValue(n onehtml.Node, role string) string {
 		if n.Is("textarea") {
 			return collapse(t.textareaValue(n))
 		}
-		return collapse(c.plainContents(n))
+		return collapse(t.plainContents(n))
 	case "combobox", "listbox":
 		if n.Is("select") {
 			var parts []string
@@ -614,7 +189,7 @@ func (c *nameCtx) embeddedValue(n onehtml.Node, role string) string {
 		var parts []string
 		for d := range n.Descendants() {
 			if d.IsElement() && t.roleOf(d) == "option" && asciiLower(attrOr(d, "aria-selected")) == "true" {
-				parts = append(parts, collapse(c.plainContents(d)))
+				parts = append(parts, collapse(t.plainContents(d)))
 			}
 		}
 		return strings.Join(parts, " ")
@@ -636,10 +211,10 @@ func (c *nameCtx) embeddedValue(n onehtml.Node, role string) string {
 }
 
 // plainContents reads descendants' text without further name sources.
-func (c *nameCtx) plainContents(n onehtml.Node) string {
+func (t *AXTree) plainContents(n onehtml.Node) string {
 	var b strings.Builder
 	for d := range n.Descendants() {
-		if d.Kind() == onehtml.TextNode && c.t.hid[d.Index()]&hDisplay == 0 {
+		if d.Kind() == onehtml.TextNode && t.hid[d.Index()]&hDisplay == 0 {
 			b.WriteString(d.Data())
 		}
 	}

@@ -277,7 +277,7 @@ func TestHostile(t *testing.T) {
 		Parse(in, nil)
 		ParseRelative(in, nil)
 	}
-	if d := time.Since(start); d > 20*time.Second {
+	if d := time.Since(start); d > 20*raceScale*time.Second {
 		t.Errorf("hostile inputs took %v", d)
 	}
 }

@@ -116,6 +116,8 @@ type rvBuilder struct {
 	below     []bool // an announced node exists below
 	listCount map[int32]int
 	tables    map[int32]*rvTable
+	ends      []int32 // subtreeEnd
+	headScan  int
 }
 
 var phraseRoles = map[string]string{
@@ -193,15 +195,7 @@ func (b *rvBuilder) langOf(id int32) (string, bool) {
 	if d < 0 {
 		return "", false
 	}
-	for n := t.doc.NodeAt(int(d)); n.Valid(); n = n.Parent() {
-		if n.IsElement() {
-			if v, ok := n.Get("lang"); ok {
-				v = trimSpace(v)
-				return v, v != ""
-			}
-		}
-	}
-	return "", false
+	return t.langOfDOM(t.doc.NodeAt(int(d)))
 }
 
 func (b *rvBuilder) emit(kind ReadingKind, text string, id int32) {

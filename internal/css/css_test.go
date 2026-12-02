@@ -262,7 +262,7 @@ func TestLimits(t *testing.T) {
 			}
 		}
 	}
-	if d := time.Since(start); d > 20*time.Second {
+	if d := time.Since(start); d > 20*raceScale*time.Second {
 		t.Errorf("hostile inputs took %v", d)
 	}
 }

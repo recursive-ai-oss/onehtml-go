@@ -73,20 +73,46 @@ func (t *AXTree) documentTitle() string {
 // editableState gives "plaintext" or "richtext" inside an editing host (profile
 // editable-inherited), or "".
 func (t *AXTree) editableState(n onehtml.Node) string {
+	if !n.IsElement() {
+		return ""
+	}
+	if t.editMemo == nil {
+		t.editMemo = make([]uint8, t.doc.Len())
+	}
+	// Walk up to the first element with an answer, then give every element on
+	// the way the same one: without that, a deep page costs its depth per
+	// element.
+	var path []int
+	state := uint8(1)
 	for p := n; p.IsElement(); p = p.Parent() {
+		if m := t.editMemo[p.Index()]; m != 0 {
+			state = m
+			break
+		}
+		path = append(path, p.Index())
+		decided := false
 		if v, ok := p.Get("contenteditable"); ok {
 			switch asciiLower(trimSpace(v)) {
 			case "", "true":
-				return "richtext"
+				state, decided = 2, true
 			case "plaintext-only":
-				return "plaintext"
+				state, decided = 3, true
 			case "false":
-				return ""
+				state, decided = 1, true
 			}
 		}
-		if p.Is("input") || p.Is("textarea") {
+		if decided || p.Is("input") || p.Is("textarea") {
 			break
 		}
+	}
+	for _, i := range path {
+		t.editMemo[i] = state
+	}
+	switch state {
+	case 2:
+		return "richtext"
+	case 3:
+		return "plaintext"
 	}
 	return ""
 }
@@ -433,24 +459,13 @@ func (t *AXTree) levelOf(n onehtml.Node, role string) (int, bool) {
 		}
 		return 2, true
 	case "listitem":
-		d := 0
-		for p := n.Parent(); p.IsElement(); p = p.Parent() {
-			if r := t.roles[p.Index()].role; r == "list" && !p.Is("dl") {
-				d++
-			}
-		}
+		d := t.enclosing(n, 0, func(p onehtml.Node) bool { return t.roles[p.Index()].role == "list" && !p.Is("dl") })
 		if d == 0 {
 			d = 1
 		}
 		return d, true
 	case "treeitem":
-		d := 1
-		for p := n.Parent(); p.IsElement(); p = p.Parent() {
-			if t.roles[p.Index()].role == "group" {
-				d++
-			}
-		}
-		return d, true
+		return 1 + t.enclosing(n, 1, func(p onehtml.Node) bool { return t.roles[p.Index()].role == "group" }), true
 	}
 	return 0, false
 }

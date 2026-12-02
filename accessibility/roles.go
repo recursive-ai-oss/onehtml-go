@@ -395,6 +395,13 @@ func (t *AXTree) implicitRole(n onehtml.Node, named func() bool) (role, chrome s
 	case "audio", "canvas", "col", "colgroup", "embed", "head", "map", "noscript", "object", "param", "picture", "script", "slot", "source", "style", "template", "title", "track", "video", "wbr", "link", "meta", "base":
 		return "", ""
 	}
+	// An element a style makes a list item is exposed as one (Chrome gives
+	// the list-item layout object the list item role).
+	if t.styles != nil {
+		if cs := t.cstyle(n); cs != nil && cs.Get("display") == "list-item" {
+			return "listitem", ""
+		}
+	}
 	return "generic", ""
 }
 
@@ -449,11 +456,11 @@ func (t *AXTree) inputRole(n onehtml.Node) (string, string) {
 		return "", "ColorWell"
 	case "date":
 		return "", "Date"
-	case "datetime-local":
+	case "datetime-local", "month", "week":
 		return "", "DateTime"
 	case "time":
 		return "", "InputTime"
-	case "month", "week", "file", "hidden":
+	case "file", "hidden":
 		if ty == "file" {
 			return "button", ""
 		}
@@ -502,7 +509,10 @@ func (t *AXTree) computeRole(n onehtml.Node, named func() bool) roleInfo {
 			}
 		}
 	case "none", "presentation":
-		if t.focusableByMarkup(n) || hasGlobalAttr(n, true) {
+		// An aria-label keeps the native role even when it is empty: the
+		// attribute is stated, and ACT and Chrome treat it as a global
+		// attribute for conflict resolution (WAI-ARIA 1.2 section 8.4).
+		if t.focusableByMarkup(n) || hasGlobalAttr(n, true) || n.Has("aria-label") {
 			ri.role, ri.chrome = impl, chrome
 			ri.implicit = impl
 		} else {
@@ -560,6 +570,10 @@ func (t *AXTree) adjustContext(n onehtml.Node, ri roleInfo) roleInfo {
 	switch n.Name() {
 	case "li":
 		p := n.Parent()
+		if o, ok := t.ownerOf(n.Index()); ok {
+			// Owned by an aria-owns element: that is its parent in the tree.
+			p = t.doc.NodeAt(int(o))
+		}
 		if p.Is("ul") || p.Is("ol") || p.Is("menu") {
 			switch t.roles[p.Index()].role {
 			case "list", "generic", "":

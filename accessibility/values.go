@@ -3,11 +3,15 @@ package accessibility
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"recursiveai.org/go/onehtml"
 )
 
-var patternCache = map[string]*regexp.Regexp{}
+var (
+	patternMu    sync.Mutex
+	patternCache = map[string]*regexp.Regexp{}
+)
 
 // patternMatches tests the pattern attribute against the whole value. The
 // pattern is a JavaScript regular expression; the RE2 subset covers what pages
@@ -16,16 +20,20 @@ func patternMatches(p, v string) bool {
 	if len(p) > 1000 {
 		return true
 	}
+	patternMu.Lock()
 	re, ok := patternCache[p]
+	patternMu.Unlock()
 	if !ok {
 		var err error
 		re, err = regexp.Compile("^(?:" + p + ")$")
 		if err != nil {
 			re = nil
 		}
+		patternMu.Lock()
 		if len(patternCache) < 256 {
 			patternCache[p] = re
 		}
+		patternMu.Unlock()
 	}
 	return re == nil || re.MatchString(v)
 }
@@ -41,8 +49,8 @@ func (t *AXTree) fillValue(ax *axNode, n onehtml.Node, role, name, typ string, p
 		case name == "textarea":
 			setVal(strings.ReplaceAll(t.textareaValue(n), "\r", ""))
 		default:
-			nc := t.newNameCtx(n)
-			setVal(collapse(nc.plainContents(n)))
+
+			setVal(collapse(t.plainContents(n)))
 		}
 	case "combobox":
 		switch {
@@ -57,8 +65,8 @@ func (t *AXTree) fillValue(ax *axNode, n onehtml.Node, role, name, typ string, p
 		case name == "input":
 			setVal(t.inputValue(n))
 		default:
-			nc := t.newNameCtx(n)
-			if s := collapse(nc.plainContents(n)); s != "" {
+
+			if s := collapse(t.plainContents(n)); s != "" {
 				setVal(s)
 			}
 		}
@@ -67,9 +75,7 @@ func (t *AXTree) fillValue(ax *axNode, n onehtml.Node, role, name, typ string, p
 		setVal("No file chosen")
 	}
 	if !ax.hasVal && isEditingHost(n) && role != "textbox" && role != "searchbox" && role != "combobox" {
-		if !t.hasBlockChild(n) {
-			setVal(n.TextContent())
-		}
+		setVal(t.editableText(n))
 	}
 	switch t.chromeRoleOf(n) {
 	case "Date", "DateTime", "InputTime":
@@ -304,15 +310,4 @@ func nearestFormIdx(n onehtml.Node) int32 {
 		}
 	}
 	return -1
-}
-
-// hasBlockChild reports whether an element has a child element that is not
-// phrasing content (a block, a list, a table).
-func (t *AXTree) hasBlockChild(n onehtml.Node) bool {
-	for c := range n.Children() {
-		if c.IsElement() && t.isBlockForName(c) {
-			return true
-		}
-	}
-	return false
 }
