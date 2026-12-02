@@ -92,7 +92,7 @@ func (n *layerNode) path() string {
 
 // child finds or creates the named sublayer. An empty name makes an anonymous
 // layer, which is never found again.
-func (n *layerNode) child(name string, count *int) *layerNode {
+func (n *layerNode) child(name string, rs *ruleSet) *layerNode {
 	if name != "" {
 		for _, k := range n.kids {
 			if k.name == name {
@@ -100,10 +100,11 @@ func (n *layerNode) child(name string, count *int) *layerNode {
 			}
 		}
 	}
-	if *count >= maxLayers {
+	if rs.nlayer >= rs.maxLayers {
+		rs.layerOver = true
 		return n
 	}
-	*count++
+	rs.nlayer++
 	k := &layerNode{name: name, parent: n}
 	n.kids = append(n.kids, k)
 	return k
@@ -142,6 +143,7 @@ type rule struct {
 	set    *ruleSet
 	idx    int32
 	sheet  int32
+	url    string // the sheet's URL, for Source
 	span   css.Span
 	nested bool
 	scope  *scopeSpec
@@ -162,6 +164,9 @@ type ruleSet struct {
 	layers *layerNode
 	nlayer int
 	order  int32
+	// maxLayers bounds nlayer; layerOver records that a layer was refused.
+	maxLayers int
+	layerOver bool
 
 	byID, byClass, byAttr, byType map[string][]entry
 	pseudo                        map[string][]entry // selectors ending in a pseudo-element, by its name
@@ -170,7 +175,7 @@ type ruleSet struct {
 }
 
 func newRuleSet(o Origin) *ruleSet {
-	return &ruleSet{origin: o, layers: &layerNode{}, nlayer: 0}
+	return &ruleSet{origin: o, layers: &layerNode{}, maxLayers: maxLayers}
 }
 
 // finish ranks the layers, gives every declaration its group and layer rank,
@@ -250,6 +255,36 @@ func (rs *ruleSet) add(e entry, c *cComplex) {
 	default:
 		rs.other = append(rs.other, e)
 	}
+}
+
+// sheetURL is the URL of sheet id, empty when it has none.
+func (g *gather) sheetURL(id int32) string {
+	if int(id) < len(g.sheets) {
+		return g.sheets[id].URL
+	}
+	return ""
+}
+
+// rulesFull reports whether the rule limit is reached, noting it once.
+func (g *gather) rulesFull() bool {
+	if g.nrules < g.lim.rules {
+		return false
+	}
+	if !g.limitNoted {
+		g.limitNoted = true
+		g.note(DiagLimit, "", "too many style rules")
+	}
+	return true
+}
+
+// declaration builds the declaration of a declaration node, or reports false
+// for one that is invalid or that the caller's filter refuses.
+func (g *gather) declaration(sh *css.Sheet, n int) (*style.Declaration, bool) {
+	d, ok := style.FromNode(sh, n)
+	if ok && g.cfg != nil && g.cfg.filter != nil && !g.cfg.filter(d.Name(), d.Text()) {
+		return nil, false
+	}
+	return d, ok
 }
 
 // --- building rules from a parsed sheet ---
@@ -360,7 +395,7 @@ func (b *builder) layerStatement(n int, layer *layerNode) {
 		if names, ok := layerName(t, a, z); ok {
 			cur := layer
 			for _, nm := range names {
-				cur = cur.child(nm, &b.set.nlayer)
+				cur = cur.child(nm, b.set)
 			}
 		}
 		return true
@@ -407,14 +442,14 @@ func (b *builder) atRule(n int, name string, parent *selector.List, layer *layer
 	case "layer":
 		a, z := t.TrimWS(lo, hi)
 		if a >= z { // anonymous
-			layer = layer.child("", &b.set.nlayer)
+			layer = layer.child("", b.set)
 		} else {
 			names, ok := layerName(t, a, z)
 			if !ok {
 				return
 			}
 			for _, nm := range names {
-				layer = layer.child(nm, &b.set.nlayer)
+				layer = layer.child(nm, b.set)
 			}
 		}
 	case "container":
@@ -519,7 +554,7 @@ func (b *builder) block(n int, parent *selector.List, layer *layerNode, depth in
 		switch b.sh.Nodes[c].Kind {
 		case css.NodeDeclaration:
 			if parent != nil {
-				if d, ok := style.FromNode(b.sh, c); ok {
+				if d, ok := b.g.declaration(b.sh, c); ok {
 					run = append(run, d)
 				}
 			}
@@ -543,7 +578,7 @@ func (b *builder) block(n int, parent *selector.List, layer *layerNode, depth in
 
 // styleRule builds the rule of a qualified rule node and its nested rules.
 func (b *builder) styleRule(n int, parent *selector.List, layer *layerNode, depth int) {
-	if depth > maxRuleNesting || len(b.set.rules) >= maxRules {
+	if depth > maxRuleNesting || b.g.rulesFull() {
 		return
 	}
 	sh := b.sh
@@ -574,7 +609,7 @@ func (b *builder) styleRule(n int, parent *selector.List, layer *layerNode, dept
 	for c := range sh.Children(n) {
 		switch sh.Nodes[c].Kind {
 		case css.NodeDeclaration:
-			if d, ok := style.FromNode(sh, c); ok {
+			if d, ok := b.g.declaration(sh, c); ok {
 				run = append(run, d)
 			}
 		case css.NodeQualifiedRule:
@@ -594,9 +629,10 @@ func (b *builder) styleRule(n int, parent *selector.List, layer *layerNode, dept
 
 // emit adds a rule over the selector list with the given declarations.
 func (b *builder) emit(l *selector.List, text string, decls []*style.Declaration, layer *layerNode, span css.Span, nested bool) {
-	if len(b.set.rules) >= maxRules {
+	if b.g.rulesFull() {
 		return
 	}
+	b.g.nrules++
 	set := b.set
 	r := &rule{
 		sel:    newSelectorFromList(l),
@@ -607,12 +643,16 @@ func (b *builder) emit(l *selector.List, text string, decls []*style.Declaration
 		set:    set,
 		idx:    int32(len(set.rules)),
 		sheet:  b.sheetID,
+		url:    b.g.sheetURL(b.sheetID),
 		span:   span,
 		nested: nested,
 		scope:  b.scope,
 	}
 	set.order++
 	set.rules = append(set.rules, r)
+	for _, d := range decls {
+		d.Owner = r
+	}
 }
 
 // newSelectorFromList compiles a selector list that was built or rewritten

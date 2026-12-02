@@ -38,6 +38,17 @@ const (
 	FocusPointer
 )
 
+// PointerKind is the value of the pointer and any-pointer media features.
+type PointerKind string
+
+// The values of pointer and any-pointer. The zero value is a fine pointer, as
+// on a desktop.
+const (
+	PointerFine   PointerKind = ""
+	PointerCoarse PointerKind = "coarse"
+	PointerNone   PointerKind = "none"
+)
+
 // StyleContext is what the cascade needs to know about the output and the
 // user: the media features that @media rules read, and the interaction state
 // that :hover, :focus and the like read. The zero value is a 1280 x 720
@@ -59,6 +70,27 @@ type StyleContext struct {
 	Contrast Contrast
 	// ForcedColors is forced-colors: active.
 	ForcedColors bool
+	// DevicePixelRatio is the resolution in device pixels per CSS px, which
+	// the resolution media feature reads (default 1).
+	DevicePixelRatio float64
+	// ReducedTransparency and ReducedData are prefers-reduced-transparency:
+	// reduce and prefers-reduced-data: reduce.
+	ReducedTransparency, ReducedData bool
+	// NoHover and NoAnyHover make the hover and any-hover media features
+	// "none" instead of "hover".
+	NoHover, NoAnyHover bool
+	// Pointer and AnyPointer are the pointer and any-pointer media features
+	// (default fine).
+	Pointer, AnyPointer PointerKind
+	// ColorBits is the display's bits per colour component, which the color
+	// media feature reads (default 8). Monochrome makes the display
+	// monochrome: color is 0 and monochrome is 8.
+	ColorBits  int
+	Monochrome bool
+
+	// Forms overrides the form state the markup gives (checked, disabled,
+	// indeterminate), for the pseudo-classes that read it.
+	Forms FormStates
 
 	// Focus is the focused element, and FocusSource how it got focus. The
 	// element matches :focus, and it and its ancestors match :focus-within.
@@ -78,7 +110,11 @@ func (c *StyleContext) env(scripting bool) cond.Env {
 	return cond.Env{
 		Print: c.Print, Width: c.ViewportWidth, Height: c.ViewportHeight, Dark: c.DarkScheme,
 		ReducedMotion: c.ReducedMotion, Contrast: string(c.Contrast), ForcedColors: c.ForcedColors,
-		Scripting: scripting,
+		Scripting: scripting, DevicePixelRatio: c.DevicePixelRatio,
+		ReducedTransparency: c.ReducedTransparency, ReducedData: c.ReducedData,
+		HoverNone: c.NoHover, AnyHoverNone: c.NoAnyHover,
+		Pointer: string(c.Pointer), AnyPointer: string(c.AnyPointer),
+		ColorBits: c.ColorBits, Monochrome: c.Monochrome,
 	}
 }
 
@@ -121,6 +157,7 @@ type Styles struct {
 	out     []*style.Declaration
 
 	focusWithin, hover, active map[int32]bool
+	hl                         map[int32]*style.Style // ::selection styles by element, nil for none
 }
 
 type matchedRule struct {
@@ -214,7 +251,7 @@ func emptyDocument() *Document { return emptyDoc() }
 
 func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 	env := ctx.env(d.scripting)
-	g := &gather{doc: d, cfg: cfg, env: env}
+	g := &gather{doc: d, cfg: cfg, env: env, lim: cfg.limits.effective()}
 	g.run()
 	e := &engine{
 		env: env, cfg: cfg, sheets: g.sheets, diags: g.diags, author: g.author,
@@ -240,6 +277,9 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 	opts := []QueryOption{WithState(s.interaction)}
 	if ctx.TargetFragment != "" {
 		opts = append(opts, WithTargetFragment(ctx.TargetFragment))
+	}
+	if ctx.Forms.p != nil {
+		opts = append(opts, WithFormStates(ctx.Forms))
 	}
 	s.matcher = NewMatcher(opts...)
 	s.focusWithin = s.ancestorsOf(ctx.Focus, false)
@@ -667,7 +707,11 @@ func (e *engine) inlineEntries(n Node, out []sentry) []sentry {
 	ds, ok := e.inline[text]
 	if !ok {
 		ds = style.ParseInline(text)
+		if f := e.cfg.filter; f != nil {
+			ds = slices.DeleteFunc(ds, func(d *style.Declaration) bool { return !f(d.Name(), d.Text()) })
+		}
 		for _, d := range ds {
+			d.Inline = true
 			d.Group = groupOf(OriginAuthor, d.Important)
 			d.Layer = e.author.unlayered(d.Important)
 		}
@@ -697,6 +741,7 @@ func (e *engine) hintEntries(n Node, out []sentry) []sentry {
 				d, _ = style.NewDeclaration(prop, t, 0, len(t.Toks), false)
 			}
 			if d != nil {
+				d.Hint = true
 				d.Group, d.Layer = groupAuthorNormal, -1
 			}
 			e.hints[key] = d

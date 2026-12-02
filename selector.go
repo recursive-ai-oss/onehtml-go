@@ -215,6 +215,7 @@ type queryConfig struct {
 	fragment    string
 	hasFragment bool
 	state       func(Node, InteractionState) bool
+	forms       FormStates
 }
 
 // WithScope sets the element that :scope (and the nesting selector) stands
