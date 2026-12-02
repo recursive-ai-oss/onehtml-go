@@ -122,6 +122,14 @@ const (
 	ElementHighlight
 	ElementPart
 	ElementSlotted
+	ElementSliderThumb
+	ElementSliderTrack
+	ElementSliderFill
+	ElementWebkitSliderThumb
+	ElementWebkitSliderRunnableTrack
+	ElementMozRangeThumb
+	ElementMozRangeTrack
+	ElementMozRangeProgress
 	elementCount
 )
 
@@ -264,6 +272,15 @@ var elementInfo = [elementCount]pseudoInfo{
 	ElementHighlight:               {"highlight", argIdent, 0},
 	ElementPart:                    {"part", argIdents, 0},
 	ElementSlotted:                 {"slotted", argCompound, 0},
+	// The parts of a range input (CSS Forms 1) and the vendor names pages use for them.
+	ElementSliderThumb:               {"slider-thumb", argNone, 0},
+	ElementSliderTrack:               {"slider-track", argNone, 0},
+	ElementSliderFill:                {"slider-fill", argNone, 0},
+	ElementWebkitSliderThumb:         {"-webkit-slider-thumb", argNone, 0},
+	ElementWebkitSliderRunnableTrack: {"-webkit-slider-runnable-track", argNone, 0},
+	ElementMozRangeThumb:             {"-moz-range-thumb", argNone, 0},
+	ElementMozRangeTrack:             {"-moz-range-track", argNone, 0},
+	ElementMozRangeProgress:          {"-moz-range-progress", argNone, 0},
 }
 
 var (

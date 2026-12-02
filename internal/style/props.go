@@ -32,6 +32,23 @@ type propInfo struct {
 // property they alias.
 type Prop uint16
 
+func init() {
+	// Browsers treat text-align and vertical-align as longhands and report
+	// them under their own names ("start", "baseline"), though CSS Text 4 and
+	// CSS Inline 3 turned them into shorthands of text-align-all and
+	// text-align-last, and of alignment-baseline, baseline-shift and
+	// baseline-source. Reading them as longhands gives the values pages see.
+	for i := range propTable {
+		switch propTable[i].name {
+		case "text-align":
+			propTable[i].longhands = ""
+			propTable[i].kws = "start end left right center justify match-parent justify-all"
+		case "vertical-align":
+			propTable[i].longhands = ""
+		}
+	}
+}
+
 // NumProps is one more than the largest Prop value, for arrays indexed by Prop.
 var NumProps = len(propTable) + 1
 
