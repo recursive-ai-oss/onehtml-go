@@ -41,7 +41,7 @@ func (t *Table) Compute(parent *Style, decls []*Declaration) *Style {
 	key := small[:0]
 	var pid uint64
 	if parent != nil {
-		pid = parent.id
+		pid = parent.id & (1<<56 - 1)
 	}
 	key = binary.LittleEndian.AppendUint64(key, pid)
 	for _, d := range decls {

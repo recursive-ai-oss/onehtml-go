@@ -74,7 +74,37 @@ const (
 	maxDiagnostics = 256
 )
 
+// StyleLimits lowers the limits on what the cascade gathers. A zero field
+// keeps the default; a limit cannot be raised above the default.
+type StyleLimits struct {
+	// MaxSheets is the most style sheets read: <style> and <link> elements,
+	// user sheets and imports together (default 4096).
+	MaxSheets int
+	// MaxRules is the most style rules read, in every sheet together (default 1,048,576).
+	MaxRules int
+	// MaxLayers is the most cascade layers made in one origin (default 4096).
+	MaxLayers int
+	// MaxImportDepth is how deep a chain of @import rules is followed
+	// (default [MaxImportDepth]).
+	MaxImportDepth int
+}
+
+// limits are the effective gathering limits.
+type limits struct{ sheets, rules, layers, importDepth int }
+
+func (l StyleLimits) effective() limits {
+	pick := func(v, def int) int {
+		if v > 0 && v < def {
+			return v
+		}
+		return def
+	}
+	return limits{pick(l.MaxSheets, maxSheets), pick(l.MaxRules, maxRules), pick(l.MaxLayers, maxLayers), pick(l.MaxImportDepth, MaxImportDepth)}
+}
+
 type styleConfig struct {
+	limits    StyleLimits
+	filter    func(property, value string) bool
 	ctx       StyleContext
 	baseURL   string
 	resolver  StylesheetResolver
@@ -116,6 +146,26 @@ func WithStylesheets(sheets map[string]string) StyleOption {
 	})
 }
 
+// WithStyleLimits lowers the limits on style sources; see [StyleLimits]. A
+// source that would go over a limit is skipped and reported by
+// [Styles.Diagnostics] as [DiagLimit].
+func WithStyleLimits(l StyleLimits) StyleOption {
+	return func(c *styleConfig) { c.limits = l }
+}
+
+// WithDeclarationFilter lets the caller refuse declarations the library would
+// accept: f is asked about each declaration of a style sheet or style
+// attribute (not about presentational hints) with the property name as the
+// library knows it (custom properties with their "--") and the value as
+// written, trimmed. When f returns false the declaration is dropped as if it
+// were invalid at parse time, so an earlier declaration of the property
+// applies (CSS Cascade 5, section 4.2). f runs once per declaration while the
+// sheets are read, and may be called from any goroutine that computes styles
+// for a style attribute.
+func WithDeclarationFilter(f func(property, value string) bool) StyleOption {
+	return func(c *styleConfig) { c.filter = f }
+}
+
 // WithUserStylesheet adds a style sheet of the user origin. It sits between
 // the user agent sheet and the page in the cascade, and its !important
 // declarations beat the page's.
@@ -132,15 +182,18 @@ func WithUserAgentStylesheet(on bool) StyleOption {
 
 // gather collects the rules of every style source of a document.
 type gather struct {
-	doc *Document
-	cfg *styleConfig
-	env cond.Env
+	doc    *Document
+	cfg    *styleConfig
+	env    cond.Env
+	lim    limits
+	nrules int
 
 	ua, quirks, user, author *ruleSet
 	sheets                   []SheetInfo
 	diags                    []StyleDiagnostic
 	bytes                    int
 	base                     string
+	limitNoted               bool
 }
 
 func (g *gather) note(k DiagKind, u, msg string) {
@@ -194,8 +247,8 @@ func userAgentSets(scripting bool) (std, quirks *ruleSet) {
 		i = 1
 	}
 	uaOnce[i].Do(func() {
-		for k, text := range [2]string{ua.Standard, ua.Quirks} {
-			g := &gather{env: cond.Env{Scripting: scripting}}
+		for k, text := range [2]string{ua.Standard + "\n" + ua.Prose, ua.Quirks} {
+			g := &gather{env: cond.Env{Scripting: scripting}, lim: StyleLimits{}.effective()}
 			set := newRuleSet(OriginUserAgent)
 			if sh, err := css.ParseStylesheet(text, nil); err == nil {
 				g.sheets = append(g.sheets, SheetInfo{Origin: OriginUserAgent, ImportedBy: -1})
@@ -232,7 +285,12 @@ func (g *gather) run() {
 	}
 
 	g.user = newRuleSet(OriginUser)
+	g.user.maxLayers = g.lim.layers
 	for _, text := range g.cfg.userSheet {
+		if len(g.sheets)-1 >= g.lim.sheets {
+			g.note(DiagLimit, "", "too many style sheets")
+			break
+		}
 		if sh, err := css.ParseStylesheet(text, nil); err == nil {
 			g.sheets = append(g.sheets, SheetInfo{Origin: OriginUser, ImportedBy: -1})
 			g.buildSheet(g.user, sh, int32(len(g.sheets)-1), g.user.layers, 0, nil)
@@ -241,6 +299,7 @@ func (g *gather) run() {
 	g.user.finish()
 
 	g.author = newRuleSet(OriginAuthor)
+	g.author.maxLayers = g.lim.layers
 	for n := range d.Root().Descendants() {
 		r := n.rec()
 		if r.kind != ElementNode {
@@ -254,13 +313,16 @@ func (g *gather) run() {
 		}
 	}
 	g.author.finish()
+	if g.user.layerOver || g.author.layerOver {
+		g.note(DiagLimit, "", "too many cascade layers")
+	}
 }
 
 func (g *gather) styleElement(n Node) {
 	if n.Has("disabled") || !cssType(n) || !g.mediaAttr(n) {
 		return
 	}
-	if len(g.sheets) >= maxSheets {
+	if len(g.sheets)-1 >= g.lim.sheets {
 		g.note(DiagLimit, "", "too many style sheets")
 		return
 	}
@@ -305,7 +367,7 @@ func (g *gather) linkElement(n Node) {
 		return
 	}
 	u := g.resolve(g.base, href)
-	if len(g.sheets) >= maxSheets {
+	if len(g.sheets)-1 >= g.lim.sheets {
 		g.note(DiagLimit, u, "too many style sheets")
 		return
 	}
@@ -411,7 +473,7 @@ loop:
 	for i = t.SkipWS(i, hi); i < hi; i = t.SkipWS(i, hi) {
 		switch {
 		case t.Kind(i) == css.Ident && t.ValueEquals(i, "layer"):
-			importLayer = layer.child("", &b.set.nlayer)
+			importLayer = layer.child("", b.set)
 			i++
 		case t.Kind(i) == css.Function && t.ValueEquals(i, "layer"):
 			a, z := t.Inner(i)
@@ -421,7 +483,7 @@ loop:
 			}
 			importLayer = layer
 			for _, nm := range names {
-				importLayer = importLayer.child(nm, &b.set.nlayer)
+				importLayer = importLayer.child(nm, b.set)
 			}
 			i = t.Next(i)
 		case t.Kind(i) == css.Function && t.ValueEquals(i, "supports"):
@@ -440,7 +502,7 @@ loop:
 		base = g.sheets[b.sheetID].URL
 	}
 	u := g.resolve(base, strings.TrimSpace(href))
-	if depth+1 > MaxImportDepth {
+	if depth+1 > g.lim.importDepth {
 		g.note(DiagImportDepth, u, "@import chain is deeper than the limit")
 		return
 	}
@@ -450,7 +512,7 @@ loop:
 			return
 		}
 	}
-	if len(g.sheets) >= maxSheets {
+	if len(g.sheets)-1 >= g.lim.sheets {
 		g.note(DiagLimit, u, "too many style sheets")
 		return
 	}

@@ -39,6 +39,14 @@ follows [Semantic Versioning](https://semver.org/).
   Text and comment targets carry an anchor.
 - Accessibility: `AXTree.Update`, `AXTree.WithContext` and `UpdateInfo`; `AXTree.Diff` and
   `ReadingView.Diff` with `TreeDiff` and `ReadingViewDiff`. Updating rebuilds the tree and reports why.
+- Accessibility tree: `WithMaxNameLength`, `WithMaxIDReferences` and `WithMaxOwnsWork`;
+  `Node.Autofocus`, `Labels`, `RoleOrigin`, `Relations`, `Focus` and `Diagnostics`;
+  `AXTree.FocusOrder`, `Hidden`, `Diagnostics` and `ElementRole` (with `WithHasAccessibleName` and the
+  `WithMaxRole…` options); the `url` property, resolved with the URL Standard (`LinkEntry.URL` too);
+  `WriteChromeJSON` for a Chrome-shaped export; `ReadingView.Text`.
+- Rendered facts: `ParseFacts` takes `FactsOption`s (`FactsLimits`); `FactsError` and `ErrFacts`;
+  `Facts.Map` with `FactsMap`, `ParseBackgroundSamples` and `FactsFromBoxes`. With facts, date, time, month,
+  week and datetime-local inputs, meters and image buttons get the nodes a browser draws inside them.
 - The ARIA role, state and property tables of the tree and the checker now come from one table
   generated from WAI-ARIA 1.3, DPUB-ARIA and Graphics ARIA.
 

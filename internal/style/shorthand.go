@@ -28,6 +28,7 @@ var pair2 = map[string]bool{
 }
 
 var unordered = map[string]bool{
+	"border-block": true, "border-inline": true,
 	"border": true, "border-top": true, "border-right": true, "border-bottom": true, "border-left": true,
 	"border-block-start": true, "border-block-end": true, "border-inline-start": true, "border-inline-end": true,
 	"outline": true, "column-rule": true, "text-decoration": true,
@@ -40,7 +41,7 @@ func hasGrammar(p Prop) bool {
 		return true
 	}
 	switch name {
-	case "border-radius", "font", "background", "animation":
+	case "border-radius", "font", "background", "white-space", "text-wrap", "animation":
 		return true
 	}
 	return false
@@ -92,6 +93,10 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 		return expandFont(p, v)
 	case "animation":
 		return expandAnimation(p, v)
+	case "white-space":
+		return expandWhiteSpace(v)
+	case "text-wrap":
+		return expandTextWrap(v)
 	case "background":
 		return expandBackground(p, v)
 	case "all":
@@ -179,7 +184,7 @@ func expandUnordered(p Prop, v value) ([]longval, bool) {
 	name := p.Name()
 	var slots []Prop // the longhands that take a component, in table order
 	leaves := p.leaves(nil)
-	if name == "border" {
+	if name == "border" || name == "border-block" || name == "border-inline" {
 		slots = []Prop{mustProp("border-top-width"), mustProp("border-top-style"), mustProp("border-top-color")}
 	} else {
 		slots = append(slots, p.Longhands()...)
@@ -226,9 +231,16 @@ func expandUnordered(p Prop, v value) ([]longval, bool) {
 			continue
 		}
 		pv := pieceValue(v, got[k][0], got[k][1])
-		if name == "border" {
+		if name == "border" || name == "border-block" || name == "border-inline" {
 			suffix := strings.TrimPrefix(sl.Name(), "border-top")
-			for _, side := range []string{"top", "right", "bottom", "left"} {
+			sides := []string{"top", "right", "bottom", "left"}
+			switch name {
+			case "border-block":
+				sides = []string{"block-start", "block-end"}
+			case "border-inline":
+				sides = []string{"inline-start", "inline-end"}
+			}
+			for _, side := range sides {
 				vals[mustProp("border-"+side+suffix)] = pv
 			}
 			continue
@@ -552,4 +564,82 @@ func firstWord(pos string, i int) string {
 		return ws[0]
 	}
 	return ws[i]
+}
+
+// keywordLong makes a longhand value from a keyword.
+func keywordLong(name, kw string) longval {
+	v, _ := textValue(kw)
+	return longval{mustProp(name), v}
+}
+
+// expandWhiteSpace: normal | pre | pre-wrap | pre-line |
+// <'white-space-collapse'> || <'text-wrap-mode'> || <'white-space-trim'>
+// (Text 4 section 3.1). The legacy keywords set both longhands; a component
+// that is left out takes its initial value.
+func expandWhiteSpace(v value) ([]longval, bool) {
+	collapse, wrap := "collapse", "wrap"
+	seenC, seenW := false, false
+	cs := components(v)
+	if len(cs) == 0 {
+		return nil, false
+	}
+	for _, c := range cs {
+		if v.t.Kind(c[0]) != css.Ident || c[1] != c[0]+1 {
+			return nil, false
+		}
+		w := asciiLower(v.t.Value(c[0]))
+		switch {
+		case len(cs) == 1 && w == "normal":
+		case len(cs) == 1 && w == "pre":
+			collapse, wrap = "preserve", "nowrap"
+		case len(cs) == 1 && w == "pre-wrap":
+			collapse = "preserve"
+		case len(cs) == 1 && w == "pre-line":
+			collapse = "preserve-breaks"
+		case w == "collapse" || w == "discard" || w == "preserve" || w == "preserve-breaks" || w == "preserve-spaces" || w == "break-spaces":
+			if seenC {
+				return nil, false
+			}
+			seenC, collapse = true, w
+		case w == "wrap" || w == "nowrap":
+			if seenW {
+				return nil, false
+			}
+			seenW, wrap = true, w
+		default:
+			return nil, false
+		}
+	}
+	return []longval{keywordLong("white-space-collapse", collapse), keywordLong("text-wrap-mode", wrap)}, true
+}
+
+// expandTextWrap: <'text-wrap-mode'> || <'text-wrap-style'> (Text 4 section 5.2).
+func expandTextWrap(v value) ([]longval, bool) {
+	mode, sty := "wrap", "auto"
+	seenM, seenS := false, false
+	cs := components(v)
+	if len(cs) == 0 {
+		return nil, false
+	}
+	for _, c := range cs {
+		if v.t.Kind(c[0]) != css.Ident || c[1] != c[0]+1 {
+			return nil, false
+		}
+		w := asciiLower(v.t.Value(c[0]))
+		switch w {
+		case "wrap", "nowrap":
+			if seenM {
+				return nil, false
+			}
+			seenM, mode = true, w
+		case "auto", "balance", "stable", "pretty", "avoid-short-last-line":
+			if seenS {
+				return nil, false
+			}
+			seenS, sty = true, w
+		default:
+			return nil, false
+		}
+	}
+	return []longval{keywordLong("text-wrap-mode", mode), keywordLong("text-wrap-style", sty)}, true
 }
