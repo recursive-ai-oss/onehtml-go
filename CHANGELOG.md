@@ -14,6 +14,18 @@ First release.
   fragments, foreign content, templates, parse errors, the Encoding Standard's
   detection and decoders), a read-only DOM in a flat arena with value
   handles, serialization, and iterator-based traversal.
+- `onehtml/css`: the CSS Syntax tokenizer and parser as a public syntax tree
+  (`ParseStylesheet`, `ParseBlockContents`, `ParseDeclarations`, `ParseRule`,
+  `ParseDeclaration`, `ParseValue`, `ParseValues`, `ParseAnPlusB`) with exact
+  byte ranges for every token, comment, rule and declaration, typed views of
+  `@import`, `@layer`, `@namespace`, `@container` and `@charset`, canonical
+  serialization (`SerializeIdent`, `SerializeString`, `ComponentValues.String`),
+  and parse limits (`WithMaxInput`, `WithMaxTokens`, `WithMaxNesting`).
+- `onehtml/css`: media query lists (`ParseMediaQueries`: canonical text, per-query
+  facts, evaluation against an `Environment`) and `@supports` conditions
+  (`ParseSupports`, `DeclarationSupported`, `WithSelectorSupport`).
+- `WithSheetEnvironmentCharset`: the encoding of the linking document as the last
+  resort when decoding a stylesheet's bytes.
 - Selectors Level 4 (`CompileSelector`, `Select`, `Matches`, `Closest`, `:has()`,
   `:is()`, `:where()`, `:nth-child(… of S)` and the rest), with limits on
   selector size and complexity.

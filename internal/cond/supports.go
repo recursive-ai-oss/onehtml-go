@@ -26,10 +26,8 @@ func SupportsImport(t *css.Tokens, lo, hi int, p *Probes) bool {
 	if a >= b {
 		return false
 	}
-	if t.Kind(a) == css.Ident {
-		if j := t.SkipWS(a+1, b); j < b && t.Kind(j) == css.Colon && !t.ValueEquals(a, "not") {
-			return declProbe(t, a, b, p) == triTrue
-		}
+	if bareDeclaration(t, a, b) {
+		return declProbe(t, a, b, p) == triTrue
 	}
 	return Supports(t, a, b, p)
 }

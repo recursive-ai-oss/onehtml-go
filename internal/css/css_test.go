@@ -395,3 +395,13 @@ func BenchmarkParseDeclarations(b *testing.B) {
 		}
 	}
 }
+
+func TestMaxTokens(t *testing.T) {
+	if _, err := Tokenize("a b c", &Options{MaxTokens: 5}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Tokenize("a b c d", &Options{MaxTokens: 5})
+	if le, ok := err.(*LimitError); !ok || le.What != "token count" || le.Limit != 5 {
+		t.Fatalf("got %v", err)
+	}
+}
