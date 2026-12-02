@@ -19,17 +19,22 @@ import (
 	"strings"
 )
 
-var docs = []string{"wai-aria-1.3", "dpub-aria-1.1", "graphics-aria-1.0"}
+// docs lists the source documents with the module each one defines.
+var docs = []struct{ file, module string }{
+	{"wai-aria-1.3", "ARIA"}, {"dpub-aria-1.1", "DigitalPublishing"}, {"graphics-aria-1.0", "Graphics"},
+}
 
 type role struct {
-	name                                                               string
+	name, module                                                       string
+	whenFocusable                                                      []string
+	implicit                                                           [][2]string
 	abstract, nameRequired, childrenPresentational                     bool
 	super, context, owned, required, supported, deprecated, prohibited []string
 	nameFrom                                                           []string
 }
 
 type property struct {
-	name, typ                   string
+	name, typ, module, def      string
 	isState, global, deprecated bool
 	tokens                      []string
 }
@@ -41,6 +46,10 @@ var (
 	suffixRe  = regexp.MustCompile(`\s*\((?:state|property)\)$`)
 	valueName = regexp.MustCompile(`(?s)<th class="value-name"[^>]*>(.*?)</th>`)
 	defaultRe = regexp.MustCompile(`\s*\(default\)`)
+	// A role's implicit values: "Default for <a>aria-x</a> is <code class="default">v</code>."
+	implicitRe = regexp.MustCompile(`(?s)<code>(aria-[a-z]+)</code></a>\s+is\s+<code class="default">([^<]+)</code>`)
+	defaultTok = regexp.MustCompile(`(?s)<th class="value-name"[^>]*>\s*<strong class="default">([^<]*)</strong>`)
+	focusRe    = regexp.MustCompile(`(?s)<code>(aria-[a-z]+)</code></a>\s*\(if focusable\)`)
 )
 
 func text(s string) string {
@@ -114,7 +123,7 @@ func sections(src, kinds string) [][2]string {
 	return out
 }
 
-func roles(src string) map[string]*role {
+func roles(src, module string) map[string]*role {
 	out := map[string]*role{}
 	nameRe := regexp.MustCompile(`<h4 class="role-name" title="([^"]+)"`)
 	for _, s := range sections(src, "role") {
@@ -127,9 +136,17 @@ func roles(src string) map[string]*role {
 		_, abstract := cell(chunk, "role-abstract")
 		own, inherited := items(get("role-properties")), items(get("role-inherited"))
 		req := codes(get("role-required-properties"))
+		var focus []string
+		for _, m := range focusRe.FindAllStringSubmatch(get("role-required-properties"), -1) {
+			focus = append(focus, m[1])
+		}
+		var implicit [][2]string
+		for _, m := range implicitRe.FindAllStringSubmatch(get("implicit-values"), -1) {
+			implicit = append(implicit, [2]string{m[1], strings.TrimSpace(m[2])})
+		}
 		nf := strings.ToLower(text(get("role-namefrom")))
 		r := &role{
-			name: name, abstract: abstract,
+			name: name, module: module, abstract: abstract, whenFocusable: set(focus), implicit: implicit,
 			super:    set(codes(get("role-parent"))),
 			context:  set(codes(get("role-scope"))),
 			owned:    set(codes(get("role-mustcontain"))),
@@ -159,7 +176,7 @@ var valueTypes = map[string]string{"true/false": "boolean", "true/false/undefine
 	"id reference": "idref", "id reference list": "idrefList", "integer": "integer", "number": "number", "string": "string",
 	"token": "token", "token list": "tokenList"}
 
-func properties(src string) map[string]*property {
+func properties(src, module string) map[string]*property {
 	out := map[string]*property{}
 	titleRe := regexp.MustCompile(`title="(aria-[a-z]+)"`)
 	for _, s := range sections(src, "property|state") {
@@ -188,7 +205,11 @@ func properties(src string) map[string]*property {
 		if !ok {
 			typ = vt
 		}
-		out[name] = &property{name: name, isState: strings.HasPrefix(chunk, `<section class="state`), typ: typ,
+		def := ""
+		if m := defaultTok.FindStringSubmatch(chunk); m != nil {
+			def = strings.Trim(strings.TrimSpace(defaultRe.ReplaceAllString(text(m[1]), "")), " :")
+		}
+		out[name] = &property{name: name, module: module, def: def, isState: strings.HasPrefix(chunk, `<section class="state`), typ: typ,
 			tokens: set(toks), global: strings.HasPrefix(app, "all elements of the base markup"),
 			deprecated: strings.Contains(text(chunk), "treat "+name+" as deprecated")}
 	}
@@ -200,6 +221,17 @@ func lit(ss []string) string {
 		return "nil"
 	}
 	return "[]string{" + quoteJoin(ss) + "}"
+}
+
+func pairs(ps [][2]string) string {
+	if len(ps) == 0 {
+		return "nil"
+	}
+	q := make([]string, len(ps))
+	for i, p := range ps {
+		q[i] = fmt.Sprintf("{%q, %q}", p[0], p[1])
+	}
+	return "[][2]string{" + strings.Join(q, ", ") + "}"
 }
 
 func quoteJoin(ss []string) string {
@@ -215,7 +247,7 @@ func quoteJoin(ss []string) string {
 func build(specDir string) ([]byte, error) {
 	allRoles, allProps := map[string]*role{}, map[string]*property{}
 	for _, d := range docs {
-		f, err := os.Open(filepath.Join(specDir, d+".html.gz"))
+		f, err := os.Open(filepath.Join(specDir, d.file+".html.gz"))
 		if err != nil {
 			return nil, err
 		}
@@ -230,10 +262,10 @@ func build(specDir string) ([]byte, error) {
 			return nil, err
 		}
 		src := string(b)
-		for k, v := range roles(src) {
+		for k, v := range roles(src, d.module) {
 			allRoles[k] = v
 		}
-		for k, v := range properties(src) {
+		for k, v := range properties(src, d.module) {
 			allProps[k] = v
 		}
 	}
@@ -251,17 +283,18 @@ func build(specDir string) ([]byte, error) {
 	w.WriteString("var roleTable = [...]Role{\n")
 	for _, n := range rn {
 		r := allRoles[n]
-		fmt.Fprintf(&w, "\t{Name: %q, Abstract: %t, Superclasses: %s, RequiredContext: %s, RequiredOwned: %s,\n"+
+		fmt.Fprintf(&w, "\t{Name: %q, Module: %q, Abstract: %t, Superclasses: %s, RequiredContext: %s, RequiredOwned: %s,\n"+
 			"\t\tRequired: %s, Supported: %s, Deprecated: %s, Prohibited: %s,\n"+
-			"\t\tnameFrom: %s, NameRequired: %t, ChildrenPresentational: %t},\n",
-			r.name, r.abstract, lit(r.super), lit(r.context), lit(r.owned), lit(r.required), lit(r.supported),
-			lit(r.deprecated), lit(r.prohibited), lit(r.nameFrom), r.nameRequired, r.childrenPresentational)
+			"\t\tnameFrom: %s, NameRequired: %t, ChildrenPresentational: %t,\n"+
+			"\t\tRequiredWhenFocusable: %s, ImplicitValues: %s},\n",
+			r.name, r.module, r.abstract, lit(r.super), lit(r.context), lit(r.owned), lit(r.required), lit(r.supported),
+			lit(r.deprecated), lit(r.prohibited), lit(r.nameFrom), r.nameRequired, r.childrenPresentational, lit(r.whenFocusable), pairs(r.implicit))
 	}
 	w.WriteString("}\n\nvar propertyTable = [...]Property{\n")
 	for _, n := range pn {
 		p := allProps[n]
-		fmt.Fprintf(&w, "\t{Name: %q, IsState: %t, Type: %q, Tokens: %s, Global: %t, Deprecated: %t},\n",
-			p.name, p.isState, p.typ, lit(p.tokens), p.global, p.deprecated)
+		fmt.Fprintf(&w, "\t{Name: %q, Module: %q, IsState: %t, Type: %q, Tokens: %s, Default: %q, Global: %t, Deprecated: %t},\n",
+			p.name, p.module, p.isState, p.typ, lit(p.tokens), p.def, p.global, p.deprecated)
 	}
 	w.WriteString("}\n")
 	return format.Source(w.Bytes())

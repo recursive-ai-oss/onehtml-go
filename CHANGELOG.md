@@ -102,6 +102,7 @@ First release.
   axe tables (`ACTRules`, `LookupACTRule`, `AxeRules`, `LookupAxeRule`,
   `ParseACTTestCases`, `Criterion.ID`, `Criterion.Guideline`,
   `Criterion.Automation`).
+- `onehtml/accessibility/aria`: the WAI-ARIA taxonomy as a public package. `LookupRole`, `Roles`, `ParseRole`, `LookupProperty` and `Properties` return small read-only `Role` and `Property` handles: module (WAI-ARIA, Digital Publishing, Graphics), abstract roles, superclasses and `IsA`, required context and owned elements (`OwnedClosure`), required, supported, deprecated and prohibited attributes, name-from rules, implicit values, value types, tokens and defaults, and `Property.Valid` to check a value against its type.
 
 ### Notes
 

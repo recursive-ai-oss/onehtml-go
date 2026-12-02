@@ -9,6 +9,7 @@ package aria
 // A Role is one WAI-ARIA role.
 type Role struct {
 	Name                   string
+	Module                 string // "ARIA", "DigitalPublishing" or "Graphics"
 	Abstract               bool
 	Superclasses           []string // direct superclass roles
 	RequiredContext        []string // roles one of which must be an ancestor
@@ -19,7 +20,13 @@ type Role struct {
 	Prohibited             []string // attributes the role prohibits
 	NameRequired           bool
 	ChildrenPresentational bool
-	nameFrom               []string
+	// RequiredWhenFocusable lists the attributes in Required that the role
+	// requires only when the element is focusable.
+	RequiredWhenFocusable []string
+	// ImplicitValues are the values the role gives attributes the author
+	// left out, as name/value pairs.
+	ImplicitValues [][2]string
+	nameFrom       []string
 }
 
 // NameFrom reports whether the role's name may come from the given source:
@@ -36,9 +43,11 @@ func (r *Role) NameFrom(source string) bool {
 // A Property is one WAI-ARIA state or property.
 type Property struct {
 	Name       string
+	Module     string // as for Role
 	IsState    bool
 	Type       string // boolean, booleanUndefined, tristate, idref, idrefList, integer, number, string, token, tokenList
 	Tokens     []string
+	Default    string // the default token or value, when the specification names one
 	Global     bool
 	Deprecated bool
 }
