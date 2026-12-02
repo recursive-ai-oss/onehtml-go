@@ -31,6 +31,8 @@ type Checker struct {
 	sopts   []onehtml.StyleOption
 	styles  *onehtml.Styles
 	tree    *accessibility.AXTree
+	facts   *accessibility.Facts
+	factOpt []accessibility.MapOption
 }
 
 // Option configures a [Checker].
@@ -94,6 +96,18 @@ func WithStyles(s *onehtml.Styles) Option { return func(c *Checker) { c.styles =
 // of the document given to Check, built under the same cascade; rules that
 // read names and roles then use it as it is.
 func WithTree(t *accessibility.AXTree) Option { return func(c *Checker) { c.tree = t } }
+
+// WithFacts gives the checker the rendered facts of a browser capture of the
+// document (see [accessibility.ParseFacts]). Rules that need layout then
+// decide from the boxes, rectangles, computed styles and drawn text instead of
+// reporting [NeedsRender], and name what they used in [Result.FactsUsed]; the
+// accessibility tree the checker builds also uses them. Without WithFacts such
+// rules never guess. Check fails with the facts error ([accessibility.ErrFacts])
+// when the capture is not of the document checked. The map options choose the
+// snapshot document and viewport.
+func WithFacts(f *accessibility.Facts, options ...accessibility.MapOption) Option {
+	return func(c *Checker) { c.facts, c.factOpt = f, options }
+}
 
 // New builds a checker. With no options it runs every built-in rule with
 // passed results kept.
@@ -241,6 +255,13 @@ func (c *Checker) Check(ctx context.Context, doc *onehtml.Document) (*Report, er
 		cssOnly: sc.Focus.Valid() || sc.Hover.Valid() || sc.Active.Valid() || sc.TargetFragment != ""}
 	if c.tree != nil {
 		p.tree, p.haveTree = c.tree, true
+	}
+	if c.facts != nil {
+		fm, err := c.facts.Map(doc, c.factOpt...)
+		if err != nil {
+			return nil, err
+		}
+		p.facts, p.rawFacts = fm, c.facts
 	}
 	rep := &Report{Document: doc, StyleContext: sc, Profile: c.profile}
 	for _, r := range c.rules {

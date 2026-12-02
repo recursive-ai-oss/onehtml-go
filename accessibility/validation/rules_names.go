@@ -16,7 +16,11 @@ func (p *Page) Tree() *accessibility.AXTree {
 	}
 	if !p.haveTree {
 		p.haveTree = true
-		p.tree, _ = accessibility.Tree(p.Doc, accessibility.WithStyles(p.Styles))
+		opts := []accessibility.Option{accessibility.WithStyles(p.Styles)}
+		if p.rawFacts != nil {
+			opts = append(opts, accessibility.WithFacts(p.rawFacts))
+		}
+		p.tree, _ = accessibility.Tree(p.Doc, opts...)
 	}
 	return p.tree
 }

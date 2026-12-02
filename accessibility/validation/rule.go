@@ -334,6 +334,16 @@ func (r *Reporter) NeedsRender(n onehtml.Node, msg string, missing ...string) *R
 	return res
 }
 
+// UsedFacts records on res the rendered facts its verdict rests on (for
+// example "bounds"); the result keeps them in [Result.FactsUsed].
+func (res *Result) UsedFacts(names ...string) *Result {
+	if res == nil {
+		return nil
+	}
+	res.FactsUsed = append(res.FactsUsed, names...)
+	return res
+}
+
 // Suggest attaches a suggested fix to a failed result and returns the result.
 func (res *Result) Suggest(description string, e onehtml.Edit) *Result {
 	if res == nil {

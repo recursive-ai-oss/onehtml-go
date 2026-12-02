@@ -16,7 +16,28 @@ type roleInfo struct {
 	explicit bool
 	// implicit is the role the element has from its markup alone.
 	implicit string
+	// origin says how the role was reached.
+	origin RoleOrigin
 }
+
+// RoleOrigin says how an element's role was decided.
+type RoleOrigin string
+
+// Role origins.
+const (
+	// RoleImplicit: the role comes from the element's markup alone (an
+	// unknown or abstract role token falls back to this).
+	RoleImplicit RoleOrigin = "implicit"
+	// RoleExplicit: a valid token of the role attribute chose the role.
+	RoleExplicit RoleOrigin = "explicit"
+	// RoleConflictResolved: the role attribute said none or presentation, but
+	// the element is focusable or states a global ARIA attribute, so the
+	// native role stays (WAI-ARIA 1.2 section 8.4).
+	RoleConflictResolved RoleOrigin = "conflict-resolved"
+	// RoleInheritedPresentational: the element is a list item or table part
+	// inside a presentational list or table and is presentational with it.
+	RoleInheritedPresentational RoleOrigin = "inherited-presentational"
+)
 
 var globalAria = setOf(`aria-atomic aria-busy aria-controls aria-current aria-describedby aria-description aria-details aria-disabled aria-dropeffect aria-errormessage aria-flowto aria-grabbed aria-haspopup aria-hidden aria-invalid aria-keyshortcuts aria-label aria-labelledby aria-live aria-owns aria-relevant aria-roledescription aria-braillelabel aria-brailleroledescription`)
 var deprecatedGlobal = setOf(`aria-disabled aria-errormessage aria-haspopup aria-invalid aria-hidden aria-dropeffect aria-grabbed`)
@@ -492,7 +513,7 @@ func (t *AXTree) inputRole(n onehtml.Node) (string, string) {
 // 3.5, and the Chrome profile).
 func (t *AXTree) computeRole(n onehtml.Node, named func() bool) roleInfo {
 	impl, chrome := t.implicitRole(n, named)
-	ri := roleInfo{implicit: impl}
+	ri := roleInfo{implicit: impl, origin: RoleImplicit}
 	exp := explicitRole(n, named)
 	switch exp {
 	case "":
@@ -515,14 +536,18 @@ func (t *AXTree) computeRole(n onehtml.Node, named func() bool) roleInfo {
 		if t.focusableByMarkup(n) || hasGlobalAttr(n, true) || n.Has("aria-label") {
 			ri.role, ri.chrome = impl, chrome
 			ri.implicit = impl
+			ri.origin = RoleConflictResolved
 		} else {
 			ri.role, ri.explicit = "none", true
+			ri.origin = RoleExplicit
 		}
 	default:
 		ri.role, ri.explicit = exp, true
+		ri.origin = RoleExplicit
 		if (exp == "option") && !t.optionContext(n) {
 			// option-needs-listbox: the native role stays.
 			ri.role, ri.chrome, ri.explicit = impl, chrome, false
+			ri.origin = RoleImplicit
 			ri = t.adjustContext(n, ri)
 		}
 	}
@@ -579,6 +604,7 @@ func (t *AXTree) adjustContext(n onehtml.Node, ri roleInfo) roleInfo {
 			case "list", "generic", "":
 			default:
 				ri.role, ri.chrome = "none", ""
+				ri.origin = RoleInheritedPresentational
 			}
 			break
 		}
@@ -596,6 +622,7 @@ func (t *AXTree) adjustContext(n onehtml.Node, ri roleInfo) roleInfo {
 		}
 	case "td", "th", "tr", "tbody", "thead", "tfoot":
 		if tab := nearestTable(n); tab.Valid() && t.roles[tab.Index()].role == "none" {
+			ri.origin = RoleInheritedPresentational
 			switch n.Name() {
 			case "td", "th":
 				ri.role, ri.chrome = "generic", ""
@@ -620,6 +647,11 @@ func (t *AXTree) applySVG() {
 			continue
 		}
 		ri.chrome = "image"
+		if svgIsEmpty(n) {
+			// Chrome leaves out an svg root that holds nothing and has no name.
+			ri.role, ri.chrome = "", ""
+			continue
+		}
 		for d := range n.Descendants() {
 			if !d.IsElement() || d.Namespace() != onehtml.SVG {
 				continue
@@ -640,4 +672,23 @@ func (t *AXTree) applySVG() {
 			}
 		}
 	}
+}
+
+// svgIsEmpty reports an svg root with no element or text content and nothing
+// that could name it or make it focusable.
+func svgIsEmpty(n onehtml.Node) bool {
+	for c := range n.Children() {
+		if c.IsElement() {
+			return false
+		}
+		if c.Kind() == onehtml.TextNode && trimSpace(c.Data()) != "" {
+			return false
+		}
+	}
+	for _, a := range []string{"aria-label", "aria-labelledby", "title", "tabindex"} {
+		if n.Has(a) {
+			return false
+		}
+	}
+	return true
 }

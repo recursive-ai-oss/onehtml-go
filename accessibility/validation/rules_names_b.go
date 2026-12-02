@@ -1,9 +1,12 @@
 package validation
 
 import (
+	"math"
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/accessibility"
 )
 
 // Rules for roles that need names, labels, redundant text, tables and the
@@ -516,18 +519,154 @@ func ruleRoleDescription(p *Page, r *Reporter) {
 	}
 }
 
-// ruleTargetSize needs the size and position of boxes, which markup does not
-// give: every pointer target is asked for a render check, naming the facts
-// that would settle it.
+// targetBox is a target and its clipped border box (x, y, width, height).
+type targetBox struct {
+	n      onehtml.Node
+	x, y   float64
+	w, h   float64
+	hidden bool // takes up space but gets no verdict (aria-hidden, inert)
+}
+
+// ruleTargetSize judges pointer targets from the browser's boxes: at least
+// 24 by 24 CSS pixels, an inline link in a sentence, or a 24 pixel circle
+// centred on the box that touches no other target (WCAG 2.5.8). Without
+// facts every target is a render check, naming the facts that would settle it.
 func ruleTargetSize(p *Page, r *Reporter) {
+	fm := p.Facts()
+	var all []targetBox
 	for _, n := range p.ElementList() {
-		if !p.Exposed(n) || !p.Focusable(n) {
+		if !p.Focusable(n) && !(fm != nil && p.Rendered(n) && natively(n)) {
 			continue
 		}
+		hidden := !p.Exposed(n)
 		ax, ok := p.AX(n)
-		if !ok || ax.Ignored() || !(natively(n) || isWidgetRole(ax.Role())) {
+		if !hidden && (!ok || ax.Ignored() || !(natively(n) || isWidgetRole(ax.Role()))) {
 			continue
 		}
-		r.NeedsRender(n, "The size of the target depends on layout.", "bounds", "client rects")
+		if hidden && !natively(n) {
+			continue
+		}
+		if fm == nil {
+			if !hidden {
+				r.NeedsRender(n, "The size of the target depends on layout.", "border box of the target", "border boxes of the targets near it")
+			}
+			continue
+		}
+		nf, ok := fm.Node(n)
+		if !ok || !nf.HasLayout {
+			continue
+		}
+		b := targetBox{n: n, x: nf.BorderBox[0], y: nf.BorderBox[1], w: nf.BorderBox[2], h: nf.BorderBox[3], hidden: hidden}
+		// An ancestor that clips cuts the area a pointer can reach.
+		for a := range n.Ancestors() {
+			if !a.IsElement() || a.Is("html") || a.Is("body") {
+				continue
+			}
+			ox, oy := fm.Style(a, "overflow-x"), fm.Style(a, "overflow-y")
+			if ox != "hidden" && ox != "clip" && oy != "hidden" && oy != "clip" {
+				continue
+			}
+			if af, ok := fm.Node(a); ok && af.HasLayout {
+				x0, y0 := math.Max(b.x, af.BorderBox[0]), math.Max(b.y, af.BorderBox[1])
+				x1, y1 := math.Min(b.x+b.w, af.BorderBox[0]+af.BorderBox[2]), math.Min(b.y+b.h, af.BorderBox[1]+af.BorderBox[3])
+				b.x, b.y, b.w, b.h = x0, y0, math.Max(0, x1-x0), math.Max(0, y1-y0)
+			}
+		}
+		all = append(all, b)
 	}
+	const min = 24.0
+	for i, t := range all {
+		if t.hidden {
+			continue
+		}
+		used := []string{"border box"}
+		if t.w >= min-0.01 && t.h >= min-0.01 {
+			r.Passed(t.n, "The target is at least 24 by 24 CSS pixels.").UsedFacts(used...)
+			continue
+		}
+		if inlineInSentence(p, fm, t.n) {
+			r.Passed(t.n, "An inline link in a sentence is exempt.").UsedFacts(used...)
+			continue
+		}
+		// A circle of 24 pixels centred on the box must touch no other target
+		// and no circle of another undersized target.
+		cx, cy := t.x+t.w/2, t.y+t.h/2
+		clear := true
+		for j, o := range all {
+			if i == j || sameDestination(t.n, o.n) {
+				continue
+			}
+			if circleTouchesBox(cx, cy, min/2, o) {
+				clear = false
+				break
+			}
+			if o.w < min-0.01 || o.h < min-0.01 {
+				ox, oy := o.x+o.w/2, o.y+o.h/2
+				if math.Hypot(cx-ox, cy-oy) < min {
+					clear = false
+					break
+				}
+			}
+		}
+		used = append(used, "border boxes of the targets near it")
+		switch {
+		case clear:
+			r.Passed(t.n, "The target has enough space around it.").UsedFacts(used...)
+		case negativeTab(t.n) || hasNegativeTabNeighbour(t, all, i):
+			r.CantTell(t.n, "The target is small and next to a target that is out of the tab order; a person has to judge it.").UsedFacts(used...)
+		default:
+			r.Failed(t.n, "The target is smaller than 24 by 24 CSS pixels and too close to another target.",
+				Finding{Message: "size: " + strconv.FormatFloat(t.w, 'f', -1, 64) + " by " + strconv.FormatFloat(t.h, 'f', -1, 64)}).UsedFacts(used...)
+		}
+	}
+}
+
+func negativeTab(n onehtml.Node) bool {
+	t, ok := tabIndex(n)
+	return ok && t < 0
+}
+
+func hasNegativeTabNeighbour(t targetBox, all []targetBox, self int) bool {
+	cx, cy := t.x+t.w/2, t.y+t.h/2
+	for j, o := range all {
+		if j != self && negativeTab(o.n) && circleTouchesBox(cx, cy, 12, o) {
+			return true
+		}
+	}
+	return false
+}
+
+// circleTouchesBox reports a circle that meets or overlaps a box.
+func circleTouchesBox(cx, cy, r float64, b targetBox) bool {
+	nx := math.Max(b.x, math.Min(cx, b.x+b.w))
+	ny := math.Max(b.y, math.Min(cy, b.y+b.h))
+	return math.Hypot(cx-nx, cy-ny) < r
+}
+
+// sameDestination: two links to the same address count as one target.
+func sameDestination(a, b onehtml.Node) bool {
+	if !a.Is("a") || !b.Is("a") {
+		return false
+	}
+	x, _ := a.Get("href")
+	y, _ := b.Get("href")
+	return x != "" && x == y && x != "#" && !hasPrefixFold(x, "javascript:")
+}
+
+// inlineInSentence reports an inline link whose parent has text of its own
+// around it (the "Inline" exemption of WCAG 2.5.8).
+func inlineInSentence(p *Page, fm *accessibility.FactsMap, n onehtml.Node) bool {
+	if !n.Is("a") || fm.Style(n, "display") != "inline" {
+		return false
+	}
+	par := n.Parent()
+	if !par.IsElement() {
+		return false
+	}
+	for c := range par.Children() {
+		if c.Kind() == onehtml.TextNode && trim(c.TextContent()) != "" {
+			return true
+		}
+	}
+	return false
 }

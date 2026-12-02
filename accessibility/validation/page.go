@@ -29,6 +29,8 @@ type Page struct {
 	haveSt   bool
 	tree     *accessibility.AXTree
 	haveTree bool
+	facts    *accessibility.FactsMap
+	rawFacts *accessibility.Facts
 	ci       []cinfo
 	haveCI   bool
 
@@ -339,4 +341,14 @@ func natively(n onehtml.Node) bool {
 		return v == "" || v == "true" || v == "plaintext-only"
 	}
 	return false
+}
+
+// Facts returns the rendered facts of the page paired with its document, or
+// nil when the checker was given none. A rule that reads them reports it in
+// [Result.FactsUsed] through [Result.UsedFacts].
+func (p *Page) Facts() *accessibility.FactsMap {
+	if p == nil {
+		return nil
+	}
+	return p.facts
 }

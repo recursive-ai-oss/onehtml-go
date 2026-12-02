@@ -1,9 +1,6 @@
 package accessibility
 
 import (
-	"encoding/json"
-	"fmt"
-
 	"recursiveai.org/go/onehtml"
 )
 
@@ -15,8 +12,11 @@ import (
 // immutable and safe to share.
 type Facts struct {
 	doc    snapDoc
+	docs   []snapDoc
 	strs   []string
 	styles map[string]int // computed style name -> position in layout.styles rows
+
+	product, protocol string
 }
 
 type rareString struct {
@@ -29,6 +29,8 @@ type rareBool struct {
 }
 
 type snapNodes struct {
+	Attributes     [][]int32  `json:"attributes"`
+	IsClickable    rareBool   `json:"isClickable"`
 	ParentIndex    []int32    `json:"parentIndex"`
 	NodeType       []int32    `json:"nodeType"`
 	NodeName       []int32    `json:"nodeName"`
@@ -52,45 +54,21 @@ type snapLayout struct {
 }
 
 type snapTextBoxes struct {
-	LayoutIndex []int32 `json:"layoutIndex"`
+	LayoutIndex []int32     `json:"layoutIndex"`
+	Bounds      [][]float64 `json:"bounds"`
 }
 
 type snapDoc struct {
-	Nodes     snapNodes     `json:"nodes"`
-	Layout    snapLayout    `json:"layout"`
-	TextBoxes snapTextBoxes `json:"textBoxes"`
-}
-
-const maxFactsBytes = 256 << 20
-
-// ParseFacts reads a DOMSnapshot.captureSnapshot result (the object with
-// "documents" and "strings"). computedStyles is the list of property names
-// the capture asked for, in order; the result does not carry it. The first
-// document is the page's. Malformed input is an error, never a panic.
-func ParseFacts(snapshot []byte, computedStyles []string) (*Facts, error) {
-	if len(snapshot) > maxFactsBytes {
-		return nil, fmt.Errorf("accessibility: snapshot larger than %d bytes", maxFactsBytes)
-	}
-	var raw struct {
-		Documents []snapDoc `json:"documents"`
-		Strings   []string  `json:"strings"`
-	}
-	if err := json.Unmarshal(snapshot, &raw); err != nil {
-		return nil, fmt.Errorf("accessibility: reading snapshot: %w", err)
-	}
-	if len(raw.Documents) == 0 {
-		return nil, fmt.Errorf("accessibility: snapshot has no documents")
-	}
-	f := &Facts{doc: raw.Documents[0], strs: raw.Strings, styles: map[string]int{}}
-	for i, n := range computedStyles {
-		if _, dup := f.styles[n]; !dup {
-			f.styles[n] = i
-		}
-	}
-	if err := f.validate(); err != nil {
-		return nil, err
-	}
-	return f, nil
+	DocumentURL     *int32        `json:"documentURL"`
+	BaseURL         *int32        `json:"baseURL"`
+	Title           *int32        `json:"title"`
+	ContentLanguage *int32        `json:"contentLanguage"`
+	EncodingName    *int32        `json:"encodingName"`
+	ContentWidth    float64       `json:"contentWidth"`
+	ContentHeight   float64       `json:"contentHeight"`
+	Nodes           snapNodes     `json:"nodes"`
+	Layout          snapLayout    `json:"layout"`
+	TextBoxes       snapTextBoxes `json:"textBoxes"`
 }
 
 func (f *Facts) str(i int32) string {
@@ -98,44 +76,6 @@ func (f *Facts) str(i int32) string {
 		return ""
 	}
 	return f.strs[i]
-}
-
-func (f *Facts) validate() error {
-	n := &f.doc.Nodes
-	cnt := len(n.ParentIndex)
-	if len(n.NodeType) != cnt || len(n.NodeName) != cnt {
-		return fmt.Errorf("accessibility: snapshot node tables differ in length")
-	}
-	for i, p := range n.ParentIndex {
-		if p >= int32(i) || p < -1 {
-			return fmt.Errorf("accessibility: snapshot parent index of node %d is invalid", i)
-		}
-	}
-	l := &f.doc.Layout
-	for _, ni := range l.NodeIndex {
-		if ni < 0 || int(ni) >= cnt {
-			return fmt.Errorf("accessibility: snapshot layout refers to a missing node")
-		}
-	}
-	if len(l.Styles) != 0 && len(l.Styles) != len(l.NodeIndex) {
-		return fmt.Errorf("accessibility: snapshot layout styles differ in length")
-	}
-	for _, li := range f.doc.TextBoxes.LayoutIndex {
-		if li < 0 || int(li) >= len(l.NodeIndex) {
-			return fmt.Errorf("accessibility: snapshot text box refers to a missing layout item")
-		}
-	}
-	for _, idx := range [][]int32{n.PseudoType.Index, n.ShadowRootType.Index} {
-		for _, i := range idx {
-			if i < 0 || int(i) >= cnt {
-				return fmt.Errorf("accessibility: snapshot rare data refers to a missing node")
-			}
-		}
-	}
-	if len(n.PseudoType.Index) != len(n.PseudoType.Value) || len(n.ShadowRootType.Index) != len(n.ShadowRootType.Value) {
-		return fmt.Errorf("accessibility: snapshot rare data is inconsistent")
-	}
-	return nil
 }
 
 // genBox is a generated box (::before, ::after, ::marker) of an element.
@@ -171,7 +111,7 @@ func pseudoName(s string) string {
 // bind maps the snapshot onto the document. The document is expected to be
 // the DOM the browser ended with (or the original markup when no script
 // changed it); a different tree is refused.
-func (f *Facts) bind(doc *onehtml.Document) (*factsView, error) {
+func (f *Facts) bind(doc *onehtml.Document, strict *mapConfig) (*factsView, error) {
 	n := &f.doc.Nodes
 	cnt := len(n.ParentIndex)
 	v := &factsView{f: f, doc: doc, gen: map[int32][]genBox{}, text: map[int32]bool{}}
@@ -236,18 +176,33 @@ func (f *Facts) bind(doc *onehtml.Document) (*factsView, error) {
 	j := 0
 	pair := func(dn onehtml.Node) error {
 		if j >= len(real) {
-			return fmt.Errorf("%w: the document has more nodes than the snapshot", ErrFacts)
+			return refusal("node-count-mismatch", "the document has more nodes than the snapshot")
 		}
 		s := real[j]
 		j++
 		switch dn.Kind() {
 		case onehtml.ElementNode:
 			if n.NodeType[s] != 1 || asciiLower(f.str(n.NodeName[s])) != asciiLower(dn.Name()) {
-				return fmt.Errorf("%w: element %q does not match snapshot node %q", ErrFacts, dn.Name(), f.str(n.NodeName[s]))
+				return refusal("structure-mismatch", "element %q does not match snapshot node %q", dn.Name(), f.str(n.NodeName[s]))
 			}
 		case onehtml.TextNode:
 			if n.NodeType[s] != 3 {
-				return fmt.Errorf("%w: a text node does not match snapshot node %q", ErrFacts, f.str(n.NodeName[s]))
+				return refusal("structure-mismatch", "a text node does not match snapshot node %q", f.str(n.NodeName[s]))
+			}
+			if strict != nil && len(n.NodeValue) > int(s) && !sameText(f.str(n.NodeValue[s]), dn.Data()) {
+				return refusal("text-mismatch", "a text node differs from the snapshot's")
+			}
+		}
+		if strict != nil {
+			if p := dn.Parent(); p.Valid() {
+				if ps := v.snap[p.Index()]; ps >= 0 && n.ParentIndex[s] != ps {
+					return refusal("structure-mismatch", "a node has another parent than in the snapshot")
+				}
+			}
+			if dn.Kind() == onehtml.ElementNode {
+				if err := f.checkAttrs(dn, s, strict.attrs); err != nil {
+					return err
+				}
 			}
 		}
 		v.snap[dn.Index()] = s
@@ -255,7 +210,18 @@ func (f *Facts) bind(doc *onehtml.Document) (*factsView, error) {
 		return nil
 	}
 	if len(real) == 0 || n.NodeType[real[0]] != 9 {
-		return nil, fmt.Errorf("%w: snapshot has no document node", ErrFacts)
+		return nil, refusal("structure-mismatch", "snapshot has no document node")
+	}
+	if strict != nil {
+		count := 1
+		for dn := nextNode(root, root, false); dn.Valid(); dn = nextNode(dn, root, false) {
+			if dn.Kind() == onehtml.ElementNode || dn.Kind() == onehtml.TextNode {
+				count++
+			}
+		}
+		if count != len(real) {
+			return nil, refusal("node-count-mismatch", "the document has %d nodes, the snapshot %d", count, len(real))
+		}
 	}
 	j = 1
 	v.snap[root.Index()] = real[0]
@@ -268,7 +234,7 @@ func (f *Facts) bind(doc *onehtml.Document) (*factsView, error) {
 		}
 	}
 	if j != len(real) {
-		return nil, fmt.Errorf("%w: the snapshot has more nodes than the document", ErrFacts)
+		return nil, refusal("node-count-mismatch", "the snapshot has more nodes than the document")
 	}
 	// Generated boxes belong to their host element.
 	for i := 0; i < cnt; i++ {
