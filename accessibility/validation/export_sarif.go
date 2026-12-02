@@ -1,49 +1,104 @@
 package validation
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"recursiveai.org/go/onehtml"
 )
 
-// lineIndex maps byte offsets of the source to SARIF lines and columns.
+// lineIndex maps byte offsets of the source to SARIF lines and columns. It
+// works on the document as decoded, so columns count the characters of the
+// file whatever its encoding: UTF-16 code units, a byte order mark and the
+// escape sequences of ISO-2022-JP counting as none (SARIF 3.30.5, 3.30.6).
 type lineIndex struct {
-	src    []byte
-	starts []int
-	utf8   bool
+	d      *onehtml.Document
+	text   []byte
+	starts []int // offsets in text where lines begin; lines end at LF, CR LF or a lone CR
 }
 
-func newLineIndex(src []byte, enc string) *lineIndex {
-	li := &lineIndex{src: src, starts: []int{0}, utf8: utf8.Valid(src)}
-	for i, c := range src {
-		if c == '\n' {
+func newLineIndex(d *onehtml.Document) *lineIndex {
+	li := &lineIndex{d: d, text: d.Text(), starts: []int{0}}
+	for i := 0; i < len(li.text); i++ {
+		switch li.text[i] {
+		case '\n':
+			li.starts = append(li.starts, i+1)
+		case '\r':
+			if i+1 < len(li.text) && li.text[i+1] == '\n' {
+				i++
+			}
 			li.starts = append(li.starts, i+1)
 		}
 	}
 	return li
 }
 
-// pos returns the 1-based line and column of a byte offset. Columns count
-// UTF-16 code units for UTF-8 sources and bytes otherwise.
+// textOffset returns the smallest offset of the decoded text whose source
+// offset is at least off.
+func (li *lineIndex) textOffset(off int) int {
+	return sort.Search(len(li.text), func(t int) bool { return li.d.SourceOffset(t) >= off })
+}
+
+// pos returns the 1-based line and column of a byte offset of the source.
 func (li *lineIndex) pos(off int) (line, col int) {
-	if off > len(li.src) {
-		off = len(li.src)
-	}
-	line = sort.Search(len(li.starts), func(i int) bool { return li.starts[i] > off })
-	start := li.starts[line-1]
-	if !li.utf8 {
-		return line, off - start + 1
-	}
+	t := li.textOffset(off)
+	line = sort.Search(len(li.starts), func(i int) bool { return li.starts[i] > t })
 	col = 1
-	for _, r := range string(li.src[start:off]) {
+	for _, r := range string(li.text[li.starts[line-1]:t]) {
 		col++
 		if r >= 0x10000 {
 			col++
 		}
 	}
 	return line, col
+}
+
+// snippet returns the decoded text of a byte range of the source, cut to max
+// characters.
+func (li *lineIndex) snippet(start, end, max int) string {
+	s, e := li.textOffset(start), li.textOffset(end)
+	t := string(li.text[s:e])
+	if n := utf8.RuneCountInString(t); n > max {
+		i := 0
+		for k := range t {
+			if i == max {
+				t = t[:k]
+				break
+			}
+			i++
+		}
+	}
+	return t
+}
+
+func sources(i *Info) []map[string]any {
+	out := []map[string]any{}
+	for _, s := range i.Sources {
+		out = append(out, map[string]any{"kind": s.Kind.String(), "id": s.ID})
+	}
+	return out
+}
+
+// uriReference percent-encodes what a URI reference may not contain (RFC
+// 3986), leaving every character that is legal, including existing escapes.
+func uriReference(u string) string {
+	var b strings.Builder
+	for i := 0; i < len(u); i++ {
+		c := u[i]
+		legal := c > ' ' && c < 0x7f && !strings.ContainsRune("\"<>\\^`{|}", rune(c))
+		if legal {
+			b.WriteByte(c)
+		} else {
+			b.WriteString("%" + strings.ToUpper(hex.EncodeToString([]byte{c})))
+		}
+	}
+	return b.String()
 }
 
 func sarifLevel(i Impact) string {
@@ -85,19 +140,34 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 		return ErrNoDocument
 	}
 	opts := newExportConfig(options)
-	li := newLineIndex(r.Document.Source(), r.Document.Encoding())
+	li := newLineIndex(r.Document)
 	uri := opts.uri(r)
 	ruleIndex := map[string]int{}
 	var rules []map[string]any
 	taxa := map[string]Criterion{}
+	for _, info := range r.Rules {
+		for _, n := range info.Criteria {
+			if c, ok := LookupCriterion(n); ok {
+				taxa[n] = c
+			}
+		}
+	}
+	var nums []string
+	for n := range taxa {
+		nums = append(nums, n)
+	}
+	sortNumbers(nums)
+	taxonIndex := map[string]int{}
+	for i, n := range nums {
+		taxonIndex[n] = i
+	}
 	for i, info := range r.Rules {
 		ruleIndex[info.ID] = i
 		var rels []map[string]any
 		var crit []map[string]any
 		for _, n := range info.Criteria {
 			if c, ok := LookupCriterion(n); ok {
-				taxa[n] = c
-				rels = append(rels, map[string]any{"target": map[string]any{"id": n, "toolComponent": map[string]any{"name": "WCAG"}}, "kinds": []string{"relevant"}})
+				rels = append(rels, map[string]any{"target": map[string]any{"id": n, "index": taxonIndex[n], "toolComponent": map[string]any{"name": "WCAG"}}, "kinds": []string{"relevant"}})
 				crit = append(crit, map[string]any{"number": n, "level": c.Level.String(), "version": c.Introduced.String()})
 			}
 		}
@@ -129,7 +199,8 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 			"help":                 map[string]any{"text": help},
 			"defaultConfiguration": map[string]any{"enabled": true, "level": sarifLevel(info.Impact), "rank": sarifRank(info.Impact)},
 			"properties": map[string]any{"tags": info.AllTags(), "impact": info.Impact.String(), "bestPractice": info.BestPractice(),
-				"needs": info.Needs.String(), "criteria": nonNilMaps(crit)},
+				"needs": info.Needs.String(), "sources": sources(info), "criteria": nonNilMaps(crit),
+				"fix": nilIfEmpty(info.Fix), "noFixReason": nilIfEmpty(info.NoFixReason)},
 		}
 		if h := helpURI(info); h != "" {
 			rule["helpUri"] = h
@@ -140,11 +211,6 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 		rules = append(rules, rule)
 	}
 	var taxList []map[string]any
-	var nums []string
-	for n := range taxa {
-		nums = append(nums, n)
-	}
-	sort.Strings(nums)
 	for _, n := range nums {
 		c := taxa[n]
 		t := map[string]any{"id": n, "name": c.Name, "helpUri": understandingURL(c),
@@ -176,7 +242,8 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 		if res.Outcome == Failed || res.Outcome == CantTell {
 			out["rank"] = sarifRank(res.Rule.Impact)
 		}
-		if text, s, e, ok := r.startTag(res, opts.maxHTML()); ok {
+		if _, s, e, ok := r.startTag(res, 1<<30); ok {
+			text := li.snippet(s, e, opts.maxHTML())
 			sl, sc := li.pos(s)
 			el, ec := li.pos(e)
 			out["locations"] = []map[string]any{{"physicalLocation": map[string]any{
@@ -184,9 +251,49 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 				"region": map[string]any{"byteOffset": s, "byteLength": e - s, "startLine": sl, "startColumn": sc, "endLine": el, "endColumn": ec,
 					"snippet": map[string]any{"text": text}}}}}
 		}
-		props := map[string]any{"outcome": outcomeName(res)}
-		if res.CSSOnly {
-			props["cssOnly"] = true
+		props := map[string]any{"outcome": outcomeName(res), "blocksTask": res.BlocksTask, "taskImpactReason": nilIfEmpty(res.TaskReason),
+			"cssOnly": res.CSSOnly, "factsUsed": nonNil(res.FactsUsed), "factsMissing": nonNil(res.FactsMissing)}
+		fs := []map[string]any{}
+		for _, f := range res.Findings {
+			m := map[string]any{}
+			if f.Attribute != "" {
+				m["attribute"] = f.Attribute
+			}
+			if f.Value != "" {
+				m["value"] = f.Value
+			}
+			if f.Message != "" {
+				m["message"] = f.Message
+			}
+			fs = append(fs, m)
+		}
+		props["findings"] = fs
+		if res.Target.Valid() {
+			el := res.Target
+			kindName, tag := "element", ""
+			if !el.IsElement() {
+				kindName, tag = "text", "#text"
+				el = el.Parent()
+			} else {
+				tag = el.Name()
+			}
+			loc := r.locatorOf(res)
+			props["locator"] = nilIfEmpty(loc)
+			fq := loc
+			if fq == "" {
+				fq = tag
+			}
+			if locs, ok := out["locations"].([]map[string]any); ok {
+				locs[0]["logicalLocations"] = []map[string]any{{"name": tag, "fullyQualifiedName": fq, "kind": kindName}}
+			}
+			key := loc
+			if key == "" {
+				if sp := el.StartTagSpan(); sp.Valid() {
+					key = strconv.Itoa(sp.Start)
+				}
+			}
+			sum := sha256.Sum256([]byte(res.RuleID + "\n" + key))
+			out["partialFingerprints"] = map[string]any{"onehtml/v1": hex.EncodeToString(sum[:])[:32]}
 		}
 		out["properties"] = props
 		var fixes []map[string]any
@@ -200,7 +307,10 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 			repl := map[string]any{"deletedRegion": map[string]any{"byteOffset": rep.Start, "byteLength": rep.End - rep.Start,
 				"startLine": sl, "startColumn": sc, "endLine": el, "endColumn": ec}}
 			if len(rep.Text) > 0 {
-				if utf8.Valid(rep.Text) {
+				// Bytes that are not UTF-8 text in a UTF-8 or ASCII document, or any
+				// inserted bytes in another encoding, are carried as binary: the
+				// decoded characters would not be the bytes the document needs.
+				if r.textFixes() && utf8.Valid(rep.Text) {
 					repl["insertedContent"] = map[string]any{"text": string(rep.Text)}
 				} else {
 					repl["insertedContent"] = map[string]any{"binary": base64.StdEncoding.EncodeToString(rep.Text)}
@@ -215,13 +325,14 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 		results = append(results, out)
 	}
 	run := map[string]any{
-		"tool": map[string]any{"driver": map[string]any{"name": "onehtml-validation", "version": ToolVersion, "rules": rules}},
+		"tool": map[string]any{"driver": map[string]any{"name": "onehtml-validation", "version": ToolVersion, "semanticVersion": ToolVersion,
+			"informationUri": "https://recursiveai.org/onehtml", "rules": rules}},
 		"artifacts": []map[string]any{{"location": map[string]any{"uri": uri}, "mimeType": "text/html", "length": len(r.Document.Source()),
 			"sourceLanguage": "html", "encoding": r.Document.Encoding(), "hashes": map[string]any{"sha-256": r.sha()}}},
 		"columnKind":  "utf16CodeUnits",
 		"invocations": []map[string]any{{"executionSuccessful": true}},
 		"results":     nonNilMaps(results),
-		"properties":  map[string]any{"exportVersion": 1, "profile": profileName(r)},
+		"properties":  map[string]any{"exportVersion": 1, "profile": profileName(r), "cssOnly": r.cssOnly()},
 	}
 	if len(taxList) > 0 {
 		run["taxonomies"] = []map[string]any{{"name": "WCAG", "organization": "W3C", "version": "2.2", "isComprehensive": false, "taxa": taxList}}
@@ -232,6 +343,17 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 	}
 	doc := map[string]any{"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0", "runs": []any{run}}
 	return writeJSON(w, doc, opts.indented)
+}
+
+// textFixes reports whether inserted bytes can be written as SARIF text: the
+// document's encoding is UTF-8, so the bytes are the characters.
+func (r *Report) textFixes() bool {
+	return r.Document.Encoding() == "UTF-8"
+}
+
+func (r *Report) cssOnly() bool {
+	sc := r.StyleContext
+	return sc.Focus.Valid() || sc.Hover.Valid() || sc.Active.Valid() || sc.TargetFragment != ""
 }
 
 func profileName(r *Report) any {

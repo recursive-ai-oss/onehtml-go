@@ -10,7 +10,7 @@ import "recursiveai.org/go/onehtml"
 // lists and by nothing else.
 
 func init() {
-	register(spec{id: "th-has-data-cells", act: "d0f69e", crit: "1.3.1", impact: Serious, tags: "cat.tables",
+	register(spec{id: "th-has-data-cells", act: "d0f69e", axe: true, crit: "1.3.1", impact: Serious, tags: "cat.tables",
 		desc:  "Every header cell of a table is assigned to at least one cell.",
 		help:  "Add the cells the header describes, or make it a data cell.",
 		noFix: "which cells a header describes is a structural choice"}, ruleThHasDataCells)
@@ -199,6 +199,7 @@ func ruleThHasDataCells(p *Page, r *Reporter) {
 				}
 			}
 		}
+		unassigned := false
 		for _, c := range g.cells {
 			if c.role != "columnheader" && c.role != "rowheader" {
 				continue
@@ -220,7 +221,17 @@ func ruleThHasDataCells(p *Page, r *Reporter) {
 			if assigned {
 				r.Passed(c.el, "The header cell describes at least one cell.")
 			} else {
+				unassigned = true
 				r.Failed(c.el, "The header cell is not assigned to any cell.")
+			}
+		}
+		// axe judges the table as a whole and can only ask for a review
+		// (ACT's verdict on each header is the one above).
+		if g.root.IsElement() && p.Exposed(g.root) {
+			if unassigned {
+				r.CantTell(g.root, "A header of the table is not assigned to any cell; check the table.").InAspect("axe")
+			} else {
+				r.Passed(g.root, "Every header of the table is assigned to a cell.").InAspect("axe")
 			}
 		}
 	}

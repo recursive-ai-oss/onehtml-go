@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/accessibility"
 )
 
 // DefaultMaxResultsPerRule is how many results one rule may keep before the
@@ -29,6 +30,7 @@ type Checker struct {
 	sctx    onehtml.StyleContext
 	sopts   []onehtml.StyleOption
 	styles  *onehtml.Styles
+	tree    *accessibility.AXTree
 }
 
 // Option configures a [Checker].
@@ -86,6 +88,12 @@ func WithStyleOptions(opts ...onehtml.StyleOption) Option {
 // WithStyles checks under a cascade the caller built (for example after
 // [onehtml.Styles.Restyle]). It must belong to the document given to Check.
 func WithStyles(s *onehtml.Styles) Option { return func(c *Checker) { c.styles = s } }
+
+// WithTree checks with an accessibility tree the caller built (for example
+// with [accessibility.WithFacts]) instead of building one. It must be a tree
+// of the document given to Check, built under the same cascade; rules that
+// read names and roles then use it as it is.
+func WithTree(t *accessibility.AXTree) Option { return func(c *Checker) { c.tree = t } }
 
 // New builds a checker. With no options it runs every built-in rule with
 // passed results kept.
@@ -231,6 +239,9 @@ func (c *Checker) Check(ctx context.Context, doc *onehtml.Document) (*Report, er
 	sc := styles.Context()
 	p := &Page{Doc: doc, Styles: styles, ctx: ctx, includePasses: c.passes, styleOpts: c.sopts,
 		cssOnly: sc.Focus.Valid() || sc.Hover.Valid() || sc.Active.Valid() || sc.TargetFragment != ""}
+	if c.tree != nil {
+		p.tree, p.haveTree = c.tree, true
+	}
 	rep := &Report{Document: doc, StyleContext: sc, Profile: c.profile}
 	for _, r := range c.rules {
 		if err := ctx.Err(); err != nil {
