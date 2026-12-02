@@ -10,7 +10,7 @@ import (
 // Check a page with every built-in rule and list the failures.
 func ExampleCheck() {
 	doc, _ := onehtml.ParseBytes([]byte(`<!DOCTYPE html><html><head><title>Shop</title></head>
-<body><img src="logo.png"><button></button></body></html>`))
+<body><h1>Shop</h1><img src="logo.png"><button></button></body></html>`))
 	rep, err := validation.Check(doc)
 	if err != nil {
 		panic(err)
