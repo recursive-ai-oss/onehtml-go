@@ -8,6 +8,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Animations: `Styles.Keyframes` with `KeyframesRule` and `KeyframeBlock`, `Styles.ResolveAnimations` and
+  `ResolveKeyframes` with `ResolvedKeyframes`, and `Styles.ChangedKeyframes` to tell which `@keyframes`
+  rules an edit changed.
+- The `animation` shorthand sets its longhands.
 - DOM reads: `Node.ChildElements`, `ChildElementCount`, `FirstElementChild`, `LastElementChild`,
   `NextElementSibling`, `PrevElementSibling`, `DescendantElements`, `TagName`, `ID`, `ClassName`,
   `Classes`, `HasClass`, `Contains`, `IsConnected`, `RootNode`, `ComparePosition` with
@@ -80,6 +84,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Inserting a rule at the end of a rule whose last declaration has no semicolon adds the semicolon.
 - The ISO-2022-JP decoder gives half-width katakana, as the Encoding Standard
   says, and re-reads the byte after an escape that input ends inside. The
   gb18030 decoder reports input that ends inside a four-byte sequence as one
