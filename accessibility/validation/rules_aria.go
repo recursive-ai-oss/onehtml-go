@@ -531,23 +531,32 @@ func ruleAriaHiddenBody(p *Page, r *Reporter) {
 }
 
 func ruleAriaHiddenFocus(p *Page, r *Reporter) {
-	for _, n := range p.ElementList() {
+	// One reverse pass over the elements finds, for each, the first element at
+	// or below it that is in the sequential focus order, so nested hidden
+	// containers cost nothing extra.
+	list := p.ElementList()
+	first := make([]onehtml.Node, p.Doc.Len()+1)
+	for i := len(list) - 1; i >= 0; i-- {
+		e := list[i]
+		idx := e.Index()
+		if idx < 0 || idx >= len(first) {
+			continue
+		}
+		if p.TabStop(e) {
+			first[idx] = e
+		}
+		if f := first[idx]; f.Valid() {
+			if par := e.Parent(); par.IsElement() && par.Index() < len(first) {
+				first[par.Index()] = f
+			}
+		}
+	}
+	for _, n := range list {
 		v, ok := n.Get("aria-hidden")
 		if !ok || !eqFold(trim(v), "true") {
 			continue
 		}
-		var bad onehtml.Node
-		if p.TabStop(n) {
-			bad = n
-		} else {
-			for d := range n.Descendants() {
-				if d.IsElement() && p.TabStop(d) {
-					bad = d
-					break
-				}
-			}
-		}
-		if bad.Valid() {
+		if bad := first[n.Index()]; bad.Valid() {
 			r.Failed(n, "Content hidden with aria-hidden can take focus.", Finding{Attribute: "aria-hidden", Value: v, Message: "focusable: <" + bad.Name() + ">"})
 		} else {
 			r.Passed(n, "Nothing inside the hidden content can take focus.")

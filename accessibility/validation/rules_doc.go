@@ -254,6 +254,7 @@ func langOwner(n onehtml.Node) onehtml.Node {
 func langTexts(p *Page, includeNamed bool) map[onehtml.Node]bool {
 	owners := map[onehtml.Node]bool{}
 	named := map[onehtml.Node]bool{}
+	inNamed := make([]bool, p.Doc.Len()+1)
 	if includeNamed {
 		for _, n := range p.ElementList() {
 			if v, ok := n.Get("aria-labelledby"); ok && p.Rendered(n) {
@@ -271,12 +272,13 @@ func langTexts(p *Page, includeNamed bool) map[onehtml.Node]bool {
 		}
 		isNamed := false
 		if includeNamed {
-			for a := range n.Ancestors() {
-				if named[a] {
-					isNamed = true
-				}
+			isNamed = named[n]
+			if par := n.Parent(); par.IsElement() && inNamed[par.Index()] {
+				isNamed = true
 			}
-			isNamed = isNamed || named[n]
+			if i := n.Index(); isNamed && i >= 0 && i < len(inNamed) {
+				inNamed[i] = true
+			}
 		}
 		if !p.Rendered(n) && !isNamed {
 			continue
@@ -667,16 +669,27 @@ func ruleDuplicateIDAria(p *Page, r *Reporter) {
 }
 
 func ruleDuplicateAttr(p *Page, r *Reporter) {
+	// Find the element whose start tag holds each error's offset by binary
+	// search over the start tags in source order.
+	type tag struct {
+		start, end int
+		n          onehtml.Node
+	}
+	var tags []tag
+	for _, n := range p.ElementList() {
+		if sp := n.StartTagSpan(); sp.Valid() {
+			tags = append(tags, tag{sp.Start, sp.End, n})
+		}
+	}
+	sort.SliceStable(tags, func(i, j int) bool { return tags[i].start < tags[j].start })
 	bad := map[onehtml.Node]bool{}
 	for _, e := range p.Doc.Errors() {
 		if e.Code != "duplicate-attribute" {
 			continue
 		}
-		for _, n := range p.ElementList() {
-			if s := n.StartTagSpan(); s.Valid() && e.Offset >= s.Start && e.Offset <= s.End {
-				bad[n] = true
-				break
-			}
+		i := sort.Search(len(tags), func(i int) bool { return tags[i].start > e.Offset }) - 1
+		if i >= 0 && e.Offset <= tags[i].end {
+			bad[tags[i].n] = true
 		}
 	}
 	for _, n := range p.ElementList() {

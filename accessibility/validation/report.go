@@ -51,10 +51,22 @@ func (r *Report) finish(p *Page) {
 		}
 		return outcomeRank(a.Outcome) < outcomeRank(b.Outcome)
 	})
+	type impact struct {
+		blocks bool
+		reason string
+	}
+	memo := map[int]impact{}
 	for _, res := range r.Results {
-		if res.Target.Valid() {
-			res.BlocksTask, res.TaskReason = taskImpact(p, res.Target)
+		if !res.Target.Valid() {
+			continue
 		}
+		key := res.Target.Index()
+		im, ok := memo[key]
+		if !ok {
+			im.blocks, im.reason = taskImpact(p, res.Target)
+			memo[key] = im
+		}
+		res.BlocksTask, res.TaskReason = im.blocks, im.reason
 	}
 }
 

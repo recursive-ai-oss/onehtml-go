@@ -28,6 +28,8 @@ type Page struct {
 	haveSt   bool
 	tree     *accessibility.AXTree
 	haveTree bool
+	ci       []cinfo
+	haveCI   bool
 }
 
 // Per-node state bits, filled in one pass over the document.

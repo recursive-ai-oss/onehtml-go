@@ -131,70 +131,59 @@ type backdrop struct {
 
 const maxBackdrops = 16
 
-// backdropOf builds the possible colours behind the text of n, from the root
-// down: the canvas, then each ancestor's background colour and gradients.
-func backdropOf(p *Page, n onehtml.Node) backdrop {
-	var chain []onehtml.Node
-	for e := n; e.Valid() && e.IsElement(); e = e.Parent() {
-		chain = append(chain, e)
+// backdropStep adds the background of element e to the backdrop its parent
+// leaves: the element's background colour, then its gradients, each composited
+// with the element's opacity.
+func backdropStep(parent backdrop, p *Page, e onehtml.Node) backdrop {
+	b := backdrop{colours: append([]rgba(nil), parent.colours...), unknown: parent.unknown, hazard: parent.hazard}
+	op := 1.0
+	if v, err := strconv.ParseFloat(p.CSS(e, "opacity"), 64); err == nil {
+		op = v
 	}
-	b := backdrop{colours: []rgba{{255, 255, 255, 1}}}
-	for i := len(chain) - 1; i >= 0; i-- {
-		e := chain[i]
-		op := 1.0
-		if v, err := strconv.ParseFloat(p.CSS(e, "opacity"), 64); err == nil {
-			op = v
-		}
-		if pos := p.CSS(e, "position"); pos == "absolute" || pos == "fixed" {
-			b.hazard = true
-		}
-		if t := p.CSS(e, "transform"); t != "" && t != "none" {
-			b.hazard = true
-		}
-		if f := p.CSS(e, "filter"); f != "" && f != "none" {
-			b.hazard = true
-		}
-		if m := p.CSS(e, "mix-blend-mode"); m != "" && m != "normal" {
-			b.hazard = true
-		}
-		layer := func(c rgba) {
-			c.a *= op
-			if c.a == 0 {
-				return
-			}
+	if pos := p.CSS(e, "position"); pos == "absolute" || pos == "fixed" {
+		b.hazard = true
+	}
+	if t := p.CSS(e, "transform"); t != "" && t != "none" {
+		b.hazard = true
+	}
+	if f := p.CSS(e, "filter"); f != "" && f != "none" {
+		b.hazard = true
+	}
+	if m := p.CSS(e, "mix-blend-mode"); m != "" && m != "normal" {
+		b.hazard = true
+	}
+	if c, ok := parseColor(p.CSS(e, "background-color")); ok {
+		c.a *= op
+		if c.a != 0 {
 			for k := range b.colours {
 				b.colours[k] = c.over(b.colours[k])
 			}
 		}
-		if c, ok := parseColor(p.CSS(e, "background-color")); ok {
-			layer(c)
-		}
-		img := trim(p.CSS(e, "background-image"))
-		if img == "" || img == "none" {
+	}
+	img := trim(p.CSS(e, "background-image"))
+	if img == "" || img == "none" {
+		return b
+	}
+	layers := splitTop(img, ',')
+	// Layers are listed top first; paint them bottom first.
+	for j := len(layers) - 1; j >= 0; j-- {
+		stops, ok := gradientStops(layers[j])
+		if !ok {
+			if trim(layers[j]) != "none" {
+				b.unknown = true
+			}
 			continue
 		}
-		layers := splitTop(img, ',')
-		// Layers are listed top first; paint them bottom first.
-		for j := len(layers) - 1; j >= 0; j-- {
-			stops, ok := gradientStops(layers[j])
-			if !ok {
-				if trim(layers[j]) != "none" {
-					b.unknown = true
-				}
-				continue
-			}
-			var next []rgba
-			for _, s := range stops {
-				s.a *= op
-				for _, below := range b.colours {
+		var next []rgba
+		for _, s := range stops {
+			s.a *= op
+			for _, below := range b.colours {
+				if len(next) < maxBackdrops {
 					next = append(next, s.over(below))
-					if len(next) >= maxBackdrops {
-						break
-					}
 				}
 			}
-			b.colours = dedupe(next)
 		}
+		b.colours = dedupe(next)
 	}
 	return b
 }
@@ -232,34 +221,40 @@ func shadowColours(p *Page, n onehtml.Node) []rgba {
 	return out
 }
 
-func opacityChain(p *Page, n onehtml.Node) float64 {
-	o := 1.0
-	for e := n; e.Valid() && e.IsElement(); e = e.Parent() {
-		if v, err := strconv.ParseFloat(p.CSS(e, "opacity"), 64); err == nil {
-			o *= v
-		}
-	}
-	return o
-}
-
 var widgetRoles = map[string]bool{"button": true, "checkbox": true, "combobox": true, "listbox": true, "menuitem": true,
 	"menuitemcheckbox": true, "menuitemradio": true, "option": true, "radio": true, "scrollbar": true, "searchbox": true,
 	"slider": true, "spinbutton": true, "switch": true, "tab": true, "textbox": true, "treeitem": true}
 
-// disabledText reports text that the contrast criteria exempt as incidental:
-// inside a disabled control or group, or the label of one.
-func disabledText(p *Page, n onehtml.Node) bool {
-	check := func(e onehtml.Node) bool {
-		if disabled(e) || e.Is("fieldset") && e.Has("disabled") {
-			return true
+// cinfo is what the contrast rules need to know about an element, derived
+// from its parent's so that the whole page costs one step per element.
+type cinfo struct {
+	opacity  float64 // product of the opacity of the element and its ancestors
+	bd       backdrop
+	widget   bool // inside an element with a widget role
+	disabled bool // inside a disabled control or group, or the label of one
+}
+
+// contrastInfos computes cinfo for every element in document order, so a
+// parent is always ready before its children. Text in a disabled control or
+// group, and the label of one, is exempt as incidental (WCAG 1.4.3).
+func contrastInfos(p *Page) []cinfo {
+	if p.haveCI {
+		return p.ci
+	}
+	p.haveCI = true
+	p.ci = make([]cinfo, p.Doc.Len()+1)
+	ownDisabled := func(e onehtml.Node) bool {
+		switch e.Name() {
+		case "button", "input", "select", "textarea", "fieldset", "optgroup", "option":
+			if e.Has("disabled") {
+				return true
+			}
 		}
 		a, _ := e.Get("aria-disabled")
 		return eqFold(trim(a), "true")
 	}
-	for e := n; e.Valid() && e.IsElement(); e = e.Parent() {
-		if check(e) {
-			return true
-		}
+	marked := map[onehtml.Node]bool{}
+	for _, e := range p.ElementList() {
 		if e.Is("label") {
 			var ctl onehtml.Node
 			if f, ok := e.Get("for"); ok {
@@ -274,22 +269,37 @@ func disabledText(p *Page, n onehtml.Node) bool {
 					}
 				}
 			}
-			if ctl.Valid() && check(ctl) {
-				return true
+			if ctl.Valid() && ownDisabled(ctl) {
+				marked[e] = true
 			}
 		}
-	}
-	// Referenced as a label by aria-labelledby of a disabled element.
-	if id, ok := n.Get("id"); ok && id != "" {
-		for _, e := range p.ElementList() {
+		if ownDisabled(e) {
 			for _, ref := range fields(attrOr(e, "aria-labelledby")) {
-				if ref == id && check(e) {
-					return true
+				for _, t := range p.ByID(ref) {
+					marked[t] = true
 				}
 			}
 		}
 	}
-	return false
+	base := cinfo{opacity: 1, bd: backdrop{colours: []rgba{{255, 255, 255, 1}}}}
+	for _, e := range p.ElementList() {
+		idx := e.Index()
+		if idx < 0 || idx >= len(p.ci) {
+			continue
+		}
+		par := base
+		if pe := e.Parent(); pe.IsElement() && pe.Index() < len(p.ci) {
+			par = p.ci[pe.Index()]
+		}
+		ci := cinfo{opacity: par.opacity, widget: par.widget || widgetRoles[roleOf(e)],
+			disabled: par.disabled || ownDisabled(e) || marked[e]}
+		if v, err := strconv.ParseFloat(p.CSS(e, "opacity"), 64); err == nil {
+			ci.opacity *= v
+		}
+		ci.bd = backdropStep(par.bd, p, e)
+		p.ci[idx] = ci
+	}
+	return p.ci
 }
 
 func hasWordChars(s string) bool {
@@ -312,6 +322,7 @@ func ownText(n onehtml.Node) string {
 }
 
 func contrastRule(p *Page, r *Reporter, normal, large float64) {
+	infos := contrastInfos(p)
 	for _, n := range p.ElementList() {
 		if n.Namespace() != onehtml.HTML || n.Is("script") || n.Is("style") || n.Is("title") {
 			continue
@@ -320,17 +331,8 @@ func contrastRule(p *Page, r *Reporter, normal, large float64) {
 		if trim(txt) == "" || !p.Rendered(n) || p.VisibilityHidden(n) || p.AriaHidden(n) || p.Inert(n) || offScreen(p, n) {
 			continue
 		}
-		if opacityChain(p, n) == 0 || disabledText(p, n) {
-			continue
-		}
-		skip := false
-		for e := n; e.Valid() && e.IsElement(); e = e.Parent() {
-			if widgetRoles[roleOf(e)] {
-				skip = true
-				break
-			}
-		}
-		if skip {
+		ci := infos[n.Index()]
+		if ci.opacity == 0 || ci.disabled || ci.widget {
 			continue
 		}
 		fg, ok := parseColor(p.CSS(n, "color"))
@@ -341,22 +343,22 @@ func contrastRule(p *Page, r *Reporter, normal, large float64) {
 			r.Passed(n, "The text has no letters or digits, so it expresses nothing in human language.")
 			continue
 		}
-		bd := backdropOf(p, n)
-		fg.a *= opacityChain(p, n)
+		bd := ci.bd
+		fg.a *= ci.opacity
 		if bd.unknown {
 			r.NeedsRender(n, "The background is an image; its pixels are needed to judge the contrast.", "background samples behind the text")
 			continue
-		}
-		cands := append(append([]rgba(nil), bd.colours...), nil...)
-		for _, s := range shadowColours(p, n) {
-			for _, below := range bd.colours {
-				cands = append(cands, s.over(below))
-			}
 		}
 		if bd.hazard {
 			r.NeedsRender(n, "The element is positioned, transformed or filtered, so other content may be behind its text.",
 				"blended background colors of the element", "paint order and stacking of the element")
 			continue
+		}
+		cands := append([]rgba(nil), bd.colours...)
+		for _, s := range shadowColours(p, n) {
+			for _, below := range bd.colours {
+				cands = append(cands, s.over(below))
+			}
 		}
 		size, _ := cssPx(p.CSS(n, "font-size"))
 		weight, _ := strconv.Atoi(p.CSS(n, "font-weight"))

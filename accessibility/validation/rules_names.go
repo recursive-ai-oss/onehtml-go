@@ -103,10 +103,15 @@ func init() {
 		desc: "An image map area with a link has an accessible name.", help: "Add alt text to the area.", noFix: "alt text is content"}, ruleAreaAlt)
 	registerNamed(spec{id: "select-name", act: "e086e5", axe: true, crit: "4.1.2", impact: Critical, tags: "cat.forms",
 		desc: "A select element has an accessible name.", help: nameHelp, noFix: "a name is content"},
-		func(n onehtml.Node, role string) bool { return n.Is("select") })
+		func(n onehtml.Node, role string) bool {
+			return n.Is("select") && role != "none" && role != "presentation"
+		})
 	registerNamed(spec{id: "label", act: "e086e5", axe: true, crit: "4.1.2", impact: Critical, tags: "cat.forms",
 		desc: "A form field has an accessible name from a label or ARIA.", help: nameHelp, noFix: "a label is content"},
 		func(n onehtml.Node, role string) bool {
+			if role == "none" || role == "presentation" {
+				return false
+			}
 			switch n.Name() {
 			case "textarea":
 				return true
