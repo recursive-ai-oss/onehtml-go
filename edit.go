@@ -18,6 +18,8 @@ var ErrEdit = errors.New("onehtml: invalid edit")
 // invalid name, or markup that does not fit the target. The document is
 // unchanged.
 type EditError struct {
+	// Kind classifies the refusal; see [EditKind].
+	Kind EditKind
 	// Index is the position of the edit in the list given to
 	// [Document.Apply], or -1 for an edit made through an [Editor].
 	Index int
@@ -50,6 +52,16 @@ func (e *EditError) Unwrap() error { return e.Err }
 
 func editErr(op, format string, args ...any) error {
 	return &EditError{Index: -1, Op: op, Reason: fmt.Sprintf(format, args...)}
+}
+
+// editErrK is editErr with a kind.
+func editErrK(k EditKind, op, format string, args ...any) error {
+	return &EditError{Kind: k, Index: -1, Op: op, Reason: fmt.Sprintf(format, args...)}
+}
+
+// limitErr refuses an edit because a limit would be exceeded.
+func editLimit(op, reason, limit string, max int) error {
+	return &EditError{Kind: EditKindLimit, Index: -1, Op: op, Reason: reason, Err: &LimitError{limit, max}}
 }
 
 // lineage is what every snapshot of one parse shares. Attribute records and
@@ -127,15 +139,27 @@ type Editor struct {
 	baseLen int32
 	marks   map[int32]uint8
 	dynCopy bool // work has its own dynamic-name table
+	lim     editorLimits
+	// attrTotal is the number of attribute records in the pending snapshot,
+	// kept only while MaxTotalAttributes is finite; -1 means not counted.
+	attrTotal int
 }
 
 // Edit returns an [Editor] that starts from d. For a nil or zero Document the
 // editor has nothing to edit: every edit through it is refused.
-func (d *Document) Edit() *Editor {
+//
+// Options set the editor's limits; see [WithEditorLimits].
+func (d *Document) Edit(opts ...EditorOption) *Editor {
 	if d.empty() {
 		return &Editor{}
 	}
-	return &Editor{base: d}
+	var c editorConfig
+	for _, o := range opts {
+		if o != nil {
+			o(&c)
+		}
+	}
+	return &Editor{base: d, lim: c.limits.resolve(), attrTotal: -1}
 }
 
 // usable reports whether e is an editor that has a document.
@@ -176,7 +200,7 @@ func (e *Editor) Discard() {
 	if e.work != nil {
 		e.base.lin.release(nil)
 	}
-	e.work, e.marks, e.dynCopy = nil, nil, false
+	e.work, e.marks, e.dynCopy, e.attrTotal = nil, nil, false, -1
 }
 
 // begin makes the pending snapshot on the first change.
@@ -217,7 +241,7 @@ func (e *Editor) resolve(op string, n Node) (int32, error) {
 		return -1, editErr(op, "invalid node")
 	}
 	if n.doc != e.base && n.doc != e.work {
-		return -1, editErr(op, "node belongs to another document or snapshot")
+		return -1, editErrK(EditKindWrongDocument, op, "node belongs to another document or snapshot")
 	}
 	return n.id, nil
 }
@@ -226,9 +250,12 @@ func (e *Editor) resolve(op string, n Node) (int32, error) {
 
 // pooled stores s in the pool and returns its reference.
 func (e *Editor) pooled(op, s string) (strRef, error) {
+	if len(s) > e.lim.maxValue {
+		return strRef{}, editLimit(op, "value too long", LimitValue, e.lim.maxValue)
+	}
 	w := e.begin()
 	if len(w.pool)+len(s) > editMaxPool {
-		return strRef{}, &EditError{Index: -1, Op: op, Reason: "text limit exceeded", Err: &LimitError{LimitText, editMaxPool}}
+		return strRef{}, editLimit(op, "text limit exceeded", LimitText, editMaxPool)
 	}
 	s = validUTF8(s)
 	o := len(w.pool)
@@ -241,6 +268,22 @@ func validUTF8(s string) string {
 		return s
 	}
 	return strings.ToValidUTF8(s, "\uFFFD")
+}
+
+// checkName refuses a name the document does not know yet when the limit on
+// distinct names is reached.
+func (e *Editor) checkName(op, name string) error {
+	if atom.LookupString(name) != 0 {
+		return nil
+	}
+	w := e.Pending()
+	if _, ok := w.dynIndex[name]; ok {
+		return nil
+	}
+	if len(w.dynNames) >= e.lim.maxNames {
+		return editLimit(op, "too many distinct names", LimitNames, e.lim.maxNames)
+	}
+	return nil
 }
 
 // intern returns the atom for name in the pending snapshot. The base's
@@ -327,13 +370,18 @@ func owners(d *Document) map[int32]int32 {
 	return m
 }
 
+// standaloneFragment marks, in a fragment's aux field, that it is not the
+// contents of a template, so finding its owner needs no search.
+const standaloneFragment = -2
+
 // up returns the parent of id, crossing from a template's contents to the
 // template element; -1 at the top.
 func up(d *Document, id int32, own *map[int32]int32) int32 {
 	if p := d.nodes[id].parent; p >= 0 {
 		return p
 	}
-	if d.nodes[id].kind == FragmentNode && id != 0 {
+	// A fragment an edit made (aux -2) is nobody's template contents.
+	if d.nodes[id].kind == FragmentNode && id != 0 && d.nodes[id].aux != standaloneFragment {
 		if *own == nil {
 			*own = owners(d)
 		}
@@ -414,15 +462,15 @@ func subtreeSize(d *Document, id int32) int {
 }
 
 func (e *Editor) checkRoom(op string, extra int) error {
-	if len(e.Pending().nodes)+extra > defaultMaxNodes {
-		return &EditError{Index: -1, Op: op, Reason: "too many nodes", Err: &LimitError{LimitNodes, defaultMaxNodes}}
+	if len(e.Pending().nodes)+extra > e.lim.maxNodes {
+		return editLimit(op, "too many nodes", LimitNodes, e.lim.maxNodes)
 	}
 	return nil
 }
 
 func (e *Editor) checkDepth(op string, parent int32, h int) error {
-	if depthOf(e.Pending(), parent)+1+h > defaultMaxDepth+1 {
-		return &EditError{Index: -1, Op: op, Reason: "too deep", Err: &LimitError{LimitDepth, defaultMaxDepth}}
+	if depthOf(e.Pending(), parent)+1+h > e.lim.maxDepth+1 {
+		return editLimit(op, "too deep", LimitDepth, e.lim.maxDepth)
 	}
 	return nil
 }
@@ -443,12 +491,15 @@ func (e *Editor) CreateElement(name string, ns Namespace) (Node, error) {
 		return Node{}, editErr(op, "namespace must be HTML, SVG or MathML")
 	}
 	if !validName(name) {
-		return Node{}, editErr(op, "invalid element name %q", name)
+		return Node{}, editErrK(EditKindInvalidCharacter, op, "invalid element name %q", name)
 	}
 	if err := e.checkRoom(op, 2); err != nil {
 		return Node{}, err
 	}
 	name = foldName(name, ns)
+	if err := e.checkName(op, name); err != nil {
+		return Node{}, err
+	}
 	a := e.intern(name)
 	w := e.begin()
 	id := w.newNode(ElementNode)
@@ -496,7 +547,11 @@ func (e *Editor) createData(op string, kind NodeKind, data string) (Node, error)
 // copied only when deep is true. Doctypes can be imported from the editor's
 // own document only.
 func (e *Editor) Import(n Node, deep bool) (Node, error) {
-	const op = "import"
+	return e.copyNode("import", n, deep, false)
+}
+
+// copyNode is Import and Clone: a fragment is copyable only when allowFrag.
+func (e *Editor) copyNode(op string, n Node, deep, allowFrag bool) (Node, error) {
 	if !e.usable() {
 		return Node{}, editErr(op, "the editor has no document; make one with Document.Edit")
 	}
@@ -505,11 +560,15 @@ func (e *Editor) Import(n Node, deep bool) (Node, error) {
 	}
 	r := &n.doc.nodes[n.id]
 	switch r.kind {
-	case DocumentNode, FragmentNode:
-		return Node{}, editErr(op, "cannot import a %s node", r.kind)
+	case DocumentNode:
+		return Node{}, editErr(op, "cannot copy a %s node", r.kind)
+	case FragmentNode:
+		if !allowFrag {
+			return Node{}, editErr(op, "cannot copy a %s node", r.kind)
+		}
 	case DoctypeNode:
 		if n.doc != e.base && n.doc != e.work {
-			return Node{}, editErr(op, "a doctype can be imported only from the editor's own document")
+			return Node{}, editErrK(EditKindWrongDocument, op, "a doctype can be imported only from the editor's own document")
 		}
 	}
 	size := 1
@@ -538,9 +597,14 @@ func (e *Editor) importTree(op string, src *Document, id int32, deep bool) (int3
 		to := w.newNode(o.kind)
 		r := &w.nodes[to]
 		r.ns, r.flags = o.ns, flagSynthetic
+		if o.kind == FragmentNode {
+			r.aux = standaloneFragment
+		}
 		if o.kind == ElementNode || o.kind == ProcessingInstructionNode {
 			if shared {
 				r.name = o.name
+			} else if err := e.checkName(op, src.atomString(o.name)); err != nil {
+				failed = err
 			} else {
 				r.name = e.intern(src.atomString(o.name))
 			}
@@ -566,6 +630,9 @@ func (e *Editor) importTree(op string, src *Document, id int32, deep bool) (int3
 				a := src.attrs[o.attr+i]
 				a.start, a.end, a.vstart, a.vend = -1, -1, -1, -1
 				if !shared {
+					if err := e.checkName(op, src.atomString(a.name)); err != nil {
+						failed = err
+					}
 					a.name = e.intern(src.atomString(a.name))
 					ref, err := e.pooled(op, string(src.strBytes(a.value)))
 					if err != nil {
@@ -576,6 +643,9 @@ func (e *Editor) importTree(op string, src *Document, id int32, deep bool) (int3
 				w.attrs = append(w.attrs, a)
 			}
 			w.nodes[to].attr, w.nodes[to].nattr = first, o.nattr
+			if e.attrTotal >= 0 {
+				e.attrTotal += int(o.nattr)
+			}
 		}
 		return to
 	}
@@ -627,97 +697,132 @@ func (e *Editor) detachNode(w *Document, id int32) {
 	e.mark(id, mDetached)
 }
 
-// checkInsert validates placing child (a detached or attached node of the
-// pending snapshot) under container before ref, by the DOM's pre-insertion
-// validity rules.
-func (e *Editor) checkInsert(op string, container, child, ref int32) error {
+// checkInsert validates placing child under container before ref by the
+// DOM's pre-insertion rules. A fragment stands for its children. When old is
+// not negative it is a child of container that the insertion replaces. The
+// checks run in the order the DOM gives them, so a refusal carries the kind
+// the DOM would throw.
+func (e *Editor) checkInsert(op string, container, child, ref, old int32) error {
 	d := e.Pending()
 	ck := d.nodes[container].kind
 	switch ck {
 	case DocumentNode, FragmentNode, ElementNode:
 	default:
-		return editErr(op, "a %s cannot have children", ck)
+		return editErrK(EditKindHierarchy, op, "a %s cannot have children", ck)
 	}
 	r := &d.nodes[child]
 	switch r.kind {
 	case ElementNode, TextNode, CommentNode, ProcessingInstructionNode, DoctypeNode:
+	case FragmentNode:
+		if child == 0 {
+			return editErrK(EditKindHierarchy, op, "the root of a document cannot be inserted")
+		}
 	default:
-		return editErr(op, "a %s cannot be inserted", r.kind)
-	}
-	if ref >= 0 && d.nodes[ref].parent != container {
-		return editErr(op, "reference node is not a child of the parent")
-	}
-	switch r.kind {
-	case TextNode:
-		if ck == DocumentNode {
-			return editErr(op, "text cannot be a child of a document")
-		}
-	case DoctypeNode:
-		if ck != DocumentNode {
-			return editErr(op, "a doctype can only be a child of a document")
-		}
-	}
-	if ck == DocumentNode && (r.kind == ElementNode || r.kind == DoctypeNode) {
-		// At most one element and one doctype, and the doctype first. Check
-		// the order the children will have once child is in place.
-		doctype, element := -1, -1
-		i := 0
-		place := func() {
-			if r.kind == DoctypeNode {
-				doctype = i
-			} else {
-				element = i
-			}
-			i++
-		}
-		for c := d.nodes[container].first; c >= 0; c = d.nodes[c].next {
-			if c == child {
-				continue
-			}
-			if c == ref {
-				place()
-			}
-			switch k := d.nodes[c].kind; {
-			case k == r.kind:
-				return editErr(op, "a document can have only one %s child", r.kind)
-			case k == DoctypeNode:
-				doctype = i
-			case k == ElementNode:
-				element = i
-			}
-			i++
-		}
-		if ref < 0 {
-			place()
-		}
-		if doctype >= 0 && element >= 0 && doctype > element {
-			return editErr(op, "the doctype must precede the element")
-		}
+		return editErrK(EditKindHierarchy, op, "a %s cannot be inserted", r.kind)
 	}
 	// No cycles: child must not be container or one of its ancestors, the
 	// owner of a template contents fragment included.
-	if r.kind == ElementNode {
+	if r.kind == ElementNode || r.kind == FragmentNode {
 		var own map[int32]int32
 		for x, steps := container, len(d.nodes)+1; x >= 0 && steps > 0; steps-- {
 			if x == child {
-				return editErr(op, "cannot insert a node into itself or its descendant")
+				return editErrK(EditKindHierarchy, op, "cannot insert a node into itself or its descendant")
 			}
 			x = up(d, x, &own)
 		}
-		h := height(d, child)
-		if err := e.checkDepth(op, container, h); err != nil {
-			return err
-		}
-	} else if err := e.checkDepth(op, container, 1); err != nil {
-		return err
 	}
-	return nil
+	if ref >= 0 && d.nodes[ref].parent != container {
+		return editErrK(EditKindNotFound, op, "reference node is not a child of the parent")
+	}
+	// The nodes that will be inserted.
+	ins := []int32{child}
+	if r.kind == FragmentNode {
+		ins = ins[:0]
+		for c := r.first; c >= 0; c = d.nodes[c].next {
+			ins = append(ins, c)
+		}
+	}
+	for _, c := range ins {
+		switch k := d.nodes[c].kind; {
+		case k == TextNode && ck == DocumentNode:
+			return editErrK(EditKindHierarchy, op, "text cannot be a child of a document")
+		case k == DoctypeNode && ck != DocumentNode:
+			return editErrK(EditKindHierarchy, op, "a doctype can only be a child of a document")
+		}
+	}
+	if ck == DocumentNode {
+		// At most one element and one doctype, and the doctype first. Check
+		// the order the children will have once the nodes are in place.
+		doctype, element, i := -1, -1, 0
+		note := func(k NodeKind) error {
+			switch k {
+			case DoctypeNode:
+				if doctype >= 0 {
+					return editErrK(EditKindHierarchy, op, "a document can have only one doctype child")
+				}
+				doctype = i
+			case ElementNode:
+				if element >= 0 {
+					return editErrK(EditKindHierarchy, op, "a document can have only one element child")
+				}
+				element = i
+			}
+			i++
+			return nil
+		}
+		placed := false
+		place := func() error {
+			placed = true
+			for _, c := range ins {
+				if err := note(d.nodes[c].kind); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		for c := d.nodes[container].first; c >= 0; c = d.nodes[c].next {
+			if c == child || c == old {
+				continue
+			}
+			if c == ref {
+				if err := place(); err != nil {
+					return err
+				}
+			}
+			if err := note(d.nodes[c].kind); err != nil {
+				return err
+			}
+		}
+		if !placed {
+			if err := place(); err != nil {
+				return err
+			}
+		}
+		if doctype >= 0 && element >= 0 && doctype > element {
+			return editErrK(EditKindHierarchy, op, "the doctype must precede the element")
+		}
+	}
+	h := 1
+	for _, c := range ins {
+		if d.nodes[c].kind == ElementNode {
+			h = max(h, height(d, c))
+		}
+	}
+	return e.checkDepth(op, container, h)
 }
 
 // place puts child under container before ref (ref < 0 appends). The caller
-// has validated it.
+// has validated it. A fragment gives its children and stays empty.
 func (e *Editor) place(w *Document, container, child, ref int32) {
-	if w.nodes[child].parent >= 0 || w.nodes[child].start >= 0 {
+	if w.nodes[child].kind == FragmentNode {
+		for c := w.nodes[child].first; c >= 0; {
+			nx := w.nodes[c].next
+			e.place(w, container, c, ref)
+			c = nx
+		}
+		return
+	}
+	if p := w.nodes[child].parent; (p >= 0 && w.nodes[p].kind != FragmentNode) || w.nodes[child].start >= 0 {
 		w.nodes[child].flags |= flagMoved
 	}
 	e.detachNode(w, child)
@@ -728,17 +833,29 @@ func (e *Editor) place(w *Document, container, child, ref int32) {
 
 // AppendChild makes child the last child of parent, moving it from its
 // current place if it has one. For a template element the parent is its
-// contents. The nodes of an element's children are the nodes of the DOM:
-// text under a document, a second document element, or inserting a node
-// into itself is refused.
+// contents. The DOM's rules apply: text under a document, a second document
+// element, or inserting a node into itself is refused with an
+// [EditKindHierarchy] error. A fragment node gives its children and is left
+// empty.
 func (e *Editor) AppendChild(parent, child Node) error {
-	return e.InsertBefore(parent, child, Node{})
+	return e.insertChild("appendChild", parent, child, Node{}, false)
+}
+
+// PrependChild makes child the first child of parent; see
+// [Editor.AppendChild].
+func (e *Editor) PrependChild(parent, child Node) error {
+	return e.insertChild("prependChild", parent, child, Node{}, true)
 }
 
 // InsertBefore places child under parent before ref, moving child from its
-// current place if it has one. A zero ref appends.
+// current place if it has one. A zero ref appends. A ref that is not a child
+// of parent is an [EditKindNotFound] error; see [Editor.AppendChild] for the
+// rest.
 func (e *Editor) InsertBefore(parent, child, ref Node) error {
-	const op = "insertBefore"
+	return e.insertChild("insertBefore", parent, child, ref, false)
+}
+
+func (e *Editor) insertChild(op string, parent, child, ref Node, first bool) error {
 	p, err := e.resolve(op, parent)
 	if err != nil {
 		return err
@@ -755,14 +872,148 @@ func (e *Editor) InsertBefore(parent, child, ref Node) error {
 	}
 	d := e.Pending()
 	p = content(d, p)
-	if r >= 0 && r == c {
-		return editErr(op, "a node cannot be inserted before itself")
+	if first {
+		r = d.nodes[p].first
 	}
-	if err := e.checkInsert(op, p, c, r); err != nil {
+	if r >= 0 && r == c {
+		// The DOM inserts before the node's next sibling instead.
+		r = d.nodes[c].next
+	}
+	if err := e.checkInsert(op, p, c, r, -1); err != nil {
 		return err
 	}
 	w := e.begin()
 	e.place(w, p, c, r)
+	return nil
+}
+
+// RemoveChild removes child from parent. A child that is not a child of
+// parent is an [EditKindNotFound] error. For a template the parent is its
+// contents.
+func (e *Editor) RemoveChild(parent, child Node) error {
+	const op = "removeChild"
+	p, err := e.resolve(op, parent)
+	if err != nil {
+		return err
+	}
+	c, err := e.resolve(op, child)
+	if err != nil {
+		return err
+	}
+	d := e.Pending()
+	if d.nodes[c].parent != content(d, p) {
+		return editErrK(EditKindNotFound, op, "the node is not a child of the parent")
+	}
+	w := e.begin()
+	e.detachNode(w, c)
+	return nil
+}
+
+// ReplaceChild puts child in the place of old, a child of parent, and returns
+// with old detached. A fragment gives its children. An old that is not a
+// child of parent is an [EditKindNotFound] error; see [Editor.AppendChild] for
+// the rest. Nothing changes when it is refused.
+func (e *Editor) ReplaceChild(parent, child, old Node) error {
+	const op = "replaceChild"
+	p, err := e.resolve(op, parent)
+	if err != nil {
+		return err
+	}
+	c, err := e.resolve(op, child)
+	if err != nil {
+		return err
+	}
+	o, err := e.resolve(op, old)
+	if err != nil {
+		return err
+	}
+	d := e.Pending()
+	p = content(d, p)
+	if d.nodes[o].parent != p {
+		return editErrK(EditKindNotFound, op, "the old node is not a child of the parent")
+	}
+	if c == o {
+		return nil
+	}
+	ref := d.nodes[o].next
+	if ref == c {
+		ref = d.nodes[c].next
+	}
+	if err := e.checkInsert(op, p, c, ref, o); err != nil {
+		return err
+	}
+	w := e.begin()
+	e.detachNode(w, o)
+	e.place(w, p, c, ref)
+	return nil
+}
+
+// ReplaceChildren replaces all the children of parent (those of the contents,
+// for a template) with nodes, in order; fragments give their children. It is
+// all or nothing: when any node cannot be placed, nothing changes. A node
+// that is a child of parent now is moved, a node listed twice is placed once,
+// at its last position. A document is refused with [EditKindHierarchy].
+func (e *Editor) ReplaceChildren(parent Node, nodes ...Node) error {
+	const op = "replaceChildren"
+	p, err := e.resolve(op, parent)
+	if err != nil {
+		return err
+	}
+	ids := make([]int32, 0, len(nodes))
+	for _, n := range nodes {
+		id, err := e.resolve(op, n)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	d := e.Pending()
+	p = content(d, p)
+	switch d.nodes[p].kind {
+	case ElementNode, FragmentNode:
+	default:
+		return editErrK(EditKindHierarchy, op, "a %s cannot have its children replaced", d.nodes[p].kind)
+	}
+	var list []int32
+	seen := map[int32]bool{}
+	for i := len(ids) - 1; i >= 0; i-- {
+		id := ids[i]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		// Each node must be insertable under p on its own; the children p
+		// has now are leaving, so they cannot be the reference.
+		if err := e.checkInsert(op, p, id, -1, -1); err != nil {
+			return err
+		}
+		if d.nodes[id].kind == FragmentNode {
+			var kids []int32
+			for c := d.nodes[id].first; c >= 0; c = d.nodes[c].next {
+				if !seen[c] {
+					seen[c] = true
+					kids = append(kids, c)
+				}
+			}
+			for j := len(kids) - 1; j >= 0; j-- {
+				list = append(list, kids[j])
+			}
+			continue
+		}
+		list = append(list, id)
+	}
+	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
+		list[i], list[j] = list[j], list[i]
+	}
+	w := e.begin()
+	for c := w.nodes[p].first; c >= 0; {
+		nx := w.nodes[c].next
+		e.detachNode(w, c)
+		c = nx
+	}
+	for _, id := range list {
+		e.place(w, p, id, -1)
+	}
 	return nil
 }
 
@@ -778,7 +1029,7 @@ func (e *Editor) Remove(n Node) error {
 	d := e.Pending()
 	if d.nodes[id].parent < 0 {
 		if k := d.nodes[id].kind; k == DocumentNode || k == FragmentNode {
-			return editErr(op, "cannot remove a %s", k)
+			return editErrK(EditKindHierarchy, op, "cannot remove a %s", k)
 		}
 		return nil // already detached
 	}
@@ -794,8 +1045,9 @@ func (e *Editor) Remove(n Node) error {
 // adding one at the end. On an HTML element the name is folded to ASCII lower
 // case and matched without regard to case. On an SVG or MathML element
 // "xlink:", "xml:" and "xmlns:" prefixes select the namespaces the parser
-// gives those attributes. The name must look like an XML name. Setting an
-// attribute to the value it has is not an edit.
+// gives those attributes. The name must look like an XML name, or the edit
+// is refused with an [EditKindInvalidCharacter] error. Setting an attribute to
+// the value it has is not an edit.
 func (e *Editor) SetAttribute(el Node, name, value string) error {
 	const op = "setAttribute"
 	id, err := e.resolve(op, el)
@@ -808,22 +1060,85 @@ func (e *Editor) SetAttribute(el Node, name, value string) error {
 		return editErr(op, "target is a %s, not an element", r.kind)
 	}
 	if !validName(name) {
-		return editErr(op, "invalid attribute name %q", name)
+		return editErrK(EditKindInvalidCharacter, op, "invalid attribute name %q", name)
 	}
+	local, ns := e.attrKey(r, name)
+	return e.setAttr(op, id, local, ns, value)
+}
+
+// attrKey maps the name an edit gives to the local name and namespace the
+// element stores.
+func (e *Editor) attrKey(r *node, name string) (string, Namespace) {
 	if r.ns == HTML {
 		name = foldName(name, HTML)
 	} else {
 		name = adjustForeignAttr(r.ns, name)
 	}
-	local, ns := splitAttrName(r.ns, name)
+	return splitAttrName(r.ns, name)
+}
+
+// SetAttributeNS sets the attribute with the qualified name qname in the
+// namespace ns, which is [NoNamespace], [XLink], [XML] or [XMLNS]. The
+// stored name is the part after the prefix. Names are not case-folded, and
+// the DOM's namespace rules apply: a prefix needs a namespace, "xml" goes
+// with [XML], "xmlns" with [XMLNS], and [XMLNS] with nothing else. A
+// violation is an [EditKindOther] error, a name that is not an XML Name an
+// [EditKindInvalidCharacter] one.
+func (e *Editor) SetAttributeNS(el Node, ns Namespace, qname, value string) error {
+	const op = "setAttributeNS"
+	id, err := e.resolve(op, el)
+	if err != nil {
+		return err
+	}
+	d := e.Pending()
+	if k := d.nodes[id].kind; k != ElementNode {
+		return editErr(op, "target is a %s, not an element", k)
+	}
+	if !validName(qname) {
+		return editErrK(EditKindInvalidCharacter, op, "invalid attribute name %q", qname)
+	}
+	switch ns {
+	case NoNamespace, XLink, XML, XMLNS:
+	default:
+		return editErr(op, "namespace %s is not an attribute namespace", ns)
+	}
+	prefix, local := "", qname
+	if i := strings.IndexByte(qname, ':'); i >= 0 {
+		prefix, local = qname[:i], qname[i+1:]
+		if prefix == "" || local == "" || strings.IndexByte(local, ':') >= 0 {
+			return editErrK(EditKindInvalidCharacter, op, "invalid attribute name %q", qname)
+		}
+	}
+	switch {
+	case prefix != "" && ns == NoNamespace,
+		prefix == "xml" && ns != XML,
+		(prefix == "xmlns" || qname == "xmlns") && ns != XMLNS,
+		ns == XMLNS && prefix != "xmlns" && qname != "xmlns":
+		return editErr(op, "the name %q does not fit the namespace", qname)
+	}
+	return e.setAttr(op, id, local, ns, value)
+}
+
+// setAttr sets the attribute (local, ns) of element id.
+func (e *Editor) setAttr(op string, id int32, local string, ns Namespace, value string) error {
+	d := e.Pending()
+	r := &d.nodes[id]
 	idx := d.findAttr(r, local, ns)
 	if idx >= 0 {
 		a := &d.attrs[r.attr+int32(idx)]
 		if a.hasVal && string(d.strBytes(a.value)) == validUTF8(value) {
 			return nil
 		}
-	} else if int(r.nattr) >= defaultMaxAttrs {
-		return &EditError{Index: -1, Op: op, Reason: "too many attributes", Err: &LimitError{LimitAttributes, defaultMaxAttrs}}
+	} else {
+		if int(r.nattr) >= e.lim.maxAttrs {
+			return editLimit(op, "too many attributes", LimitAttributes, e.lim.maxAttrs)
+		}
+		if e.lim.maxTotal < maxInt && e.totalAttrs()+1 > e.lim.maxTotal {
+			return editLimit(op, "too many attributes in the document", LimitTotalAttributes, e.lim.maxTotal)
+		}
+		if err := e.checkName(op, local); err != nil {
+			return err
+		}
 	}
 	ref, err := e.pooled(op, value)
 	if err != nil {
@@ -851,6 +1166,19 @@ func (e *Editor) SetAttribute(el Node, name, value string) error {
 	return nil
 }
 
+// totalAttrs counts the attribute records of the pending snapshot, once; the
+// editor keeps the count up to date after that.
+func (e *Editor) totalAttrs() int {
+	if e.attrTotal < 0 {
+		n := 0
+		for i := range e.Pending().nodes {
+			n += int(e.Pending().nodes[i].nattr)
+		}
+		e.attrTotal = n
+	}
+	return e.attrTotal
+}
+
 // RemoveAttribute removes the attribute name from an element, matching as
 // [Editor.SetAttribute] does. Removing an attribute the element lacks is not
 // an edit.
@@ -865,22 +1193,61 @@ func (e *Editor) RemoveAttribute(el Node, name string) error {
 	if r.kind != ElementNode {
 		return editErr(op, "target is a %s, not an element", r.kind)
 	}
-	if r.ns == HTML {
-		name = foldName(name, HTML)
-	} else {
-		name = adjustForeignAttr(r.ns, name)
-	}
-	local, ns := splitAttrName(r.ns, name)
+	local, ns := e.attrKey(r, name)
+	e.removeAttr(id, local, ns)
+	return nil
+}
+
+// removeAttr removes the attribute (local, ns) of element id if it has one.
+func (e *Editor) removeAttr(id int32, local string, ns Namespace) {
+	d := e.Pending()
+	r := &d.nodes[id]
 	idx := d.findAttr(r, local, ns)
 	if idx < 0 {
-		return nil
+		return
 	}
 	w := e.begin()
 	r = &w.nodes[id]
 	list := append([]attrRec(nil), w.attrsOf(r)...)
 	list = append(list[:idx], list[idx+1:]...)
 	e.setAttrList(w, id, list)
-	return nil
+}
+
+// ToggleAttribute toggles the attribute name of an element as the DOM's
+// toggleAttribute does: without force it removes the attribute when the
+// element has it and adds it, empty, when it does not; with force it adds
+// (true) or removes (false) it. It reports whether the element has the
+// attribute afterwards. The name must look like an XML name, as for
+// [Editor.SetAttribute].
+func (e *Editor) ToggleAttribute(el Node, name string, force ...bool) (bool, error) {
+	const op = "toggleAttribute"
+	id, err := e.resolve(op, el)
+	if err != nil {
+		return false, err
+	}
+	d := e.Pending()
+	r := &d.nodes[id]
+	if r.kind != ElementNode {
+		return false, editErr(op, "target is a %s, not an element", r.kind)
+	}
+	if !validName(name) {
+		return false, editErrK(EditKindInvalidCharacter, op, "invalid attribute name %q", name)
+	}
+	local, ns := e.attrKey(r, name)
+	has := d.findAttr(r, local, ns) >= 0
+	want := !has
+	if len(force) > 0 {
+		want = force[0]
+	}
+	switch {
+	case want && !has:
+		if err := e.setAttr(op, id, local, ns, ""); err != nil {
+			return false, err
+		}
+	case !want && has:
+		e.removeAttr(id, local, ns)
+	}
+	return want, nil
 }
 
 // attrEdited marks, in an attribute's quote field, that an edit gave it a new
@@ -928,6 +1295,9 @@ func (d *Document) findAttr(r *node, local string, ns Namespace) int {
 // the new range goes at the end of the shared records.
 func (e *Editor) setAttrList(w *Document, id int32, list []attrRec) {
 	r := &w.nodes[id]
+	if e.attrTotal >= 0 {
+		e.attrTotal += len(list) - int(r.nattr)
+	}
 	if len(list) == 0 {
 		r.attr, r.nattr = -1, 0
 	} else {
@@ -1018,11 +1388,15 @@ func (e *Editor) parseMarkup(op string, container int32, html string) ([]int32, 
 	d := e.Pending()
 	ctx, ok := fragmentContext(d, container)
 	if !ok {
-		return nil, editErr(op, "markup cannot be inserted directly into a document")
+		return nil, editErrK(EditKindHierarchy, op, "markup cannot be inserted directly into a document")
 	}
 	frag, err := ParseFragmentBytes([]byte(html), ctx, WithScripting(d.scripting))
 	if err != nil {
-		return nil, &EditError{Index: -1, Op: op, Reason: "markup rejected", Err: err}
+		k := EditKindOther
+		if errors.Is(err, ErrLimit) {
+			k = EditKindLimit
+		}
+		return nil, &EditError{Kind: k, Index: -1, Op: op, Reason: "markup rejected", Err: err}
 	}
 	var kids []int32
 	size, hmax := 0, 0

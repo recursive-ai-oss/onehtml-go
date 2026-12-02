@@ -146,6 +146,22 @@ func CompileSelector(src string, opts ...SelectorOption) (*Selector, error) {
 	return s, nil
 }
 
+// CompileComplexSelector parses src as exactly one complex selector, the
+// form CSS Conditional 4 allows inside @supports selector(): no comma list
+// and no leading combinator. Unlike [CompileSelector] it reports a list of
+// several selectors as a syntax error. Pseudo-elements are valid; an unknown
+// pseudo-class is not.
+func CompileComplexSelector(src string, opts ...SelectorOption) (*Selector, error) {
+	s, err := CompileSelector(src, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if n := len(s.list.Items); n != 1 || s.list.Items[0].Invalid {
+		return nil, &SelectorSyntaxError{Msg: "expected one complex selector"}
+	}
+	return s, nil
+}
+
 // MustCompileSelector is like [CompileSelector] and panics on error. It is
 // meant for selectors written in source code.
 func MustCompileSelector(src string, opts ...SelectorOption) *Selector {
@@ -239,6 +255,13 @@ func WithTargetFragment(fragment string) QueryOption {
 // static and never matches.
 func WithState(f func(n Node, s InteractionState) bool) QueryOption {
 	return func(c *queryConfig) { c.state = f }
+}
+
+// WithFormStates overrides what the markup says about checkedness,
+// disabledness and indeterminacy of controls, as a form the user has changed
+// would. Without it the markup decides.
+func WithFormStates(fs FormStates) QueryOption {
+	return func(c *queryConfig) { c.forms = fs }
 }
 
 func newQuery(opts []QueryOption) *queryConfig {

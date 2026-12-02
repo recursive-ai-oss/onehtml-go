@@ -19,6 +19,11 @@ type ParseError struct {
 	Offset int
 	// TextOffset is the same position as an offset in [Document.Text].
 	TextOffset int
+	// TreeConstruction is true for an error found by tree construction (a
+	// token in the wrong place) and false for one found by the tokenizer or
+	// in preparing the input stream, which are the errors the standard names
+	// one by one.
+	TreeConstruction bool
 }
 
 // String returns the error code and the byte offset, for example
@@ -39,13 +44,19 @@ const (
 	// LimitDepth is the nesting depth of open elements ([Limits.MaxDepth]).
 	LimitDepth = "depth"
 	// LimitFormatting is the length of the list of active formatting
-	// elements, which [Limits.MaxDepth] also bounds.
+	// elements ([Limits.MaxFormattingElements]).
 	LimitFormatting = "formatting elements"
 	// LimitAttributes is the number of attributes of one tag
 	// ([Limits.MaxAttributes]).
 	LimitAttributes = "attributes"
 	// LimitNodes is the number of nodes of a document ([Limits.MaxNodes]).
 	LimitNodes = "nodes"
+	// LimitTotalAttributes is the number of attributes in a whole document
+	// ([Limits.MaxTotalAttributes]).
+	LimitTotalAttributes = "total attributes"
+	// LimitOffsetRuns is the size of the map from decoded text to input bytes
+	// ([Limits.MaxOffsetRuns]).
+	LimitOffsetRuns = "offset map runs"
 	// LimitText is the size of the text an editor holds.
 	LimitText = "text"
 	// LimitSelectorNesting is how deep a selector nests

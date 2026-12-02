@@ -53,12 +53,47 @@ func (k TokenKind) String() string {
 	return "invalid"
 }
 
+// AttrQuote is how an attribute's value was written.
+type AttrQuote uint8
+
+// The ways a value is written.
+const (
+	// QuoteNone means the attribute had no "=" and no value.
+	QuoteNone AttrQuote = iota
+	// QuoteUnquoted means the value follows "=" without quotes; it may be
+	// empty, as in "a=".
+	QuoteUnquoted
+	// QuoteSingle means the value is in single quotes.
+	QuoteSingle
+	// QuoteDouble means the value is in double quotes.
+	QuoteDouble
+)
+
+var quoteNames = [...]string{"none", "unquoted", "single", "double"}
+
+// String returns "none", "unquoted", "single" or "double".
+func (q AttrQuote) String() string {
+	if int(q) < len(quoteNames) {
+		return quoteNames[q]
+	}
+	return "invalid"
+}
+
 // TokenAttr is an attribute of a tag token.
 type TokenAttr struct {
 	// Name is the attribute name, lower-cased.
 	Name string
 	// Value is the value with character references decoded.
 	Value string
+	// Quote is how the value was written.
+	Quote AttrQuote
+	// Start and End bound the whole attribute in the input, from the first
+	// character of the name to the end of the value (after a closing quote).
+	// NameStart and NameEnd bound the name as written; ValueStart and
+	// ValueEnd bound the value as written, inside any quotes and with its
+	// character references undecoded (both equal End with no value). All are
+	// byte offsets in the input.
+	Start, End, NameStart, NameEnd, ValueStart, ValueEnd int
 }
 
 // Token is one token of the HTML tokenizer.
@@ -73,15 +108,25 @@ type Token struct {
 	Name string
 	// Attrs lists a tag's attributes in source order. A repeated attribute
 	// name is dropped: the first wins.
-	Attrs       []TokenAttr
+	Attrs []TokenAttr
+	// Duplicates lists the attributes dropped from Attrs as repeats, in
+	// source order, with their ranges.
+	Duplicates  []TokenAttr
 	SelfClosing bool
 	// Doctype fields: the identifiers and the force-quirks flag. The Has
 	// fields tell a missing name or identifier from an empty one.
 	PublicID, SystemID            string
 	HasName, HasPublic, HasSystem bool
 	ForceQuirks                   bool
-	// Start and End are the token's byte range in the input.
+	// Start and End are the token's byte range in the input. For a character
+	// token they cover the source characters of the run, a character
+	// reference's whole text included; for a comment, from "<" to after ">"
+	// (or the end of input when unclosed).
 	Start, End int
+	// NameStart and NameEnd are the byte range of a tag's or doctype's name,
+	// or a processing instruction's target, as written in the input (before
+	// lower-casing).
+	NameStart, NameEnd int
 }
 
 // Tokenizer runs the HTML tokenizer of the standard alone, without a tree
@@ -95,15 +140,43 @@ type Tokenizer struct {
 	errs errSink
 	src  []byte
 	done bool
+	err  error
 }
 
 // NewTokenizer returns a tokenizer over src, starting in [DataState]. It
-// never copies src; the caller must not modify it while tokenizing.
-func NewTokenizer(src []byte) *Tokenizer {
+// never copies src; the caller must not modify it while tokenizing. Of the
+// options only [WithLimits] applies, to the input size ([Limits.MaxInputBytes])
+// and the attributes of one tag ([Limits.MaxAttributes]); exceeding one ends
+// the stream and is reported by [Tokenizer.Err].
+func NewTokenizer(src []byte, opts ...ParseOption) *Tokenizer {
 	z := &Tokenizer{src: src}
 	z.errs.max = -1
 	z.t = newTokenizer(src, &z.errs)
+	cfg := newConfig(opts)
+	z.t.maxAttrs = cfg.maxAttrs
+	if cfg.maxInput >= 0 && len(src) > cfg.maxInput {
+		z.err = &LimitError{LimitInputSize, cfg.maxInput}
+		z.done = true
+	}
 	return z
+}
+
+// SetForeignContent says whether the adjusted current node is outside the
+// HTML namespace, which makes "<![CDATA[" start a section of character data
+// instead of a bogus comment. A tree builder sets it before each token; the
+// default is false.
+func (z *Tokenizer) SetForeignContent(foreign bool) {
+	if z != nil && z.t != nil {
+		z.t.allowCDATA = foreign
+	}
+}
+
+// Err returns the [*LimitError] that ended the stream early, or nil.
+func (z *Tokenizer) Err() error {
+	if z == nil {
+		return nil
+	}
+	return z.err
 }
 
 // SetState sets the state the tokenizer reads in next.
@@ -128,8 +201,12 @@ func (z *Tokenizer) Next() (Token, bool) {
 		return Token{}, false
 	}
 	z.t.next()
+	if z.t.limit != nil {
+		z.err, z.done = z.t.limit, true
+		return Token{}, false
+	}
 	tk := &z.t.tok
-	out := Token{Start: tk.start, End: tk.end}
+	out := Token{Start: tk.start, End: tk.end, NameStart: tk.nstart, NameEnd: tk.nend}
 	switch tk.kind {
 	case tokEOF:
 		z.done = true
@@ -152,8 +229,24 @@ func (z *Tokenizer) Next() (Token, bool) {
 		out.Name = string(tk.name)
 		out.SelfClosing = tk.selfClosing
 		for i := range tk.attrs {
-			if !tk.attrs[i].dup {
-				out.Attrs = append(out.Attrs, TokenAttr{string(tk.attrs[i].name), string(tk.attrs[i].value)})
+			a := &tk.attrs[i]
+			ta := TokenAttr{Name: string(a.name), Value: string(a.value),
+				Start: a.start, End: a.end, NameStart: a.start, NameEnd: a.nend, ValueStart: a.end, ValueEnd: a.end}
+			switch {
+			case a.quote == '"':
+				ta.Quote = QuoteDouble
+			case a.quote == '\'':
+				ta.Quote = QuoteSingle
+			case a.hasVal:
+				ta.Quote = QuoteUnquoted
+			}
+			if a.hasVal {
+				ta.ValueStart, ta.ValueEnd = a.vstart, a.vend
+			}
+			if a.dup {
+				out.Duplicates = append(out.Duplicates, ta)
+			} else {
+				out.Attrs = append(out.Attrs, ta)
 			}
 		}
 	case tokDoctype:

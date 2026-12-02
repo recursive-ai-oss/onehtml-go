@@ -41,7 +41,7 @@ func TestMediaFeatureContext(t *testing.T) {
 	}
 }
 
-func TestFormStates(t *testing.T) {
+func TestCascadeFormStates(t *testing.T) {
 	for _, c := range []struct {
 		name, html, sel, id string
 		states              func(doc *onehtml.Document) onehtml.FormStates
@@ -91,7 +91,7 @@ func TestFormStates(t *testing.T) {
 			}, black},
 		{"without removes the override", `<style>input:checked{color:red}</style><input id=c type=checkbox>`, "c", "c",
 			func(d *onehtml.Document) onehtml.FormStates {
-				return onehtml.FormStates{}.WithChecked(byID(t, d, "c"), true).Without(byID(t, d, "c"))
+				return onehtml.FormStates{}.WithChecked(byID(t, d, "c"), true).Without(byID(t, d, "c"), onehtml.FormChecked)
 			}, black},
 	} {
 		doc, _ := styled(t, c.html, onehtml.StyleContext{})
@@ -267,7 +267,7 @@ func ExampleComputedStyle_Source() {
 	// margin-left: initial=true selector="" layer=""
 }
 
-func ExampleFormStates() {
+func ExampleStyleContext_forms() {
 	doc, _ := onehtml.Parse(strings.NewReader(`<style>input:checked + label { color: green }</style><input id=c type=checkbox><label id=l>Agree</label>`))
 	c, _ := doc.SelectFirst("#c")
 	l, _ := doc.SelectFirst("#l")

@@ -88,10 +88,6 @@ type StyleContext struct {
 	ColorBits  int
 	Monochrome bool
 
-	// Forms overrides the form state the markup gives (checked, disabled,
-	// indeterminate), for the pseudo-classes that read it.
-	Forms FormStates
-
 	// Focus is the focused element, and FocusSource how it got focus. The
 	// element matches :focus, and it and its ancestors match :focus-within.
 	Focus       Node
@@ -104,6 +100,9 @@ type StyleContext struct {
 	// TargetFragment is the fragment of the document's URL, without "#", which
 	// :target and :target-within read.
 	TargetFragment string
+	// Forms overrides what the markup says about checked, disabled and
+	// indeterminate controls, as the user's changes to a form would.
+	Forms FormStates
 }
 
 func (c *StyleContext) env(scripting bool) cond.Env {
@@ -278,7 +277,7 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 	if ctx.TargetFragment != "" {
 		opts = append(opts, WithTargetFragment(ctx.TargetFragment))
 	}
-	if ctx.Forms.p != nil {
+	if ctx.Forms.Len() > 0 {
 		opts = append(opts, WithFormStates(ctx.Forms))
 	}
 	s.matcher = NewMatcher(opts...)

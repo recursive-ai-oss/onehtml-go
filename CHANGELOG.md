@@ -8,6 +8,22 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- DOM reads: `Node.ChildElements`, `ChildElementCount`, `FirstElementChild`, `LastElementChild`,
+  `NextElementSibling`, `PrevElementSibling`, `DescendantElements`, `TagName`, `ID`, `ClassName`,
+  `Classes`, `HasClass`, `Contains`, `IsConnected`, `RootNode`, `ComparePosition` with
+  `DocumentPosition`, `ElementsByTagName`, `ElementsByTagNameNS`, `ElementsByClassName`,
+  `AttributeNS`, `Document.ElementByID`.
+- Source map: `Attr.QualifiedName`, `Attr.NameSpan`, `Node.DataSpan`, `Node.AnchorSpan` and
+  `Node.Provenance` with the `Provenance` flags (implied, cloned, reparented, attributes merged,
+  self-closing, merged text, synthesized).
+- Parsing: `WithContentType`, `WithDefaultEncoding` and `WithPrescanLimit`;
+  `SniffEncoding` reports the encoding a parse starts with; the limits
+  `MaxFormattingElements`, `MaxTotalAttributes` and `MaxOffsetRuns`;
+  `FragmentContext.InsideForm`, `IntegrationPoint` and `QuirksMode`, and
+  `FragmentContextOf` to take a context from an element; `ParseError.TreeConstruction`.
+- Tokenizer: byte ranges for tag, doctype and processing-instruction names and
+  for every attribute (`TokenAttr.Quote`, `Duplicates`), `SetForeignContent`,
+  `Err`, and `WithLimits` for `NewTokenizer`.
 - Editing: `WithMaxEdits`, `WithMaxInsertedLength` and `WithMaxVerifications`
   for `Rewrite` (and, through `WithRewriteOptions`, `Replay`);
   `RewriteResult.Verifications`, `Changes` and `SheetReports`;
@@ -21,6 +37,14 @@ follows [Semantic Versioning](https://semver.org/).
   `ReadingView.Diff` with `TreeDiff` and `ReadingViewDiff`. Updating rebuilds the tree and reports why.
 - The ARIA role, state and property tables of the tree and the checker now come from one table
   generated from WAI-ARIA 1.3, DPUB-ARIA and Graphics ARIA.
+
+- Editor: `CreateFragment`, `Clone`, `ParseFragment`, `PrependChild`, `RemoveChild`,
+  `ReplaceChild`, `ReplaceChildren` (all or nothing), `SetInnerHTML`, `SetAttributeNS`,
+  `ToggleAttribute`, `AddClass`, `RemoveClass`, `ToggleClass`, `SetStyle` and
+  `RemoveStyle`; fragment nodes insert their children; `EditError.Kind` with
+  `EditKind`; `Document.Edit` takes `WithEditorLimits` (`EditorLimits`).
+  `Change.Classes`, `Change.InlineStyle` (`StyleDelta`) and `Change.InTemplate`;
+  `ChangeSet.Impact` (`StyleImpact`) and `ChangeSet.Merge`.
 
 - Validation: 41 more rules (landmarks, `region`, `skip-link`, headings, lists,
   definition lists, `accesskeys`, `hidden-content`, `server-side-image-map`,
@@ -38,6 +62,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `Editor.InsertBefore` with the node itself as the reference inserts before its next
+  sibling, as the DOM does, instead of refusing. `Commit` publishes a snapshot when edits
+  only made detached nodes, so their handles stay usable.
 - An axe rule's impact, criteria and tags are axe's published ones.
 - SARIF regions count characters of the decoded file (lone CR ends a line, a
   byte order mark is no column), results carry logical locations and
@@ -45,12 +72,25 @@ follows [Semantic Versioning](https://semver.org/).
   `reducedMotion` and `contrast` as media-feature values.
 - The `tabindex` fix is offered only when zero keeps the focus order.
 
+### Changed
+
+- The default `MaxDepth` is 4096 (it was 1024) and counts only open elements;
+  the list of active formatting elements has its own limit,
+  `MaxFormattingElements`, default 1024.
+
 ### Fixed
 
+- The ISO-2022-JP decoder gives half-width katakana, as the Encoding Standard
+  says, and re-reads the byte after an escape that input ends inside. The
+  gb18030 decoder reports input that ends inside a four-byte sequence as one
+  error.
 - `ReadEditFile` refuses an envelope that is not valid UTF-8.
 - A saved `setStyle` with no `important` member keeps the declaration's
   `!important`.
 - Edits inside a synthesized `selectedcontent` clone are invalid.
+- A `selectedcontent` element in a parsed fragment mirrors the selected option, as in a document.
+- The end tag `</html>` after the body is recorded as the html element's end tag; an end tag
+  `</br>` makes a `br` element with no start tag of its own (no start tag span).
 
 ## [1.0.0] - 2026-12-01
 
