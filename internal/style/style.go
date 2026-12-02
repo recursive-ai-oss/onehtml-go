@@ -143,7 +143,7 @@ func (s *Style) add(d *Declaration) {
 		for _, l := range p.leaves(nil) {
 			s.push(l, hentry{d: d, v: d.val})
 		}
-		if !hasGrammar(p) {
+		if keepsText(p) {
 			s.push(p, hentry{d: d, v: d.val}) // read back under its own name
 		}
 		return
@@ -152,7 +152,7 @@ func (s *Style) add(d *Declaration) {
 		for _, l := range p.leaves(nil) {
 			s.push(l, hentry{d: d, v: d.val, pending: true})
 		}
-		if !hasGrammar(p) {
+		if keepsText(p) {
 			// No longhands are known for it: the shorthand reads back the
 			// substituted text under its own name.
 			s.push(p, hentry{d: d, v: d.val, pending: true})
@@ -166,6 +166,9 @@ func (s *Style) add(d *Declaration) {
 	}
 	for _, l := range d.exp {
 		s.push(l.p, hentry{d: d, v: l.v})
+	}
+	if textKept[p.Name()] {
+		s.push(p, hentry{d: d, v: d.val}) // and under its own name, as before it had a grammar
 	}
 }
 

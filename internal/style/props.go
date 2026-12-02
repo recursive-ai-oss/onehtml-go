@@ -25,6 +25,7 @@ type propInfo struct {
 	longhands string // space-separated longhands of a shorthand
 	reset     string // space-separated reset-only longhands
 	kws       string // space-separated keywords, when the value syntax is only keywords
+	logical   string // logical property group, e.g. "margin"
 }
 
 // Prop identifies a known CSS property (not a custom property). The zero value
