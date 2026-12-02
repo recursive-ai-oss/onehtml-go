@@ -162,6 +162,7 @@ type ruleSet struct {
 	layers *layerNode
 	nlayer int
 	order  int32
+	kfs    []*kfRule // @keyframes rules in order of appearance
 
 	byID, byClass, byAttr, byType map[string][]entry
 	pseudo                        map[string][]entry // selectors ending in a pseudo-element, by its name
@@ -434,8 +435,13 @@ func (b *builder) atRule(n int, name string, parent *selector.List, layer *layer
 		inner.scopeList = scopeParent()
 		inner.block(n, inner.scopeList, layer, depth+1)
 		return
+	case "keyframes", "-webkit-keyframes":
+		if parent == nil { // inside a style rule it is not a keyframes rule
+			b.keyframes(n, name == "-webkit-keyframes", layer)
+		}
+		return
 	default:
-		return // @font-face, @keyframes, @page, @property and the like do not style elements
+		return // @font-face, @page, @property and the like do not style elements
 	}
 	if sh.Nodes[n].Block == css.None {
 		return

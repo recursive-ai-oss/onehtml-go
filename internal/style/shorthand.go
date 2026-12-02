@@ -40,7 +40,7 @@ func hasGrammar(p Prop) bool {
 		return true
 	}
 	switch name {
-	case "border-radius", "font", "background":
+	case "border-radius", "font", "background", "animation":
 		return true
 	}
 	return false
@@ -90,6 +90,8 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 		return expandRadius(p, v)
 	case "font":
 		return expandFont(p, v)
+	case "animation":
+		return expandAnimation(p, v)
 	case "background":
 		return expandBackground(p, v)
 	case "all":
