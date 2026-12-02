@@ -1,5 +1,10 @@
 package onehtml
 
+import (
+	"bytes"
+	"encoding/json"
+)
+
 // editOp names an operation of the edit list.
 type editOp uint8
 
@@ -45,8 +50,11 @@ type Edit struct {
 
 	prop      string // property of a style or declaration edit
 	important bool
-	rule      Rule        // target of a stylesheet edit
-	sheet     *Stylesheet // stylesheet of AppendRule
+	// keepImportant leaves the importance an existing declaration has.
+	keepImportant bool
+	meta          json.RawMessage
+	rule          Rule        // target of a stylesheet edit
+	sheet         *Stylesheet // stylesheet of AppendRule
 }
 
 // SetAttribute sets an attribute of an element; see [Editor.SetAttribute].
@@ -105,6 +113,28 @@ func RemoveNode(n Node) Edit { return Edit{op: opRemove, target: n} }
 // property or appends one. !important is kept only when important is true.
 func SetStyle(el Node, property, value string, important bool) Edit {
 	return Edit{op: opSetStyle, target: el, prop: property, text: value, important: important}
+}
+
+// SetStyleKeepImportant is [SetStyle] for a declaration whose importance is
+// not being decided: an existing declaration keeps its !important or lack of
+// it, and a new one is not important. It is what a saved setStyle edit with
+// no "important" member does.
+func SetStyleKeepImportant(el Node, property, value string) Edit {
+	return Edit{op: opSetStyle, target: el, prop: property, text: value, keepImportant: true}
+}
+
+// WithMeta returns the edit carrying an opaque meta value, valid JSON that
+// the library stores and never reads: [NewEditFile] writes it as the saved
+// edit's "meta" member, compact, and [ReplayDetail.Meta] returns it. JSON
+// that does not parse, and null, leave the edit without meta.
+func (x Edit) WithMeta(meta json.RawMessage) Edit {
+	var b bytes.Buffer
+	if json.Compact(&b, meta) != nil || b.String() == "null" {
+		x.meta = nil
+		return x
+	}
+	x.meta = b.Bytes()
+	return x
 }
 
 // RemoveStyle removes every declaration of the property from the style

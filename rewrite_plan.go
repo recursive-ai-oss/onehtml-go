@@ -120,6 +120,13 @@ func (p *planner) planNode(e *Edit) plan {
 	r := &d.nodes[id]
 	pl := plan{home: -1}
 	parent := r.parent
+	// The contents of a selectedcontent element are a clone the parser
+	// keeps in step with the selected option; an edit of them would be
+	// undone by the next update, so the edit goes to the option instead.
+	if p.inSelectedContent(id, e.op) {
+		pl.fail = invalidf("the target is a synthesized copy inside selectedcontent; edit the selected option instead")
+		return pl
+	}
 	switch e.op {
 	case opSetAttribute, opRemoveAttribute, opSetStyle, opRemoveStyle:
 		pl.home = parent
@@ -623,4 +630,25 @@ func bareSafe(v string) bool {
 		}
 	}
 	return true
+}
+
+// inSelectedContent reports whether an edit changes what a selectedcontent
+// element holds: its target lies inside one, or is one and the edit rewrites
+// its children.
+func (p *planner) inSelectedContent(id int32, op editOp) bool {
+	d := p.d
+	isSC := func(x int32) bool { return d.isHTMLEl(x, atom.Selectedcontent) }
+	for a := d.nodes[id].parent; a >= 0; a = d.nodes[a].parent {
+		if isSC(a) {
+			return true
+		}
+	}
+	if !isSC(id) {
+		return false
+	}
+	switch op {
+	case opReplaceText, opPrepend, opAppend, opUnwrap:
+		return true
+	}
+	return false
 }

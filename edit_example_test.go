@@ -81,3 +81,47 @@ func ExampleChangeSet_Affected() {
 	// "<p class=a>"
 	// "<p>two</p>"
 }
+
+// NewEditFile saves in-memory edits as an envelope whose targets are durable;
+// Replay finds them again, here in a copy that has changed, and says how.
+func ExampleNewEditFile() {
+	page := `<div id="a">Hello</div><p>Para</p>`
+	doc, _ := onehtml.ParseBytes([]byte(page))
+	div := doc.Body().FirstChild()
+	file, err := onehtml.NewEditFile(doc, []onehtml.Edit{
+		onehtml.SetAttribute(div, "title", "t").WithMeta([]byte(`{"why": "demo"}`)),
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(file.Edits[0].Target.Locator)
+
+	// The same page with a paragraph added in front: the anchor no longer
+	// holds, the locator and fingerprint still name the one element.
+	later, _ := onehtml.ParseBytes([]byte(`<h1>New</h1>` + page))
+	res := onehtml.Replay(later, file)
+	fmt.Println(res.Outcomes, string(res.Document))
+	d := res.Details[0]
+	fmt.Println(d.UsedAnchor, d.PathMatched, d.Node.Name(), string(d.Meta))
+	// Output:
+	// #a
+	// [applied] <h1>New</h1><div id="a" title="t">Hello</div><p>Para</p>
+	// false false div {"why":"demo"}
+}
+
+// Locators name one element durably; Verify checks a selector names exactly
+// one, and fingerprints compare what an element looked like.
+func ExampleLocatorIndex_Verify() {
+	doc, _ := onehtml.ParseBytes([]byte(`<div id="a"><p>x</p><p>y</p></div>`))
+	p := doc.Body().FirstChild().FirstChild()
+	ix := onehtml.NewLocatorIndex(doc)
+	loc, _ := ix.Locator(p)
+	fmt.Println(loc, ix.Verify(p, loc), ix.Verify(p, "p"))
+	m := onehtml.ElementFingerprint(p).Compare(onehtml.ElementFingerprint(p.NextSibling()))
+	fmt.Println(m.TagAndAttributes, m.Text, m.Path)
+	fmt.Println(onehtml.IsGeneratedName("css-1x2y3z"), onehtml.IsGeneratedName("nav-link"))
+	// Output:
+	// #a > p:nth-of-type(1) true false
+	// true false false
+	// true false
+}
