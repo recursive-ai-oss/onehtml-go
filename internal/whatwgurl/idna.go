@@ -21,6 +21,17 @@ func domainToASCII(s string) (string, bool) {
 			continue
 		case r == 0x3002 || r == 0xFF0E || r == 0xFF61:
 			sb.WriteByte('.')
+		case r >= 0x1D400 && r <= 0x1D6A3:
+			// Mathematical alphanumerics fold to plain letters, 52 to a
+			// style: capitals first, then small ones.
+			k := (r - 0x1D400) % 52
+			if k < 26 {
+				sb.WriteRune('a' + k)
+			} else {
+				sb.WriteRune('a' + k - 26)
+			}
+		case r >= 0x1D7CE && r <= 0x1D7FF:
+			sb.WriteRune('0' + (r-0x1D7CE)%10)
 		case r >= 0xFF01 && r <= 0xFF5E:
 			sb.WriteRune(lowerASCII(r - 0xFEE0))
 		case r < 0x80:

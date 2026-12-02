@@ -518,11 +518,7 @@ func (t *AXTree) computeRole(n onehtml.Node, named func() bool) roleInfo {
 	switch exp {
 	case "":
 		ri.role, ri.chrome = impl, chrome
-		before := ri
 		ri = t.adjustContext(n, ri)
-		if ri.role != before.role && (ri.role == "none" || ri.role == "") {
-			ri.origin = RoleInheritedPresentational
-		}
 		// img with an empty alt but a name stays an image.
 		if n.Is("img") && impl == "none" {
 			if lb, ok := n.Get("aria-labelledby"); ok && t.refersToElement(lb) {
@@ -608,6 +604,7 @@ func (t *AXTree) adjustContext(n onehtml.Node, ri roleInfo) roleInfo {
 			case "list", "generic", "":
 			default:
 				ri.role, ri.chrome = "none", ""
+				ri.origin = RoleInheritedPresentational
 			}
 			break
 		}
@@ -625,6 +622,7 @@ func (t *AXTree) adjustContext(n onehtml.Node, ri roleInfo) roleInfo {
 		}
 	case "td", "th", "tr", "tbody", "thead", "tfoot":
 		if tab := nearestTable(n); tab.Valid() && t.roles[tab.Index()].role == "none" {
+			ri.origin = RoleInheritedPresentational
 			switch n.Name() {
 			case "td", "th":
 				ri.role, ri.chrome = "generic", ""

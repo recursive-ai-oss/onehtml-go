@@ -380,6 +380,9 @@ func (t *AXTree) computeDiagnostics() []Diagnostic {
 		}
 		idx := int32(n.Index())
 		id := t.byDOM[idx]
+		for _, d := range t.ElementRole(n).Diagnostics {
+			add("role", n, d.Attribute)
+		}
 		for _, ra := range relationAttrs {
 			switch ra.kind {
 			case "controls", "details", "errormessage", "flowto", "activedescendant":
@@ -390,21 +393,14 @@ func (t *AXTree) computeDiagnostics() []Diagnostic {
 			if !ok {
 				continue
 			}
-			kind := ""
 			for i, ref := range fields(v) {
 				if i >= t.cfg.maxIDRefs {
 					break
 				}
-				tg, found := t.ids[ref]
-				switch {
-				case !found:
-					kind = "role"
-				case t.byDOM[tg] < 0 && kind == "":
-					kind = "broken-id-reference"
+				if tg, found := t.ids[ref]; found && t.byDOM[tg] < 0 {
+					add("broken-id-reference", n, ra.attr)
+					break
 				}
-			}
-			if kind != "" {
-				add(kind, n, ra.attr)
 			}
 		}
 		if l, ok := n.Get("list"); ok && n.Is("input") {
