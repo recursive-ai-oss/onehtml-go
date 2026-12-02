@@ -28,7 +28,7 @@ func init() {
 		func(p *Page, r *Reporter) {
 			askAboutLinks(p, r, "Check that the name of this link alone describes its purpose.")
 		})
-	register(spec{id: "image-name-descriptive", act: "qt1vmo", crit: "1.1.1", impact: Minor, tags: "cat.text-alternatives", needs: NeedsPerson,
+	register(spec{id: "image-name-descriptive", act: "qt1vmo", crit: "1.1.1", impact: Moderate, tags: "cat.text-alternatives", needs: NeedsPerson,
 		desc: "The name of an image describes what the image shows.",
 		help: "Make the image's text alternative describe the image.", noFix: "a text alternative is content"},
 		ruleImageDescriptive)

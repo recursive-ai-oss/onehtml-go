@@ -79,7 +79,7 @@ func ruleAriaValidAttr(p *Page, r *Reporter) {
 		}
 		res := r.Failed(n, "The element has an aria- attribute that WAI-ARIA does not define.", fs...)
 		for _, name := range bad {
-			res.Suggest("Remove the undefined attribute "+name+".", onehtml.RemoveAttribute(n, name))
+			res.suggestRemoveAttribute("Remove the undefined attribute "+name+".", n, name)
 		}
 	}
 }
@@ -430,7 +430,7 @@ func ruleAriaConditional(p *Page, r *Reporter) {
 				r.Passed(n, "aria-checked agrees with the checked attribute.")
 			} else {
 				r.Failed(n, "aria-checked disagrees with the checked attribute.", Finding{Attribute: "aria-checked", Value: v}).
-					Suggest("Remove aria-checked; the native state is the one assistive technology reports.", onehtml.RemoveAttribute(n, "aria-checked"))
+					suggestRemoveAttribute("Remove aria-checked; the native state is the one assistive technology reports.", n, "aria-checked")
 			}
 		}
 	}
@@ -507,7 +507,7 @@ func ruleAriaDeprecated(p *Page, r *Reporter) {
 		case "directory":
 			res := r.Failed(n, "The role directory is deprecated; WAI-ARIA 1.2 names list as its replacement.", Finding{Attribute: "role", Value: attrOr(n, "role")})
 			if fl := fields(attrOr(n, "role")); len(fl) == 1 {
-				res.Suggest("Replace the role directory with list.", onehtml.SetAttribute(n, "role", "list"))
+				res.suggestSetAttribute("Replace the role directory with list.", n, "role", "list")
 			}
 		case "doc-biblioentry", "doc-endnote":
 			r.Failed(n, "The role "+role+" is deprecated.", Finding{Attribute: "role", Value: attrOr(n, "role")})
@@ -524,7 +524,7 @@ func ruleAriaHiddenBody(p *Page, r *Reporter) {
 	}
 	if v, ok := b.Get("aria-hidden"); ok && eqFold(trim(v), "true") {
 		r.Failed(b, "The body element is aria-hidden.", Finding{Attribute: "aria-hidden", Value: v}).
-			Suggest("Remove aria-hidden from the body.", onehtml.RemoveAttribute(b, "aria-hidden"))
+			suggestRemoveAttribute("Remove aria-hidden from the body.", b, "aria-hidden")
 		return
 	}
 	r.Passed(b, "The body is not aria-hidden.")

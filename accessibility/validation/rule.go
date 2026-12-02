@@ -243,6 +243,17 @@ type Finding struct {
 type Suggestion struct {
 	Description string
 	Edit        onehtml.Edit
+
+	// saved says what the edit does in the edit format's terms, when the
+	// library built it (attribute edits); exports write it into the envelope.
+	saved *savedEdit
+}
+
+// savedEdit is an attribute edit in the form the edit format saves it.
+type savedEdit struct {
+	target      onehtml.Node
+	name, value string
+	remove      bool
 }
 
 // Result is one outcome of one rule on one target.
@@ -269,6 +280,9 @@ type Result struct {
 	// FactsMissing names them.
 	NeedsRender  bool
 	FactsMissing []string
+	// FactsUsed names the rendered facts the verdict rests on; empty for a
+	// verdict from markup and styles alone.
+	FactsUsed []string
 	// BlocksTask is set when the target is focusable, has a widget role or
 	// sits inside a form or dialog: the problem can stand between a person and
 	// a task. TaskReason is "interactive", "form" or "dialog".
@@ -347,5 +361,24 @@ func (res *Result) InAspect(a string) *Result {
 		return nil
 	}
 	res.Aspect = a
+	return res
+}
+
+// suggestSetAttribute attaches the edit that sets an attribute, in a form the
+// exports can also save.
+func (res *Result) suggestSetAttribute(description string, el onehtml.Node, name, value string) *Result {
+	if res == nil {
+		return nil
+	}
+	res.Suggested = append(res.Suggested, Suggestion{description, onehtml.SetAttribute(el, name, value), &savedEdit{el, name, value, false}})
+	return res
+}
+
+// suggestRemoveAttribute attaches the edit that removes an attribute.
+func (res *Result) suggestRemoveAttribute(description string, el onehtml.Node, name string) *Result {
+	if res == nil {
+		return nil
+	}
+	res.Suggested = append(res.Suggested, Suggestion{description, onehtml.RemoveAttribute(el, name), &savedEdit{el, name, "", true}})
 	return res
 }

@@ -38,6 +38,13 @@ func (s spec) info() Info {
 	}
 	i.Criteria = strings.Fields(s.crit)
 	i.Tags = strings.Fields(s.tags)
+	// An axe rule's impact, criteria and tags are axe's published ones, so a
+	// result labelled with the axe id means the same as axe's.
+	if a, ok := LookupAxeRule(s.id); ok && s.axe {
+		i.Impact = a.Impact
+		i.Criteria = a.Criteria()
+		i.Tags = append([]string(nil), a.Tags...)
+	}
 	if i.NoFixReason == "" && i.Fix == "" {
 		i.NoFixReason = "the correct value depends on the content"
 	}
@@ -702,16 +709,47 @@ func ruleDuplicateAttr(p *Page, r *Reporter) {
 }
 
 func ruleTabindex(p *Page, r *Reporter) {
+	// Setting a positive tabindex to 0 moves the element from the front of the
+	// focus order to its place in document order. That is a judgement-free fix
+	// only when the order stays the same for the whole page; otherwise the
+	// author has to decide.
+	safe := tabindexZeroKeepsOrder(p)
 	for _, n := range p.ElementList() {
 		if t, ok := tabIndex(n); ok {
 			if t > 0 {
-				r.Failed(n, "The element has a tabindex above zero.", Finding{Attribute: "tabindex", Value: attrOr(n, "tabindex")}).
-					Suggest("Set tabindex to 0.", onehtml.SetAttribute(n, "tabindex", "0"))
+				res := r.Failed(n, "The element has a tabindex above zero.", Finding{Attribute: "tabindex", Value: attrOr(n, "tabindex")})
+				if safe {
+					res.suggestSetAttribute("Set tabindex to 0.", n, "tabindex", "0")
+				}
 			} else {
 				r.Passed(n, "The tabindex is not above zero.")
 			}
 		}
 	}
+}
+
+// tabindexZeroKeepsOrder reports whether the sequential focus order is the
+// same as document order once every positive tabindex is 0: the elements with
+// a positive tabindex must already come first in document order, in
+// ascending tabindex order (HTML "sequential focus navigation order").
+func tabindexZeroKeepsOrder(p *Page) bool {
+	last := 0
+	seenZero := false
+	for _, n := range p.ElementList() {
+		if !p.TabStop(n) {
+			continue
+		}
+		t, _ := tabIndex(n)
+		if t > 0 {
+			if seenZero || t < last {
+				return false
+			}
+			last = t
+		} else {
+			seenZero = true
+		}
+	}
+	return true
 }
 
 func obsolete(p *Page, r *Reporter, name string) {

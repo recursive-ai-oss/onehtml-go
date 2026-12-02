@@ -20,6 +20,10 @@ type ReplayResult struct {
 	Sheets map[string][]byte
 	// Ranges lists the rewritten regions of the document.
 	Ranges []EditedRange
+	// Edits are the saved edits resolved against the document, in order, when
+	// every edit resolved. Pass them to [Document.Apply] to get the edited
+	// document and its [ChangeSet], for example to re-check it incrementally.
+	Edits []Edit
 }
 
 // Applied reports whether every edit applied.
@@ -111,6 +115,7 @@ func Replay(d *Document, f *EditFile, opts ...ReplayOption) *ReplayResult {
 		return res
 	}
 	res.Document, res.Ranges = rw.Document, rw.Ranges
+	res.Edits = edits
 	res.Sheets = map[string][]byte{}
 	for _, s := range sheets {
 		if b, ok := rw.Sheets[s]; ok {

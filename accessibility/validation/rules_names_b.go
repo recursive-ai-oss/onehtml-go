@@ -1,0 +1,484 @@
+package validation
+
+import (
+	"strings"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// Rules for roles that need names, labels, redundant text, tables and the
+// roles ARIA in HTML allows.
+
+func init() {
+	const nameHelp = "Give the element an accessible name: text content, aria-label or aria-labelledby."
+	for _, r := range []struct{ id, role string }{
+		{"aria-meter-name", "meter"}, {"aria-progressbar-name", "progressbar"}, {"aria-tab-name", "tab"},
+		{"aria-tooltip-name", "tooltip"}, {"aria-treeitem-name", "treeitem"},
+	} {
+		role := r.role
+		registerNamed(spec{id: r.id, axe: true, desc: "An element with the " + role + " role has an accessible name.", help: nameHelp, noFix: "a name is content"},
+			func(n onehtml.Node, got string) bool { return explicitRole(n) == role && got == role })
+	}
+	register(spec{id: "aria-text", axe: true, desc: "An element with the text role has no focusable descendants.",
+		help: "Remove the focusable content, or the text role.", noFix: "the right change depends on what the author meant"}, ruleAriaText)
+	register(spec{id: "aria-braille-equivalent", axe: true, needs: NeedsPerson, desc: "Braille attributes have the label or description they stand in for.",
+		help: "Give the element a name for aria-braillelabel and an aria-roledescription for aria-brailleroledescription.", noFix: "the text is content"}, ruleBraille)
+	register(spec{id: "aria-allowed-role", axe: true, desc: "The role attribute holds a role ARIA in HTML allows on the element.",
+		help: "Use a role the element allows, or a different element.", noFix: "a different role changes what the element means"}, ruleAllowedRole)
+	register(spec{id: "label-title-only", axe: true, desc: "A form field is not named by its title or description alone.",
+		help: "Give the field a visible label.", noFix: "a label is content"}, ruleLabelTitleOnly)
+	register(spec{id: "form-field-multiple-labels", axe: true, needs: NeedsPerson, desc: "A form field has at most one label element.",
+		help: "Use one label element for the field.", noFix: "which text to keep is content"}, ruleMultipleLabels)
+	register(spec{id: "image-redundant-alt", axe: true, desc: "Alternative text does not repeat the text next to the image.",
+		help: "Give the image an empty alt, or reword it.", noFix: "which wording to keep depends on what the image shows"}, ruleRedundantAlt)
+	register(spec{id: "scope-attr-valid", axe: true, desc: "The scope attribute is used on th elements with a valid value.",
+		help: "Use scope only on th, with row, col, rowgroup or colgroup.", fixText: "remove an invalid scope value from a th"}, ruleScopeValid)
+	register(spec{id: "table-duplicate-name", axe: true, desc: "A table's summary does not repeat its caption.",
+		help: "Remove the summary or reword it.", noFix: "either could be the one to reword"}, ruleTableDuplicateName)
+	register(spec{id: "table-fake-caption", axe: true, desc: "A table uses a caption element for its caption.",
+		help: "Move the text of the first cell into a caption element.", noFix: "whether the cell is a title is a judgement"}, ruleTableFakeCaption)
+	register(spec{id: "td-has-header", axe: true, desc: "Data cells of a large table have headers.",
+		help: "Mark the headers of the table with th elements.", noFix: "which cells head the data is content"}, ruleTDHasHeader)
+	register(spec{id: "empty-table-header", axe: true, desc: "Table headers have text.",
+		help: "Give the header text, or use a data cell.", noFix: "header text is content"}, ruleEmptyTableHeader)
+}
+
+func ruleAriaText(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		if explicitRole(n) != "text" || !p.Exposed(n) {
+			continue
+		}
+		bad := false
+		for d := range n.Descendants() {
+			if d.IsElement() && p.Focusable(d) {
+				bad = true
+				break
+			}
+		}
+		if bad {
+			r.Failed(n, "The element with the text role has a focusable descendant.")
+		} else {
+			r.Passed(n, "The element with the text role has no focusable descendants.")
+		}
+	}
+}
+
+func ruleBraille(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		bl, hasBL := n.Get("aria-braillelabel")
+		_, hasBR := n.Get("aria-brailleroledescription")
+		if (!hasBL && !hasBR) || !p.Exposed(n) {
+			continue
+		}
+		problem := ""
+		if hasBL && nonBlank(bl) && trim(p.Tree().Name(n)) == "" {
+			problem = "aria-braillelabel"
+		}
+		if hasBR && !nonBlank(attrOr(n, "aria-roledescription")) {
+			problem = "aria-brailleroledescription"
+		}
+		if problem != "" {
+			r.CantTell(n, "The braille attribute has nothing to stand in for.")
+		} else {
+			r.Passed(n, "The braille attributes have the text they stand in for.")
+		}
+	}
+}
+
+// ---- aria-allowed-role -----------------------------------------------------
+
+func inputRowKey(n onehtml.Node) string {
+	t := inputType(n)
+	_, list := n.Get("list")
+	switch t {
+	case "text":
+		if list {
+			return "input type=text, search, tel, url, email, or with a missing or invalid type, with a list attribute"
+		}
+		return "input type=text or with a missing or invalid type, with no list attribute"
+	case "search", "tel", "url", "email":
+		if list {
+			return "input type=text, search, tel, url, email, or with a missing or invalid type, with a list attribute"
+		}
+		if t == "search" || t == "tel" {
+			return "input type=" + t + ", with no list attribute"
+		}
+		return "input type=" + t + " with no list attribute"
+	}
+	return "input type=" + t
+}
+
+func rowKey(p *Page, n onehtml.Node) string {
+	switch name := n.Name(); name {
+	case "a", "area":
+		if n.Has("href") {
+			return name + " with href"
+		}
+		return name + " without href"
+	case "h1", "h2", "h3", "h4", "h5", "h6":
+		return "h1 to h6"
+	case "input":
+		return inputRowKey(n)
+	case "img":
+		if alt, ok := n.Get("alt"); ok && alt == "" || trim(p.Tree().Name(n)) == "" {
+			return "img with empty alt and no accessible name"
+		}
+		return "img"
+	default:
+		if strings.Contains(name, "-") {
+			return ""
+		}
+		return name
+	}
+}
+
+// allowedRolesOf returns the roles ARIA in HTML allows on the element, any
+// being every role. ok is false for an element with no row in the table.
+func allowedRolesOf(p *Page, n onehtml.Node) (roles []string, any, ok bool) {
+	key := rowKey(p, n)
+	a, found := allowedRoles[key]
+	if !found || key == "" {
+		return nil, false, false
+	}
+	roles = fields(a.roles)
+	if !a.context {
+		return roles, a.any, true
+	}
+	par := n.Parent()
+	switch n.Name() {
+	case "li":
+		switch {
+		case par.Is("ul") || par.Is("ol") || par.Is("menu"):
+			if pr := explicitRole(par); pr == "" || pr == "list" {
+				return []string{"listitem"}, false, true
+			}
+			return nil, true, true
+		}
+		// Outside a list an li may take the roles of list contents.
+		return fields("listitem menuitem menuitemcheckbox menuitemradio option none presentation radio separator tab treeitem"), false, true
+	case "div":
+		if par.Is("dl") {
+			return []string{"none", "presentation"}, false, true
+		}
+		return nil, true, true
+	case "figure":
+		for c := range n.Children() {
+			if c.Is("figcaption") {
+				return []string{"figure", "doc-example"}, false, true
+			}
+		}
+		return nil, true, true
+	case "td", "th", "tr":
+		for a := range n.Ancestors() {
+			if a.Is("table") {
+				switch roleOf(a) {
+				case "table", "grid", "treegrid":
+					switch n.Name() {
+					case "td":
+						return []string{"cell", "gridcell"}, false, true
+					case "th":
+						return []string{"columnheader", "rowheader", "cell", "gridcell"}, false, true
+					}
+					return []string{"row"}, false, true
+				}
+				break
+			}
+		}
+		return nil, true, true
+	case "label":
+		if c := labelControl(p, n); c.Valid() {
+			return nil, false, true
+		}
+		return nil, true, true
+	case "summary":
+		if par.Is("details") {
+			for c := range par.Children() {
+				if c.Is("summary") {
+					if c == n {
+						return nil, false, true
+					}
+					break
+				}
+			}
+		}
+		return nil, true, true
+	}
+	return nil, false, false
+}
+
+func ruleAllowedRole(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		role := explicitRole(n)
+		if role == "" || n.Namespace() != onehtml.HTML || !p.Exposed(n) {
+			continue
+		}
+		roles, any, ok := allowedRolesOf(p, n)
+		if !ok {
+			continue
+		}
+		allowed := any || role == nativeRole(n) || inList(roles, role)
+		if n.Is("header") && role == "banner" && !inSectioning(n) {
+			allowed = true
+		}
+		if n.Is("footer") && role == "contentinfo" && !inSectioning(n) {
+			allowed = true
+		}
+		if allowed {
+			r.Passed(n, "The role is allowed on the element.")
+		} else {
+			r.Failed(n, "The role is not allowed on the element.", Finding{Attribute: "role", Value: role})
+		}
+	}
+}
+
+// ---- labels ------------------------------------------------------------------
+
+// labelCounts maps each labelable element to the number of label elements
+// that label it (HTML "labeled controls").
+func labelCounts(p *Page) map[onehtml.Node]int {
+	m := map[onehtml.Node]int{}
+	for _, n := range p.ElementList() {
+		if n.Is("label") && n.Namespace() == onehtml.HTML {
+			if c := labelControl(p, n); c.Valid() {
+				m[c]++
+			}
+		}
+	}
+	return m
+}
+
+func formField(n onehtml.Node) bool {
+	switch n.Name() {
+	case "select", "textarea":
+		return n.Namespace() == onehtml.HTML
+	case "input":
+		switch inputType(n) {
+		case "hidden", "button", "submit", "reset", "image":
+			return false
+		}
+		return n.Namespace() == onehtml.HTML
+	}
+	return false
+}
+
+func ruleLabelTitleOnly(p *Page, r *Reporter) {
+	counts := labelCounts(p)
+	for _, n := range p.ElementList() {
+		if !formField(n) || !p.Exposed(n) {
+			continue
+		}
+		named := counts[n] > 0 || nonBlank(attrOr(n, "aria-label")) || nonBlank(attrOr(n, "aria-labelledby"))
+		switch {
+		case named:
+			r.Passed(n, "The field has a label.")
+		case nonBlank(attrOr(n, "title")) || nonBlank(attrOr(n, "aria-describedby")):
+			r.Failed(n, "The field is named only by its title or description.")
+		}
+	}
+}
+
+func ruleMultipleLabels(p *Page, r *Reporter) {
+	counts := labelCounts(p)
+	for _, n := range p.ElementList() {
+		if !formField(n) || !p.Exposed(n) || counts[n] == 0 {
+			continue
+		}
+		if counts[n] > 1 {
+			r.CantTell(n, "The field has more than one label.")
+		} else {
+			r.Passed(n, "The field has one label.")
+		}
+	}
+}
+
+func ruleRedundantAlt(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		if !n.Is("img") || !p.Exposed(n) {
+			continue
+		}
+		alt := attrOr(n, "alt")
+		if !nonBlank(alt) {
+			continue
+		}
+		var box onehtml.Node
+		for a := range n.Ancestors() {
+			if a.Is("a") && a.Has("href") || a.Is("button") || a.Is("p") || a.Is("li") || a.Is("td") || a.Is("th") ||
+				explicitRole(a) == "link" || explicitRole(a) == "button" {
+				box = a
+				break
+			}
+		}
+		if !box.Valid() {
+			continue
+		}
+		if foldName(box.TextContent()) == foldName(alt) {
+			r.Failed(n, "The alternative text repeats the text next to the image.", Finding{Attribute: "alt", Value: alt})
+		} else {
+			r.Passed(n, "The alternative text adds to the text next to the image.")
+		}
+	}
+}
+
+// ---- tables ------------------------------------------------------------------
+
+func ruleScopeValid(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		v, ok := n.Get("scope")
+		if !ok || n.Namespace() != onehtml.HTML {
+			continue
+		}
+		val := lower(trim(v))
+		valid := val == "row" || val == "col" || val == "rowgroup" || val == "colgroup"
+		if n.Is("th") && valid {
+			r.Passed(n, "The scope attribute is valid.")
+			continue
+		}
+		res := r.Failed(n, "The scope attribute is not valid here.", Finding{Attribute: "scope", Value: v})
+		// An invalid value on a th is read as no scope (HTML th element), so
+		// removing it changes nothing; a scope on another element needs a decision.
+		if n.Is("th") {
+			res.suggestRemoveAttribute("Remove the invalid scope value.", n, "scope")
+		}
+	}
+}
+
+func ruleTableDuplicateName(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		if !n.Is("table") || !p.Exposed(n) {
+			continue
+		}
+		sum := foldName(attrOr(n, "summary"))
+		capt := ""
+		for c := range n.Children() {
+			if c.Is("caption") {
+				capt = foldName(c.TextContent())
+				break
+			}
+		}
+		if sum != "" && capt != "" && sum == capt {
+			r.Failed(n, "The table's summary repeats its caption.")
+		} else {
+			r.Passed(n, "The table's summary does not repeat its caption.")
+		}
+	}
+}
+
+func (g *tableGrid) columns() int {
+	c := 0
+	for _, cell := range g.cells {
+		c = max(c, cell.c1)
+	}
+	return c
+}
+
+func ruleTableFakeCaption(p *Page, r *Reporter) {
+	for _, g := range scanGrids(p) {
+		if !g.root.Is("table") || !p.Exposed(g.root) {
+			continue
+		}
+		hasCaption := false
+		for c := range g.root.Children() {
+			if c.Is("caption") {
+				hasCaption = true
+			}
+		}
+		cols := g.columns()
+		fake := false
+		if !hasCaption && g.rows >= 2 && cols >= 2 {
+			var first []*gridCell
+			for _, c := range g.cells {
+				if c.r0 == 0 {
+					first = append(first, c)
+				}
+			}
+			fake = len(first) == 1 && first[0].el.Is("td") && first[0].c1-first[0].c0 >= cols && nonBlank(first[0].el.TextContent())
+		}
+		if fake {
+			r.Failed(g.root, "The first cell of the table acts as its caption.")
+		} else {
+			r.Passed(g.root, "The table has no cell acting as its caption.")
+		}
+	}
+}
+
+func cellHasContent(n onehtml.Node) bool {
+	if nonBlank(n.TextContent()) {
+		return true
+	}
+	for d := range n.Descendants() {
+		if d.IsElement() && (regionContentElement(d) || d.Is("svg") || d.Is("button")) {
+			return true
+		}
+	}
+	return false
+}
+
+func ruleTDHasHeader(p *Page, r *Reporter) {
+	for _, g := range scanGrids(p) {
+		if !g.root.Is("table") || roleOf(g.root) != "table" || !p.Exposed(g.root) || len(g.cells) == 0 {
+			continue
+		}
+		cols := g.columns()
+		if g.rows < 3 || cols < 3 {
+			continue
+		}
+		ids := map[string]*gridCell{}
+		for _, c := range g.cells {
+			if id, ok := c.el.Get("id"); ok && id != "" && ids[id] == nil {
+				ids[id] = c
+			}
+		}
+		bad := false
+		for _, c := range g.cells {
+			if c.role != "cell" && c.role != "gridcell" || !c.el.Is("td") || !cellHasContent(c.el) {
+				continue
+			}
+			has := false
+			if len(c.headerIDs) > 0 {
+				for _, id := range c.headerIDs {
+					if t := ids[id]; t != nil && t != c {
+						has = true
+					}
+				}
+			} else {
+				for _, h := range g.cells {
+					switch {
+					case h.role == "columnheader" && h.r1 <= c.r0 && h.c0 < c.c1 && c.c0 < h.c1:
+						has = true
+					case h.role == "rowheader" && h.c1 <= c.c0 && h.r0 < c.r1 && c.r0 < h.r1:
+						has = true
+					}
+					if has {
+						break
+					}
+				}
+			}
+			if !has {
+				bad = true
+				break
+			}
+		}
+		if bad {
+			r.Failed(g.root, "A data cell of the table has no header.")
+		} else {
+			r.Passed(g.root, "Every data cell of the table has a header.")
+		}
+	}
+}
+
+func ruleEmptyTableHeader(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		if !p.Exposed(n) {
+			continue
+		}
+		role := roleOf(n)
+		if role != "columnheader" && role != "rowheader" {
+			continue
+		}
+		if !nonBlank(n.TextContent()) {
+			r.Failed(n, "The table header has no text.")
+		} else {
+			r.Passed(n, "The table header has text.")
+		}
+	}
+}
