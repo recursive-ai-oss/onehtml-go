@@ -17,6 +17,10 @@ follows [Semantic Versioning](https://semver.org/).
 - Locators: `LocatorIndex.Verify`, `Fingerprint.Compare`, `Fingerprint.PathText`,
   `NormalizeText`, `IsGeneratedName`, and `accessibility.Node.Locator`.
   Text and comment targets carry an anchor.
+- Accessibility: `AXTree.Update`, `AXTree.WithContext` and `UpdateInfo`; `AXTree.Diff` and
+  `ReadingView.Diff` with `TreeDiff` and `ReadingViewDiff`. Updating rebuilds the tree and reports why.
+- The ARIA role, state and property tables of the tree and the checker now come from one table
+  generated from WAI-ARIA 1.3, DPUB-ARIA and Graphics ARIA.
 
 ### Fixed
 

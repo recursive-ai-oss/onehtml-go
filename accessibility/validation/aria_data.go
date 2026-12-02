@@ -1,10 +1,13 @@
 package validation
 
-import "strings"
+import (
+	"recursiveai.org/go/onehtml/internal/aria"
+)
 
-// ARIA data: WAI-ARIA 1.2 roles with the DPUB-ARIA and Graphics-ARIA
-// modules, and the states and properties with their value types. The tables
-// are written out as compact text and read once at start-up.
+// ARIA data comes from the generated WAI-ARIA taxonomy (internal/aria): the
+// roles with their required and supported attributes, and each attribute's
+// value type and tokens. The overrides below are where the checker follows
+// WAI-ARIA 1.2 and the ACT rules over the 1.3 draft.
 
 type attrKind uint8
 
@@ -29,177 +32,28 @@ type attrDef struct {
 
 var attrDefs = map[string]*attrDef{}
 
+var kindOf = map[string]attrKind{"boolean": kBool, "booleanUndefined": kBoolU, "tristate": kTri, "idref": kID,
+	"idrefList": kIDs, "integer": kInt, "number": kNum, "string": kString, "token": kToken, "tokenList": kTokens}
+
 func init() {
-	def := func(names string, k attrKind, global bool, vals string) {
-		for _, n := range strings.Fields(names) {
-			d := &attrDef{kind: k, global: global}
-			if vals != "" {
-				d.values = strings.Split(vals, "|")
-			}
-			attrDefs["aria-"+n] = d
+	for _, p := range aria.Properties() {
+		d := &attrDef{kind: kindOf[p.Type], global: p.Global}
+		if d.kind == kToken || d.kind == kTokens {
+			d.values = p.Tokens
 		}
+		attrDefs[p.Name] = d
 	}
-	// Global states and properties (ARIA 1.2 section 6.4; the deprecated ones
-	// stay global in 1.2).
-	def("atomic busy", kBool, true, "")
-	def("disabled", kBool, true, "")
-	def("hidden", kBoolU, true, "")
-	def("controls describedby flowto labelledby owns", kIDs, true, "")
-	def("details errormessage", kID, true, "")
-	def("label roledescription keyshortcuts description braillelabel brailleroledescription", kString, true, "")
-	def("current", kToken, true, "page|step|location|date|time|true|false")
-	def("haspopup", kToken, true, "false|true|menu|listbox|tree|grid|dialog")
-	def("invalid", kToken, true, "grammar|false|spelling|true")
-	def("live", kToken, true, "assertive|off|polite")
-	def("relevant", kTokens, true, "additions|all|removals|text")
-	def("dropeffect", kTokens, true, "copy|execute|link|move|none|popup")
-	def("grabbed", kBoolU, true, "")
-	// Role-specific.
-	def("expanded selected", kBoolU, false, "")
-	def("checked pressed", kTri, false, "")
-	def("modal multiline multiselectable readonly required", kBool, false, "")
-	def("autocomplete", kToken, false, "inline|list|both|none")
-	def("orientation", kToken, false, "horizontal|undefined|vertical")
-	def("sort", kToken, false, "ascending|descending|none|other")
-	def("colcount colindex colspan level posinset rowcount rowindex rowspan setsize", kInt, false, "")
-	def("valuemax valuemin valuenow", kNum, false, "")
-	def("placeholder valuetext", kString, false, "")
-	def("activedescendant", kID, false, "")
+	// The 1.3 draft makes these two lists of IDs and drops the deprecated
+	// states from the global ones; 1.2 (which the ACT rules follow) keeps
+	// them single, global and valid.
+	attrDefs["aria-details"].kind = kID
+	attrDefs["aria-errormessage"].kind = kID
+	for _, n := range []string{"disabled", "errormessage", "haspopup", "invalid"} {
+		attrDefs["aria-"+n].global = true
+	}
+	// "additions text" is one token of 1.3's list, not two.
+	attrDefs["aria-relevant"].values = []string{"additions", "all", "removals", "text"}
 }
-
-// Roles: name -> "supported attributes ! required attributes". An entry in
-// roleSuper adds the superclass's attributes. Abstract roles are listed
-// separately: they are not valid values of the role attribute.
-var roleText = `alert
-alertdialog
-application activedescendant expanded
-article posinset setsize
-banner
-blockquote
-button expanded pressed
-caption
-cell colindex colspan rowindex rowspan
-checkbox readonly required ! checked
-code
-columnheader colindex colspan expanded readonly required rowindex rowspan selected sort
-combobox activedescendant autocomplete haspopup readonly required orientation ! controls expanded
-complementary
-contentinfo
-definition
-deletion
-dialog
-directory
-document
-emphasis
-feed
-figure
-form
-generic
-grid activedescendant colcount multiselectable readonly rowcount
-gridcell colindex colspan expanded readonly required rowindex rowspan selected
-group activedescendant
-heading level ! level
-img
-insertion
-link expanded
-list
-listbox activedescendant expanded multiselectable orientation readonly required
-listitem level posinset setsize
-log
-main
-marquee
-math
-menu activedescendant orientation
-menubar activedescendant orientation
-menuitem expanded posinset setsize
-menuitemcheckbox expanded posinset setsize ! checked
-menuitemradio expanded posinset setsize ! checked
-meter valuemax valuemin valuetext ! valuenow
-navigation
-none
-note
-option checked posinset selected setsize
-paragraph
-presentation
-progressbar valuemax valuemin valuenow valuetext
-radio posinset setsize ! checked
-radiogroup activedescendant orientation readonly required
-region
-row activedescendant colindex expanded level posinset rowindex selected setsize
-rowgroup
-rowheader colindex colspan expanded readonly required rowindex rowspan selected sort
-scrollbar orientation valuemax valuemin valuetext ! controls valuenow
-search
-searchbox activedescendant autocomplete multiline placeholder readonly required
-separator orientation valuemax valuemin valuenow valuetext
-slider orientation readonly valuemax valuemin valuetext ! valuenow
-spinbutton activedescendant readonly required valuemax valuemin valuenow valuetext
-status
-strong
-subscript
-superscript
-switch readonly required ! checked
-tab expanded posinset selected setsize
-table colcount rowcount
-tablist activedescendant level multiselectable orientation
-tabpanel
-term
-textbox activedescendant autocomplete multiline placeholder readonly required
-time
-timer
-toolbar activedescendant orientation
-tooltip
-tree activedescendant multiselectable orientation required
-treegrid activedescendant colcount multiselectable orientation readonly required rowcount
-treeitem checked expanded level posinset selected setsize
-graphics-document
-graphics-object
-graphics-symbol
-doc-abstract
-doc-acknowledgments
-doc-afterword
-doc-appendix
-doc-backlink expanded
-doc-biblioentry level posinset setsize
-doc-bibliography
-doc-biblioref expanded
-doc-chapter
-doc-colophon
-doc-conclusion
-doc-cover
-doc-credit
-doc-credits
-doc-dedication
-doc-endnote level posinset setsize
-doc-endnotes
-doc-epigraph
-doc-epilogue
-doc-errata
-doc-example
-doc-footnote
-doc-foreword
-doc-glossary
-doc-glossref expanded
-doc-index
-doc-introduction
-doc-noteref expanded
-doc-notice
-doc-pagebreak orientation valuemax valuemin valuenow valuetext
-doc-pagelist
-doc-part
-doc-preface
-doc-prologue
-doc-pullquote
-doc-qna
-doc-subtitle
-doc-tip
-doc-toc`
-
-// nameProhibited lists the roles that prohibit aria-label and aria-labelledby (and
-// the braille and description cousins): ARIA 1.2 "Naming prohibited".
-var nameProhibited = map[string]bool{"caption": true, "code": true, "deletion": true, "emphasis": true, "generic": true,
-	"insertion": true, "none": true, "paragraph": true, "presentation": true, "strong": true, "subscript": true,
-	"superscript": true}
 
 type roleDef struct {
 	supported map[string]bool
@@ -208,24 +62,43 @@ type roleDef struct {
 
 var roles = map[string]*roleDef{}
 
+// legacySupported are attributes 1.2 lists on a role and the 1.3 draft
+// dropped; they stay valid there.
+var legacySupported = map[string][]string{"listitem": {"aria-level"}, "toolbar": {"aria-orientation"}}
+
+// required1_2 are the required attributes where WAI-ARIA 1.2 differs from the
+// draft: a combobox and a scrollbar require aria-controls, and a separator
+// requires nothing (the draft asks for aria-valuenow on a focusable one).
+var required1_2 = map[string][]string{"combobox": {"aria-controls", "aria-expanded"},
+	"scrollbar": {"aria-controls", "aria-valuenow"}, "separator": nil}
+
 func init() {
-	for _, line := range strings.Split(roleText, "\n") {
-		head, req, _ := strings.Cut(line, "!")
-		f := strings.Fields(head)
-		if len(f) == 0 {
+	for _, r := range aria.Roles() {
+		if r.Abstract {
 			continue
 		}
-		d := &roleDef{supported: map[string]bool{}}
-		for _, a := range f[1:] {
-			d.supported["aria-"+a] = true
+		d := &roleDef{supported: map[string]bool{}, required: r.Required}
+		if req, ok := required1_2[r.Name]; ok {
+			d.required = req
+			for _, a := range req {
+				d.supported[a] = true
+			}
 		}
-		for _, a := range strings.Fields(req) {
-			d.supported["aria-"+a] = true
-			d.required = append(d.required, "aria-"+a)
+		for _, a := range r.Supported {
+			d.supported[a] = true
 		}
-		roles[f[0]] = d
+		for _, a := range legacySupported[r.Name] {
+			d.supported[a] = true
+		}
+		roles[r.Name] = d
 	}
 }
+
+// nameProhibited lists the roles that prohibit aria-label and aria-labelledby (and
+// the braille and description cousins): ARIA 1.2 "Naming prohibited".
+var nameProhibited = map[string]bool{"caption": true, "code": true, "deletion": true, "emphasis": true, "generic": true,
+	"insertion": true, "none": true, "paragraph": true, "presentation": true, "strong": true, "subscript": true,
+	"superscript": true}
 
 // validRole reports whether the token is a non-abstract WAI-ARIA, DPUB-ARIA or
 // Graphics-ARIA role. "image" is accepted as the synonym of "img" that

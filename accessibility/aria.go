@@ -1,11 +1,14 @@
 package accessibility
 
-import "strings"
+import (
+	"strings"
 
-// Role data from WAI-ARIA 1.2 (with the Digital Publishing and Graphics
-// modules and the 1.3 draft roles that browsers ship). Only what the tree
-// needs is kept: which roles exist, how they are named, and which states and
-// properties they carry.
+	"recursiveai.org/go/onehtml/internal/aria"
+)
+
+// The role names come from the generated WAI-ARIA taxonomy (internal/aria).
+// What stays here is the Chrome profile: how Chrome treats a few roles
+// differently from the specification's tables.
 
 // nameFrom says where a role's accessible name may come from (WAI-ARIA 1.2,
 // "Name From").
@@ -17,15 +20,29 @@ const (
 	nameProhibited
 )
 
-const roleList = `alert alertdialog application article banner blockquote button caption cell checkbox code columnheader combobox complementary contentinfo definition deletion dialog directory document emphasis feed figure form generic grid gridcell group heading img insertion link list listbox listitem log main marquee math meter menu menubar menuitem menuitemcheckbox menuitemradio navigation none note option paragraph presentation progressbar radio radiogroup region row rowgroup rowheader scrollbar search searchbox separator slider spinbutton status strong subscript superscript switch tab table tablist tabpanel term textbox time timer toolbar tooltip tree treegrid treeitem comment mark suggestion
-doc-abstract doc-acknowledgments doc-afterword doc-appendix doc-backlink doc-biblioentry doc-bibliography doc-biblioref doc-chapter doc-colophon doc-conclusion doc-cover doc-credit doc-credits doc-dedication doc-endnote doc-endnotes doc-epigraph doc-epilogue doc-errata doc-example doc-footnote doc-foreword doc-glossary doc-glossref doc-index doc-introduction doc-noteref doc-notice doc-pagebreak doc-pagelist doc-part doc-preface doc-prologue doc-pullquote doc-qna doc-subtitle doc-tip doc-toc
-graphics-document graphics-object graphics-symbol`
+// knownRoles are the roles a role attribute may name, abstract roles
+// excluded; abstractRoles are never valid in a role attribute.
+var knownRoles, abstractRoles = rolesFromTaxonomy()
 
-// abstractRoles are never valid in a role attribute.
-const abstractRoleList = `command composite input landmark range roletype section sectionhead select structure widget window`
+// draftOnly are roles of the 1.3 draft and the Digital Publishing module's
+// newest additions that the Chromium profile does not expose: an author's
+// role naming one is dropped and the element keeps its native role.
+var draftOnly = setOf(`doc-pagefooter doc-pageheader image sectionfooter sectionheader`)
 
-var knownRoles = setOf(roleList)
-var abstractRoles = setOf(abstractRoleList)
+func rolesFromTaxonomy() (known, abstract map[string]bool) {
+	known, abstract = map[string]bool{}, map[string]bool{}
+	for _, r := range aria.Roles() {
+		if draftOnly[r.Name] {
+			continue
+		}
+		if r.Abstract {
+			abstract[r.Name] = true
+		} else {
+			known[r.Name] = true
+		}
+	}
+	return known, abstract
+}
 
 func setOf(s string) map[string]bool {
 	m := map[string]bool{}
