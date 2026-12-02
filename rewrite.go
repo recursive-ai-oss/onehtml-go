@@ -53,11 +53,53 @@ type EditedRange struct {
 	Level int
 }
 
-// RewriteOption configures [Rewrite]. There are no options yet; the parameter
-// is there so that options can be added without breaking callers.
+// RewriteOption configures [Rewrite]; [WithRewriteOptions] passes the same
+// options to [Replay].
 type RewriteOption func(*rewriteConfig)
 
-type rewriteConfig struct{}
+type rewriteConfig struct{ maxEdits, maxInserted, maxVerifies int }
+
+func (c *rewriteConfig) defaults() {
+	c.maxEdits, c.maxInserted, c.maxVerifies = maxRewriteEdits, maxInsertedLength, maxRewriteVerifies
+}
+
+// WithMaxEdits sets the most edits one transaction may hold. The default is
+// 100,000; n must be positive (anything else keeps the default). A longer
+// list is refused before any work: the first edit is [EditFailed] and the
+// rest [EditNotAttempted].
+func WithMaxEdits(n int) RewriteOption {
+	return func(c *rewriteConfig) {
+		if n > 0 {
+			c.maxEdits = n
+		}
+	}
+}
+
+// WithMaxInsertedLength sets the most bytes of inserted markup, text, values
+// and rule text one transaction may carry. The default is 16 MiB; n must be
+// positive (anything else keeps the default). A larger transaction is
+// refused like one over [WithMaxEdits].
+func WithMaxInsertedLength(n int) RewriteOption {
+	return func(c *rewriteConfig) {
+		if n > 0 {
+			c.maxInserted = n
+		}
+	}
+}
+
+// WithMaxVerifications sets how many times the output may be parsed again
+// while the rewrite checks itself and widens regions that do not verify. The
+// default is 64; n must be positive (anything else keeps the default). When
+// the count runs out the edit being widened is [EditFailed] and nothing is
+// written. Every edited stylesheet is always checked whole, so there is no
+// narrower check to opt out of.
+func WithMaxVerifications(n int) RewriteOption {
+	return func(c *rewriteConfig) {
+		if n > 0 {
+			c.maxVerifies = n
+		}
+	}
+}
 
 // RewriteResult is what [Rewrite] did.
 type RewriteResult struct {
@@ -72,6 +114,38 @@ type RewriteResult struct {
 	// Sheets maps each edited linked stylesheet to its bytes after the edits.
 	Sheets map[*Stylesheet][]byte
 	// Ranges lists the rewritten regions of the document, sorted.
+	Ranges []EditedRange
+	// Verifications counts how many times the output was parsed again to
+	// check it: 0 for an empty transaction or one that touches no document
+	// bytes, 1 when no region had to be widened.
+	Verifications int
+	// Changes is the net change the edits make to the document's tree, as
+	// an [Editor] would report it: Old is d and New the tree the output
+	// parses to. It is nil when there is no document or some edit was not
+	// applied.
+	Changes *ChangeSet
+	// SheetReports describes each edited stylesheet, in the order the
+	// stylesheets first appear in the edits; the <style> elements of the
+	// document are included. It is empty when some edit was not applied.
+	SheetReports []SheetReport
+}
+
+// SheetReport describes what a transaction did to one stylesheet. Rules are
+// numbered by their [Rule.Index] in the stylesheet before the edit
+// (Removed, Changed) or after it (Added).
+type SheetReport struct {
+	// Sheet is the stylesheet as it was given.
+	Sheet *Stylesheet
+	// Bytes holds the stylesheet's bytes after the edits, in its encoding;
+	// for a <style> element it is nil (the text is in the document's bytes).
+	Bytes []byte
+	// Text is the stylesheet's text after the edits.
+	Text string
+	// Added, Removed and Changed list rule indexes in ascending order. A
+	// change to a declaration counts as a change of its rule.
+	Added, Removed, Changed []int
+	// Ranges are the changed ranges of the stylesheet's text: Old in the
+	// text before, New the text that replaced it.
 	Ranges []EditedRange
 }
 
@@ -89,6 +163,7 @@ func (r *RewriteResult) Applied() bool {
 }
 
 type rewriter struct {
+	cfg     rewriteConfig
 	d       *Document
 	edits   []Edit
 	p       *planner
@@ -98,6 +173,8 @@ type rewriter struct {
 	linked  map[*Stylesheet][]int
 	sheetSp map[int][]splice // splices of stylesheet edits, by edit index
 	verifs  int
+	changes *ChangeSet
+	newSh   map[*Stylesheet]*Stylesheet // edited sheets as the output parses them
 }
 
 // Rewrite makes the edits and writes the result as bytes, changing only the
@@ -114,12 +191,12 @@ type rewriter struct {
 // never modified. For edits saved as JSON see [Replay].
 func Rewrite(d *Document, edits []Edit, opts ...RewriteOption) *RewriteResult {
 	var cfg rewriteConfig
+	cfg.defaults()
 	for _, f := range opts {
 		if f != nil {
 			f(&cfg)
 		}
 	}
-	_ = cfg
 	res := &RewriteResult{Outcomes: make([]EditOutcome, len(edits)), Reasons: make([]string, len(edits))}
 	for i := range res.Outcomes {
 		res.Outcomes[i] = EditApplied
@@ -130,12 +207,12 @@ func Rewrite(d *Document, edits []Edit, opts ...RewriteOption) *RewriteResult {
 		}
 		return res
 	}
-	if len(edits) > maxRewriteEdits {
+	if len(edits) > cfg.maxEdits {
 		res.fail(0, EditFailed, "too many edits")
 		return res
 	}
-	rw := &rewriter{d: d, edits: edits, plans: make([]plan, len(edits)), fails: make([]*editFail, len(edits)),
-		inline: map[*Stylesheet][]int{}, linked: map[*Stylesheet][]int{}, sheetSp: map[int][]splice{}}
+	rw := &rewriter{cfg: cfg, d: d, edits: edits, plans: make([]plan, len(edits)), fails: make([]*editFail, len(edits)),
+		inline: map[*Stylesheet][]int{}, linked: map[*Stylesheet][]int{}, sheetSp: map[int][]splice{}, newSh: map[*Stylesheet]*Stylesheet{}}
 	if d != nil {
 		rw.p = &planner{d: d, enc: d.enc}
 	}
@@ -143,11 +220,16 @@ func Rewrite(d *Document, edits []Edit, opts ...RewriteOption) *RewriteResult {
 	for i := range edits {
 		inserted += len(edits[i].text)
 	}
-	if inserted > maxInsertedLength {
+	if inserted > cfg.maxInserted {
 		res.fail(0, EditFailed, "too much inserted text")
 		return res
 	}
 	rw.run(res)
+	if res.Applied() {
+		res.Verifications = rw.verifs
+		res.Changes = rw.changes
+		rw.sheetReports(res, rw.newSh)
+	}
 	return res
 }
 
@@ -328,6 +410,7 @@ func (rw *rewriter) rewriteLinked(s *Stylesheet, idx []int) ([]byte, *editFail, 
 	if err != nil {
 		return nil, &editFail{EditFailed, err.Error()}, idx[0]
 	}
+	rw.newSh[s] = ns
 	got := ns.ruleSigs()
 	if !equalStrings(got, want) {
 		return nil, &editFail{EditFailed, "the edited stylesheet does not parse to the expected rules"}, idx[0]
@@ -416,7 +499,7 @@ func (rw *rewriter) workingTree(include []bool) (*Document, *editFail, int) {
 			return nil, errToFail(err), idx[0]
 		}
 	}
-	ed.Commit()
+	rw.changes = ed.Commit()
 	return ed.Document(), nil, 0
 }
 
@@ -678,7 +761,7 @@ func (rw *rewriter) rewriteDocument() ([]byte, []EditedRange, *editFail, int) {
 			if ok {
 				break
 			}
-			if rw.verifs >= maxRewriteVerifies {
+			if rw.verifs >= rw.cfg.maxVerifies {
 				return nil, nil, &editFail{EditFailed, "the output was re-parsed " + strconv.Itoa(rw.verifs) + " times without matching"}, k
 			}
 			if levels[k] >= maxWidenLevels {
@@ -726,6 +809,7 @@ func (rw *rewriter) checkInline(out []byte) bool {
 		if !ok || !equalStrings(sheets[k].ruleSigs(), want) {
 			return false
 		}
+		rw.newSh[s] = sheets[k]
 	}
 	return true
 }

@@ -135,6 +135,8 @@ type AXTree struct {
 	actGen    uint32
 	nameStack []nframe
 	mu        sync.Mutex // Name and Description share caches and the work count
+	locOnce   sync.Once
+	locIx     *onehtml.LocatorIndex
 	labelUsed map[int32]bool
 	selOpts   map[int][]onehtml.Node
 	radioSet  map[radioKey]bool
@@ -580,6 +582,20 @@ func (n Node) DOM() onehtml.Node {
 		return n.t.doc.NodeAt(int(d))
 	}
 	return onehtml.Node{}
+}
+
+// Locator returns the selector that names the node's element durably, the
+// one [onehtml.LocatorIndex.Locator] gives for it in the tree's document. It
+// reports false for nodes without an element (the document, text, generated
+// nodes) and for elements that have no locator. The index of the document is
+// built on the first call.
+func (n Node) Locator() (string, bool) {
+	el := n.DOM()
+	if !el.IsElement() {
+		return "", false
+	}
+	n.t.locOnce.Do(func() { n.t.locIx = onehtml.NewLocatorIndex(n.t.doc) })
+	return n.t.locIx.Locator(el)
 }
 
 // IsGenerated reports whether the browser made the node up from layout.

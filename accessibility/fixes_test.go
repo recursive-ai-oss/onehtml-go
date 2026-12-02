@@ -1,6 +1,11 @@
 package accessibility_test
 
-import "testing"
+import (
+	"testing"
+
+	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/accessibility"
+)
 
 // Each case builds a page and reads one element's role, name, description or
 // value, for behaviour taken from Chrome's captures and the specifications.
@@ -42,5 +47,24 @@ func TestChromeBehaviours(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNodeLocator(t *testing.T) {
+	doc, _ := onehtml.ParseBytes([]byte(`<nav aria-label="Main"><a href="/x" id="go">Go</a></nav>`))
+	tree, err := accessibility.Tree(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := doc.Body().FirstChild().FirstChild()
+	n, _ := tree.NodeFor(a)
+	if loc, ok := n.Locator(); !ok || loc != "#go" {
+		t.Fatalf("got %q %v", loc, ok)
+	}
+	if _, ok := tree.Root().Locator(); ok {
+		t.Fatal("the document node has a locator")
+	}
+	if _, ok := (accessibility.Node{}).Locator(); ok {
+		t.Fatal("the zero node has a locator")
 	}
 }
