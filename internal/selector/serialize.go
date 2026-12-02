@@ -95,10 +95,9 @@ func (s *Simple) String() string { return string(s.appendTo(nil)) }
 func (s *Simple) appendTo(dst []byte) []byte {
 	switch s.Kind {
 	case KindUniversal:
-		// "*|*" alone is the same as "*".
-		if s.NSKind != NSAny {
-			dst = appendNS(dst, s)
-		}
+		// The parser has already folded "*|*" into "*" when no default
+		// namespace was declared.
+		dst = appendNS(dst, s)
 		return append(dst, '*')
 	case KindType:
 		dst = appendNS(dst, s)

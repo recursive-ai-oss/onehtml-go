@@ -103,6 +103,7 @@ type parser struct {
 
 	// encoding change requested by a <meta> while the encoding is tentative
 	tentative bool
+	brFromEnd bool // making the br element for an end tag "br"
 	restart   encoding.Encoding
 	wantEnc   bool
 	curEnc    encoding.Encoding
@@ -110,7 +111,7 @@ type parser struct {
 
 func (p *parser) perr(code string) {
 	off := p.tokStart()
-	p.errs.add(code, off)
+	p.errs.addErr(code, off, true)
 }
 
 func (p *parser) tokStart() int {
@@ -234,6 +235,9 @@ func (p *parser) insertChars(data []byte, start, end int, raw bool) {
 	}
 	if prev >= 0 && d.nodes[prev].kind == TextNode {
 		r := &d.nodes[prev]
+		if int32(start) != r.end {
+			r.flags |= flagMergedText // the pieces are not contiguous in the source
+		}
 		r.data = d.appendStr(r.data, data, srcStart, end)
 		if int32(end) > r.end {
 			r.end = int32(end)
@@ -297,6 +301,13 @@ func (p *parser) makeElement(ns Namespace, name atom.Atom, adj attrAdjust, forei
 	r := &d.nodes[n]
 	r.ns, r.name = ns, name
 	r.start, r.openEnd = int32(tok.start), int32(tok.end)
+	if p.brFromEnd {
+		// "</br>" acts as "<br>" with no attributes (13.2.6.4.7): the element has
+		// no start tag of its own, only the place of the end tag.
+		r.start, r.openEnd = -1, -1
+		r.flags |= flagSynthetic
+		d.noteOrigin(n, provImplied, int32(tok.start), int32(tok.start))
+	}
 	if tok.selfClosing {
 		r.flags |= flagSelfClosing
 	}
@@ -344,6 +355,7 @@ func (p *parser) makeElement(ns Namespace, name atom.Atom, adj attrAdjust, forei
 	if len(d.attrs) > int(first) {
 		r.attr = first
 		r.nattr = uint16(len(d.attrs) - int(first))
+		p.checkTotalAttrs()
 	}
 	if ns == HTML && name == atom.Template {
 		c := p.newNode(FragmentNode)
@@ -393,6 +405,7 @@ func (p *parser) insertHTMLNamed(name atom.Atom) int32 {
 	r := &d.nodes[n]
 	r.ns, r.name = HTML, name
 	r.flags |= flagSynthetic
+	d.noteOrigin(n, provImplied, int32(p.tokStart()), int32(p.tokStart()))
 	if name == atom.Template {
 		c := p.newNode(FragmentNode)
 		d.nodes[n].aux = c
@@ -411,6 +424,14 @@ func (p *parser) cloneElement(old int32) int32 {
 	r := &d.nodes[n]
 	r.ns, r.name = o.ns, o.name
 	r.flags = flagSynthetic
+	s, e := o.start, o.openEnd
+	if s < 0 {
+		// A clone of a clone points at the same start tag.
+		if pr, ok := d.prov[old]; ok {
+			s, e = pr.start, pr.end
+		}
+	}
+	d.noteOrigin(n, provCloned, s, e)
 	if o.nattr > 0 {
 		first := int32(len(d.attrs))
 		for i := int32(0); i < int32(o.nattr); i++ {
@@ -419,12 +440,24 @@ func (p *parser) cloneElement(old int32) int32 {
 			d.attrs = append(d.attrs, a)
 		}
 		r.attr, r.nattr = first, o.nattr
+		p.checkTotalAttrs()
 	}
 	if o.ns == HTML && o.name == atom.Template {
 		c := p.newNode(FragmentNode)
 		d.nodes[n].aux = c
 	}
 	return n
+}
+
+// checkTotalAttrs stops the parse once the document's attributes, the copies
+// made for reconstructed formatting elements included, pass the limit. The
+// check follows every batch of attributes, so a hostile page cannot make the
+// copies multiply unbounded.
+func (p *parser) checkTotalAttrs() {
+	if p.cfg.maxTotalAttrs >= 0 && len(p.doc.attrs) > p.cfg.maxTotalAttrs && p.limit == nil {
+		p.limit = &LimitError{LimitTotalAttributes, p.cfg.maxTotalAttrs}
+		p.stopped = true
+	}
 }
 
 func (p *parser) push(n int32) {
@@ -784,10 +817,10 @@ func (p *parser) afePush(n int32) {
 	if count >= 3 {
 		p.afeRemove(earliest)
 	}
-	if p.cfg.maxDepth >= 0 && len(p.afe) >= p.cfg.maxDepth && p.limit == nil {
+	if p.cfg.maxFormat >= 0 && len(p.afe) >= p.cfg.maxFormat && p.limit == nil {
 		// A list this long is far past what real markup needs; bounding it
 		// bounds the work of every scan of the list.
-		p.limit = &LimitError{LimitFormatting, p.cfg.maxDepth}
+		p.limit = &LimitError{LimitFormatting, p.cfg.maxFormat}
 		p.stopped = true
 	}
 	p.afe = append(p.afe, afeEntry{n, h})
