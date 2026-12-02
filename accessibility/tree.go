@@ -334,6 +334,10 @@ func (t *AXTree) passHidden() {
 		switch n.Kind() {
 		case onehtml.TextNode:
 			t.hid[idx] = pb
+			if p.Is("details") && !p.Has("open") {
+				// Text inside a closed details is not rendered.
+				t.hid[idx] |= hDisplay
+			}
 		case onehtml.ElementNode:
 			b := pb &^ hVis
 			cs := t.cstyle(n)

@@ -358,3 +358,71 @@ func BenchmarkElementRole(b *testing.B) {
 		}
 	}
 }
+
+// outline lists a node and its drawn descendants, one "role name" per line,
+// indented by depth; ignored nodes are skipped but their children kept.
+func outline(n accessibility.Node, depth int, sb *strings.Builder) {
+	for c := range n.Children() {
+		d := depth
+		if !c.Ignored() {
+			sb.WriteString(strings.Repeat(" ", depth) + c.Role())
+			if c.Name() != "" {
+				sb.WriteString(" " + c.Name())
+			}
+			sb.WriteString("\n")
+			d++
+		}
+		outline(c, d, sb)
+	}
+}
+
+func TestControlShadowNodes(t *testing.T) {
+	const page = `<input id=d type=date value="2020-06-15" aria-label=d>` +
+		`<input id=r type=date readonly aria-label=r>` +
+		`<input id=m type=month value="2020-07" aria-label=m>` +
+		`<meter id=mt value=1></meter>` +
+		`<svg id=s></svg><textarea id=ta aria-label=ta>a
+b</textarea>`
+	doc, _ := onehtml.ParseBytes([]byte(page))
+	var boxes []accessibility.BoxFact
+	for n := range doc.Root().Descendants() {
+		if n.IsElement() {
+			boxes = append(boxes, accessibility.BoxFact{Element: n, BorderBox: [4]float64{0, 0, 10, 10}})
+		}
+	}
+	facts, err := accessibility.FactsFromBoxes(doc, boxes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := accessibility.Tree(doc, accessibility.WithFacts(facts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(id string) string {
+		n, ok := tree.NodeFor(elemByID(t, doc, id))
+		if !ok {
+			return "<none>"
+		}
+		var sb strings.Builder
+		outline(n, 0, &sb)
+		return sb.String()
+	}
+	if got := get("d"); !strings.Contains(got, "StaticText 06") || !strings.Contains(got, "StaticText 2020") || !strings.Contains(got, "button Show date picker") {
+		t.Errorf("date fields:\n%s", got)
+	}
+	if got := get("r"); strings.Contains(got, "\nbutton ") {
+		t.Errorf("a read-only date has no picker button:\n%s", got)
+	}
+	if got := get("m"); !strings.Contains(got, "StaticText July") || !strings.Contains(got, "Show month picker") {
+		t.Errorf("month:\n%s", got)
+	}
+	if got := get("mt"); got != "generic\n generic\n" {
+		t.Errorf("meter:\n%s", got)
+	}
+	if got := get("ta"); !strings.Contains(got, "LineBreak") {
+		t.Errorf("textarea lines:\n%s", got)
+	}
+	if n, ok := tree.NodeFor(elemByID(t, doc, "s")); ok && !n.Ignored() {
+		t.Error("an empty svg is left out")
+	}
+}

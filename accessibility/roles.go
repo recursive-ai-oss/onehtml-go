@@ -647,6 +647,11 @@ func (t *AXTree) applySVG() {
 			continue
 		}
 		ri.chrome = "image"
+		if svgIsEmpty(n) {
+			// Chrome leaves out an svg root that holds nothing and has no name.
+			ri.role, ri.chrome = "", ""
+			continue
+		}
 		for d := range n.Descendants() {
 			if !d.IsElement() || d.Namespace() != onehtml.SVG {
 				continue
@@ -667,4 +672,23 @@ func (t *AXTree) applySVG() {
 			}
 		}
 	}
+}
+
+// svgIsEmpty reports an svg root with no element or text content and nothing
+// that could name it or make it focusable.
+func svgIsEmpty(n onehtml.Node) bool {
+	for c := range n.Children() {
+		if c.IsElement() {
+			return false
+		}
+		if c.Kind() == onehtml.TextNode && trimSpace(c.Data()) != "" {
+			return false
+		}
+	}
+	for _, a := range []string{"aria-label", "aria-labelledby", "title", "tabindex"} {
+		if n.Has(a) {
+			return false
+		}
+	}
+	return true
 }

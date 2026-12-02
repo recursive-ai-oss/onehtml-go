@@ -178,6 +178,9 @@ func (t *AXTree) pruneGeneric(n onehtml.Node, ri roleInfo) (ignore, noNode bool)
 		keep = true
 	case t.scrolls(n):
 		keep = true
+	case disp == "table-cell" && ri.origin == RoleInheritedPresentational:
+		// A cell of a presentational table keeps a generic node.
+		keep = true
 	case disp == "inline-block" || disp == "inline-flex" || disp == "inline-grid" || disp == "inline-table":
 		keep = true
 	case name != "span" && (disp == "block" || disp == "flow-root" || disp == "list-item") && inline && !block:
@@ -218,7 +221,7 @@ func (t *AXTree) applyLayoutTables() {
 			if !t.isDataTable(n) {
 				ri.chrome = "LayoutTable"
 			}
-		case n.Namespace() == onehtml.HTML && ri.role == "generic" && !ri.explicit:
+		case n.Namespace() == onehtml.HTML && ri.role == "generic" && !ri.explicit && ri.origin != RoleInheritedPresentational:
 			switch v.style(idx, "display") {
 			case "table", "inline-table":
 				ri.chrome = "LayoutTable"
