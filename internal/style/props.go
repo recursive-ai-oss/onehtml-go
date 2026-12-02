@@ -33,6 +33,10 @@ type propInfo struct {
 // property they alias.
 type Prop uint16
 
+// specLonghands keeps the longhands the table lists for the two properties
+// that are read as longhands, for the property probe.
+var specLonghands = map[string]string{}
+
 func init() {
 	// Browsers treat text-align and vertical-align as longhands and report
 	// them under their own names ("start", "baseline"), though CSS Text 4 and
@@ -40,6 +44,10 @@ func init() {
 	// text-align-last, and of alignment-baseline, baseline-shift and
 	// baseline-source. Reading them as longhands gives the values pages see.
 	for i := range propTable {
+		switch propTable[i].name {
+		case "text-align", "vertical-align":
+			specLonghands[propTable[i].name] = propTable[i].longhands
+		}
 		switch propTable[i].name {
 		case "text-align":
 			propTable[i].longhands = ""

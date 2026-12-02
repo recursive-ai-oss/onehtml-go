@@ -575,8 +575,12 @@ func LookupProperty(name string) PropertyInfo {
 		return PropertyInfo{}
 	}
 	in := &propTable[i]
+	longhands := in.longhands
+	if l, ok := specLonghands[in.name]; ok {
+		longhands = l
+	}
 	out := PropertyInfo{Known: true, Name: in.name, AliasOf: in.alias, LogicalGroup: in.logical,
-		Longhands: splitSpace(in.longhands), ResetLonghands: splitSpace(in.reset), Initial: in.initial}
+		Longhands: splitSpace(longhands), ResetLonghands: splitSpace(in.reset), Initial: in.initial}
 	out.Shorthand = len(out.Longhands) > 0
 	switch in.inherited {
 	case 0:
