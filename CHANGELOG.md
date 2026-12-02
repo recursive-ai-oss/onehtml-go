@@ -8,6 +8,14 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- DOM reads: `Node.ChildElements`, `ChildElementCount`, `FirstElementChild`, `LastElementChild`,
+  `NextElementSibling`, `PrevElementSibling`, `DescendantElements`, `TagName`, `ID`, `ClassName`,
+  `Classes`, `HasClass`, `Contains`, `IsConnected`, `RootNode`, `ComparePosition` with
+  `DocumentPosition`, `ElementsByTagName`, `ElementsByTagNameNS`, `ElementsByClassName`,
+  `AttributeNS`, `Document.ElementByID`.
+- Source map: `Attr.QualifiedName`, `Attr.NameSpan`, `Node.DataSpan`, `Node.AnchorSpan` and
+  `Node.Provenance` with the `Provenance` flags (implied, cloned, reparented, attributes merged,
+  self-closing, merged text, synthesized).
 - Parsing: `WithContentType`, `WithDefaultEncoding` and `WithPrescanLimit`;
   `SniffEncoding` reports the encoding a parse starts with; the limits
   `MaxFormattingElements`, `MaxTotalAttributes` and `MaxOffsetRuns`;
@@ -27,8 +35,24 @@ follows [Semantic Versioning](https://semver.org/).
   Text and comment targets carry an anchor.
 - Accessibility: `AXTree.Update`, `AXTree.WithContext` and `UpdateInfo`; `AXTree.Diff` and
   `ReadingView.Diff` with `TreeDiff` and `ReadingViewDiff`. Updating rebuilds the tree and reports why.
+- Accessibility tree: `WithMaxNameLength`, `WithMaxIDReferences` and `WithMaxOwnsWork`;
+  `Node.Autofocus`, `Labels`, `RoleOrigin`, `Relations`, `Focus` and `Diagnostics`;
+  `AXTree.FocusOrder`, `Hidden`, `Diagnostics` and `ElementRole` (with `WithHasAccessibleName` and the
+  `WithMaxRole…` options); the `url` property, resolved with the URL Standard (`LinkEntry.URL` too);
+  `WriteChromeJSON` for a Chrome-shaped export; `ReadingView.Text`.
+- Rendered facts: `ParseFacts` takes `FactsOption`s (`FactsLimits`); `FactsError` and `ErrFacts`;
+  `Facts.Map` with `FactsMap`, `ParseBackgroundSamples` and `FactsFromBoxes`. With facts, date, time, month,
+  week and datetime-local inputs, meters and image buttons get the nodes a browser draws inside them.
 - The ARIA role, state and property tables of the tree and the checker now come from one table
   generated from WAI-ARIA 1.3, DPUB-ARIA and Graphics ARIA.
+
+- Editor: `CreateFragment`, `Clone`, `ParseFragment`, `PrependChild`, `RemoveChild`,
+  `ReplaceChild`, `ReplaceChildren` (all or nothing), `SetInnerHTML`, `SetAttributeNS`,
+  `ToggleAttribute`, `AddClass`, `RemoveClass`, `ToggleClass`, `SetStyle` and
+  `RemoveStyle`; fragment nodes insert their children; `EditError.Kind` with
+  `EditKind`; `Document.Edit` takes `WithEditorLimits` (`EditorLimits`).
+  `Change.Classes`, `Change.InlineStyle` (`StyleDelta`) and `Change.InTemplate`;
+  `ChangeSet.Impact` (`StyleImpact`) and `ChangeSet.Merge`.
 
 - Validation: 41 more rules (landmarks, `region`, `skip-link`, headings, lists,
   definition lists, `accesskeys`, `hidden-content`, `server-side-image-map`,
@@ -46,6 +70,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `Editor.InsertBefore` with the node itself as the reference inserts before its next
+  sibling, as the DOM does, instead of refusing. `Commit` publishes a snapshot when edits
+  only made detached nodes, so their handles stay usable.
 - An axe rule's impact, criteria and tags are axe's published ones.
 - SARIF regions count characters of the decoded file (lone CR ends a line, a
   byte order mark is no column), results carry logical locations and
@@ -69,6 +96,9 @@ follows [Semantic Versioning](https://semver.org/).
 - A saved `setStyle` with no `important` member keeps the declaration's
   `!important`.
 - Edits inside a synthesized `selectedcontent` clone are invalid.
+- A `selectedcontent` element in a parsed fragment mirrors the selected option, as in a document.
+- The end tag `</html>` after the body is recorded as the html element's end tag; an end tag
+  `</br>` makes a `br` element with no start tag of its own (no start tag span).
 
 ## [1.0.0] - 2026-12-01
 

@@ -103,6 +103,7 @@ type parser struct {
 
 	// encoding change requested by a <meta> while the encoding is tentative
 	tentative bool
+	brFromEnd bool // making the br element for an end tag "br"
 	restart   encoding.Encoding
 	wantEnc   bool
 	curEnc    encoding.Encoding
@@ -234,6 +235,9 @@ func (p *parser) insertChars(data []byte, start, end int, raw bool) {
 	}
 	if prev >= 0 && d.nodes[prev].kind == TextNode {
 		r := &d.nodes[prev]
+		if int32(start) != r.end {
+			r.flags |= flagMergedText // the pieces are not contiguous in the source
+		}
 		r.data = d.appendStr(r.data, data, srcStart, end)
 		if int32(end) > r.end {
 			r.end = int32(end)
@@ -297,6 +301,13 @@ func (p *parser) makeElement(ns Namespace, name atom.Atom, adj attrAdjust, forei
 	r := &d.nodes[n]
 	r.ns, r.name = ns, name
 	r.start, r.openEnd = int32(tok.start), int32(tok.end)
+	if p.brFromEnd {
+		// "</br>" acts as "<br>" with no attributes (13.2.6.4.7): the element has
+		// no start tag of its own, only the place of the end tag.
+		r.start, r.openEnd = -1, -1
+		r.flags |= flagSynthetic
+		d.noteOrigin(n, provImplied, int32(tok.start), int32(tok.start))
+	}
 	if tok.selfClosing {
 		r.flags |= flagSelfClosing
 	}
@@ -394,6 +405,7 @@ func (p *parser) insertHTMLNamed(name atom.Atom) int32 {
 	r := &d.nodes[n]
 	r.ns, r.name = HTML, name
 	r.flags |= flagSynthetic
+	d.noteOrigin(n, provImplied, int32(p.tokStart()), int32(p.tokStart()))
 	if name == atom.Template {
 		c := p.newNode(FragmentNode)
 		d.nodes[n].aux = c
@@ -412,6 +424,14 @@ func (p *parser) cloneElement(old int32) int32 {
 	r := &d.nodes[n]
 	r.ns, r.name = o.ns, o.name
 	r.flags = flagSynthetic
+	s, e := o.start, o.openEnd
+	if s < 0 {
+		// A clone of a clone points at the same start tag.
+		if pr, ok := d.prov[old]; ok {
+			s, e = pr.start, pr.end
+		}
+	}
+	d.noteOrigin(n, provCloned, s, e)
 	if o.nattr > 0 {
 		first := int32(len(d.attrs))
 		for i := int32(0); i < int32(o.nattr); i++ {

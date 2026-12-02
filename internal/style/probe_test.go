@@ -23,7 +23,7 @@ func TestExpandShorthandGrammars(t *testing.T) {
 		{"flex-flow", "wrap column", "expanded", "flex-direction=column;flex-wrap=wrap;"},
 		{"flex-flow", "row row", "invalid", ""},
 		{"white-space", "pre-line", "expanded", "white-space-collapse=preserve-breaks;text-wrap-mode=wrap;"},
-		{"text-wrap", "balance", "expanded", "text-wrap-mode=initial;text-wrap-style=balance;"},
+		{"text-wrap", "balance", "expanded", "text-wrap-mode=wrap;text-wrap-style=balance;"},
 		{"list-style", "url(a.png) inside", "expanded", "list-style-type=initial;list-style-position=inside;list-style-image=url(a.png);"},
 		{"list-style", "none", "expanded", "list-style-type=none;list-style-position=initial;list-style-image=none;"},
 		{"list-style", "none none", "expanded", "list-style-type=none;list-style-position=initial;list-style-image=none;"},

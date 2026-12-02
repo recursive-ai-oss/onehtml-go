@@ -29,43 +29,17 @@ type Env struct {
 	Scripting bool
 	// DevicePixelRatio is the resolution in dppx; zero means 1.
 	DevicePixelRatio float64
-	// ReducedTransparency and ReducedData are the matching preferences set to reduce.
+	// ReducedTransparency and ReducedData are prefers-reduced-transparency
+	// and prefers-reduced-data: reduce.
 	ReducedTransparency, ReducedData bool
-	// Hover and AnyHover are "hover" or "none"; Pointer and AnyPointer are
-	// "fine", "coarse" or "none". Empty means a mouse: hover and fine.
-	Hover, AnyHover, Pointer, AnyPointer string
-	// ColorBits is the bits per colour component; it is only read when
-	// HasColorBits is set (zero bits is a monochrome display), otherwise it is 8.
-	ColorBits    int
-	HasColorBits bool
-}
-
-func orDefault(v, d string) string {
-	if v == "" {
-		return d
-	}
-	return v
-}
-
-func (e *Env) dppx() float64 {
-	if e.DevicePixelRatio > 0 {
-		return e.DevicePixelRatio
-	}
-	return 1
-}
-
-func (e *Env) colorBits() float64 {
-	if e.HasColorBits {
-		return float64(e.ColorBits)
-	}
-	return 8
-}
-
-func reduceEnum(b bool) string {
-	if b {
-		return "reduce"
-	}
-	return "no-preference"
+	// HoverNone and AnyHoverNone make hover and any-hover "none" (default "hover").
+	HoverNone, AnyHoverNone bool
+	// Pointer and AnyPointer are "none", "coarse" or "fine"; empty means "fine".
+	Pointer, AnyPointer string
+	// ColorBits is the bits per color component, zero meaning 8; Monochrome
+	// makes the display monochrome: color is 0 and monochrome is 8.
+	ColorBits  int
+	Monochrome bool
 }
 
 func (e *Env) width() float64 {
@@ -371,12 +345,25 @@ var features = map[string]feature{
 	}},
 	"aspect-ratio":        {kind: fRatio, num: func(e *Env) float64 { return e.width() / e.height() }},
 	"device-aspect-ratio": {kind: fRatio, num: func(e *Env) float64 { return e.width() / e.height() }},
-	"resolution":          {kind: fRes, num: func(e *Env) float64 { return e.dppx() }},
-	"color":               {kind: fInt, num: func(e *Env) float64 { return e.colorBits() }},
-	"color-index":         {kind: fInt, num: func(*Env) float64 { return 0 }},
+	"resolution": {kind: fRes, num: func(e *Env) float64 {
+		if e.DevicePixelRatio > 0 {
+			return e.DevicePixelRatio
+		}
+		return 1
+	}},
+	"color": {kind: fInt, num: func(e *Env) float64 {
+		switch {
+		case e.Monochrome:
+			return 0
+		case e.ColorBits > 0:
+			return float64(e.ColorBits)
+		}
+		return 8
+	}},
+	"color-index": {kind: fInt, num: func(*Env) float64 { return 0 }},
 	"monochrome": {kind: fInt, num: func(e *Env) float64 {
-		if e.HasColorBits && e.ColorBits == 0 {
-			return 1
+		if e.Monochrome {
+			return 8
 		}
 		return 0
 	}},
@@ -411,13 +398,13 @@ var features = map[string]feature{
 		}
 		return "none"
 	}},
-	"prefers-reduced-transparency": {kind: fEnum, values: []string{"no-preference", "reduce"}, enum: func(e *Env) string { return reduceEnum(e.ReducedTransparency) }},
-	"prefers-reduced-data":         {kind: fEnum, values: []string{"no-preference", "reduce"}, enum: func(e *Env) string { return reduceEnum(e.ReducedData) }},
+	"prefers-reduced-transparency": {kind: fEnum, values: []string{"no-preference", "reduce"}, enum: func(e *Env) string { return reduceOrNo(e.ReducedTransparency) }},
+	"prefers-reduced-data":         {kind: fEnum, values: []string{"no-preference", "reduce"}, enum: func(e *Env) string { return reduceOrNo(e.ReducedData) }},
 	"inverted-colors":              {kind: fEnum, values: []string{"none", "inverted"}, enum: func(*Env) string { return "none" }},
-	"hover":                        {kind: fEnum, values: []string{"none", "hover"}, enum: func(e *Env) string { return orDefault(e.Hover, "hover") }},
-	"any-hover":                    {kind: fEnum, values: []string{"none", "hover"}, enum: func(e *Env) string { return orDefault(e.AnyHover, "hover") }},
-	"pointer":                      {kind: fEnum, values: []string{"none", "coarse", "fine"}, enum: func(e *Env) string { return orDefault(e.Pointer, "fine") }},
-	"any-pointer":                  {kind: fEnum, values: []string{"none", "coarse", "fine"}, enum: func(e *Env) string { return orDefault(e.AnyPointer, "fine") }},
+	"hover":                        {kind: fEnum, values: []string{"none", "hover"}, enum: func(e *Env) string { return hoverOrNone(e.HoverNone) }},
+	"any-hover":                    {kind: fEnum, values: []string{"none", "hover"}, enum: func(e *Env) string { return hoverOrNone(e.AnyHoverNone) }},
+	"pointer":                      {kind: fEnum, values: []string{"none", "coarse", "fine"}, enum: func(e *Env) string { return pointerOrFine(e.Pointer) }},
+	"any-pointer":                  {kind: fEnum, values: []string{"none", "coarse", "fine"}, enum: func(e *Env) string { return pointerOrFine(e.AnyPointer) }},
 	"display-mode":                 {kind: fEnum, values: []string{"fullscreen", "standalone", "minimal-ui", "browser", "picture-in-picture"}, enum: func(*Env) string { return "browser" }},
 	"scripting": {kind: fEnum, values: []string{"none", "initial-only", "enabled"}, enum: func(e *Env) string {
 		if e.Scripting {
@@ -446,6 +433,27 @@ var features = map[string]feature{
 	"dynamic-range":       {kind: fEnum, values: []string{"standard", "high"}, enum: func(*Env) string { return "standard" }},
 	"video-dynamic-range": {kind: fEnum, values: []string{"standard", "high"}, enum: func(*Env) string { return "standard" }},
 	"color-gamut":         {kind: fEnum, values: []string{"srgb", "p3", "rec2020"}, enum: func(*Env) string { return "srgb" }},
+}
+
+func reduceOrNo(b bool) string {
+	if b {
+		return "reduce"
+	}
+	return "no-preference"
+}
+
+func hoverOrNone(none bool) string {
+	if none {
+		return "none"
+	}
+	return "hover"
+}
+
+func pointerOrFine(p string) string {
+	if p == "" {
+		return "fine"
+	}
+	return p
 }
 
 // colorGamutIncludes: a gamut test is true for the display gamut and every

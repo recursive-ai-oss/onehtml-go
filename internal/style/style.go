@@ -55,6 +55,10 @@ type hentry struct {
 // winning declarations and its parent's Style; typed values are computed on
 // first read and cached. A Style is safe for concurrent reads.
 type Style struct {
+	// id is a sequence number in the low 56 bits; the top byte holds the
+	// element's writing mode and direction (see mode), which decide what its
+	// logical properties stand for. Sharing the word keeps a Style within
+	// its allocation size class.
 	id           uint64
 	ctx          *Context
 	parent, root *Style
@@ -88,6 +92,7 @@ func Compute(ctx *Context, parent *Style, decls []*Declaration) *Style {
 	} else {
 		s.root = s
 	}
+	s.setMode(modeOf(parent, decls))
 	for _, d := range decls {
 		s.add(d)
 	}
@@ -100,6 +105,8 @@ func Compute(ctx *Context, parent *Style, decls []*Declaration) *Style {
 }
 
 func (s *Style) push(p Prop, e hentry) {
+	wm, rtl := s.mode()
+	p = physical(p, wm, rtl)
 	if s.last == nil {
 		s.last = make(map[Prop]int32, 8)
 	}
@@ -270,6 +277,8 @@ func (s *Style) Get(name string) string {
 
 // GetProp is Get for a known property.
 func (s *Style) GetProp(p Prop) string {
+	wm, rtl := s.mode()
+	p = physical(p, wm, rtl)
 	s.mu.Lock()
 	if v, ok := s.cache[p]; ok {
 		s.mu.Unlock()
@@ -439,6 +448,19 @@ func (s *Style) shorthandString(p Prop) string {
 			return a
 		}
 		return a + " " + b
+	case name == "white-space" && len(ls) >= 2:
+		return serializeWhiteSpace(s.GetProp(ls[0]), s.GetProp(ls[1]))
+	case name == "text-wrap" && len(ls) >= 2:
+		mode, sty := s.GetProp(ls[0]), s.GetProp(ls[1])
+		switch {
+		case sty == "auto":
+			return mode
+		case mode == "wrap":
+			return sty
+		}
+		return mode + " " + sty
+	case name == "border-radius" && len(ls) >= 4:
+		return s.radiusString(ls)
 	}
 	st := s
 	seen := false
@@ -488,4 +510,94 @@ func (s *Style) shorthandText(p Prop, v value) string {
 		}
 	}
 	return serializeTokens(v.t, v.lo, v.hi)
+}
+
+// Winner says where the computed value of a property came from: the
+// declaration that supplied it, or inherited when it is the parent's value,
+// or initial when nothing sets it. ok is false for an unknown property and
+// for a shorthand, which has no value of its own.
+func (s *Style) Winner(name string) (d *Declaration, inherited, initial, ok bool) {
+	if len(name) >= 2 && name[0] == '-' && name[1] == '-' {
+		if i, has := s.lastCustom[name]; has {
+			return s.hist[i].d, false, false, true
+		}
+		for st := s.parent; st != nil; st = st.parent {
+			if _, has := st.lastCustom[name]; has {
+				return nil, true, false, true
+			}
+		}
+		return nil, false, true, true
+	}
+	p, found := Lookup(name)
+	if !found || p.IsShorthand() {
+		return nil, false, false, false
+	}
+	wm, rtl := s.mode()
+	r := s.resolve(physical(p, wm, rtl))
+	switch r.kind {
+	case resValue:
+		return r.e.d, false, false, true
+	case resInherit:
+		if s.parent != nil {
+			return nil, true, false, true
+		}
+	}
+	return nil, false, true, true
+}
+
+// serializeWhiteSpace gives the shortest form of the white-space shorthand for
+// the values of its longhands (Text 4 section 3.1).
+func serializeWhiteSpace(collapse, wrap string) string {
+	switch {
+	case collapse == "collapse" && wrap == "wrap":
+		return "normal"
+	case collapse == "collapse":
+		return wrap
+	case wrap == "wrap" && collapse == "break-spaces":
+		return collapse
+	case collapse == "preserve" && wrap == "nowrap":
+		return "pre"
+	case collapse == "preserve":
+		return "pre-wrap"
+	case collapse == "preserve-breaks" && wrap == "wrap":
+		return "pre-line"
+	case wrap == "wrap":
+		return collapse
+	}
+	return collapse + " " + wrap
+}
+
+// radiusString serializes border-radius from its four corner longhands: each
+// side's horizontal radii, then, after a slash, the vertical ones when any
+// differ, every list in its shortest 1-4 value form (Backgrounds 3 section 5.5).
+func (s *Style) radiusString(ls []Prop) string {
+	var h, v [4]string
+	same := true
+	for i := 0; i < 4; i++ {
+		parts := splitSpace(s.GetProp(ls[i]))
+		switch len(parts) {
+		case 1:
+			h[i], v[i] = parts[0], parts[0]
+		case 2:
+			h[i], v[i] = parts[0], parts[1]
+			same = same && parts[0] == parts[1]
+		default:
+			return ""
+		}
+	}
+	short := func(a [4]string) string {
+		switch {
+		case a[0] == a[1] && a[1] == a[2] && a[2] == a[3]:
+			return a[0]
+		case a[1] == a[3] && a[0] == a[2]:
+			return a[0] + " " + a[1]
+		case a[1] == a[3]:
+			return a[0] + " " + a[1] + " " + a[2]
+		}
+		return a[0] + " " + a[1] + " " + a[2] + " " + a[3]
+	}
+	if same {
+		return short(h)
+	}
+	return short(h) + " / " + short(v)
 }

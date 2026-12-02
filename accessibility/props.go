@@ -263,8 +263,10 @@ func (t *AXTree) fillProps(ax *axNode, n onehtml.Node) {
 	// ranges and values
 	t.fillValue(ax, n, role, name, typ, &ps)
 	ax.props = ps
-	if t.cfg.baseURL != "" || true {
-		// url is not stated: it depends on where the page was served.
+	if !ignored {
+		if u, ok := t.urlProperty(n); ok {
+			ax.props = append(ax.props, pStr("url", u))
+		}
 	}
 }
 
@@ -736,26 +738,31 @@ func (t *AXTree) inputInvalid(n onehtml.Node) bool {
 	case "checkbox":
 		return required && !n.Has("checked")
 	case "radio":
-		if !required {
-			return false
-		}
+		// HTML 4.10.5.1.15: a radio button is missing its value when any
+		// button of its group is required and none is checked.
 		if t.radioSet == nil {
-			// One pass finds every group that has a checked button.
-			t.radioSet = map[radioKey]bool{}
+			t.radioSet, t.radioReq = map[radioKey]bool{}, map[radioKey]bool{}
 			for d := range t.doc.Nodes() {
-				if d.Is("input") && d.Has("checked") && asciiLower(trimSpace(attrOr(d, "type"))) == "radio" {
-					t.radioSet[radioKey{nearestFormIdx(d), attrOr(d, "name")}] = true
+				if d.Is("input") && asciiLower(trimSpace(attrOr(d, "type"))) == "radio" {
+					k := radioKey{nearestFormIdx(d), attrOr(d, "name")}
+					if d.Has("checked") {
+						t.radioSet[k] = true
+					}
+					if d.Has("required") {
+						t.radioReq[k] = true
+					}
 				}
 			}
 		}
-		return !t.radioSet[radioKey{nearestFormIdx(n), attrOr(n, "name")}]
+		k := radioKey{nearestFormIdx(n), attrOr(n, "name")}
+		return t.radioReq[k] && !t.radioSet[k]
 	case "file":
 		return required
 	case "date", "time", "month", "week", "datetime-local":
 		if required && v == "" {
 			return true
 		}
-		if v != "" && (ty == "date" || ty == "month") {
+		if v != "" {
 			if mn := attrOr(n, "min"); mn != "" && v < mn {
 				return true
 			}

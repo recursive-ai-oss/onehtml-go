@@ -103,6 +103,25 @@ func (r *ReadingView) String() string {
 	return b.String()
 }
 
+// Text renders the wording of the steps for reading aloud or printing: one
+// step per line, indented two spaces per depth, each line ended by a
+// newline. Unlike [ReadingView.String] it has no kind marks and no language.
+// The zero ReadingView gives the empty string.
+func (r *ReadingView) Text() string {
+	if r == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, it := range r.items {
+		for i := 0; i < it.Depth; i++ {
+			b.WriteString("  ")
+		}
+		b.WriteString(it.Text)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
 // ReadingView builds the reading view of the tree. Hidden and aria-hidden
 // content is not read; ignored nodes produce no step, but their children are
 // visited.
@@ -455,7 +474,7 @@ func (b *rvBuilder) states(id int32) []string {
 	if p, ok := n.Property("readonly"); ok && p.Bool {
 		out = append(out, "read only")
 	}
-	if _, ok := n.Property("hasPopup"); ok && ax.role != "combobox" {
+	if _, ok := n.Property("hasPopup"); ok && (ax.role != "combobox" || ax.dom >= 0 && b.t.doc.NodeAt(int(ax.dom)).Is("select")) {
 		out = append(out, "has popup")
 	}
 	switch ax.role {
@@ -536,7 +555,7 @@ func (b *rvBuilder) enterElement(f *rvFrame) bool {
 		phrase = b.phrase(id, phrase)
 	}
 	leaf := !b.below[id]
-	consumed := childrenPresentational[role] || role == "combobox" || (roleNameFrom(role) == nameContents && leaf && ax.nameSrc.fromContents)
+	consumed := childrenPresentational[role] || role == "combobox" || (roleNameFrom(role) == nameContents && leaf)
 	name := ""
 	if b.usesName(id, leaf || childrenPresentational[role]) {
 		name = ax.name

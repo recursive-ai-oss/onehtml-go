@@ -25,6 +25,12 @@ type Declaration struct {
 	Important bool
 	// Group and Layer: see the type comment.
 	Group, Layer int32
+	// Inline marks a declaration of a style attribute and Hint one that a
+	// presentational attribute stands for. The cascade sets them.
+	Inline, Hint bool
+	// Owner is the cascade's record of where the declaration came from (the
+	// rule it is in); the style package does not look at it.
+	Owner any
 
 	val    value
 	mayKW  bool      // substitution can leave a CSS-wide keyword: a var() has a fallback, or random-item() picks

@@ -51,9 +51,10 @@ func (m *MediaEnv) env() *cond.Env {
 	if m.ForcedColors != nil {
 		e.ForcedColors = *m.ForcedColors
 	}
-	e.Hover, e.AnyHover, e.Pointer, e.AnyPointer = m.Hover, m.AnyHover, m.Pointer, m.AnyPointer
+	e.HoverNone, e.AnyHoverNone = m.Hover == "none", m.AnyHover == "none"
+	e.Pointer, e.AnyPointer = m.Pointer, m.AnyPointer
 	if m.ColorBits != nil {
-		e.ColorBits, e.HasColorBits = *m.ColorBits, true
+		e.ColorBits, e.Monochrome = *m.ColorBits, *m.ColorBits == 0
 	}
 	return e
 }

@@ -115,8 +115,10 @@ func (c *ChangeSet) With(kind ChangeKind) iter.Seq[Change] {
 
 // Commit publishes the pending edits as a new snapshot and describes them.
 // The snapshot is [Editor.Document] afterwards, and the editor goes on from
-// it. With no net change it returns an empty set whose Old and New are the
-// same document, and publishes nothing.
+// it. With no net change and no node made it returns an empty set whose Old
+// and New are the same document, and publishes nothing. Nodes made and left
+// detached are published (the set is then empty with a New of its own), so
+// that their handles stay usable.
 func (e *Editor) Commit() *ChangeSet {
 	if e == nil {
 		return &ChangeSet{}
@@ -125,28 +127,33 @@ func (e *Editor) Commit() *ChangeSet {
 		return &ChangeSet{Old: e.base, New: e.base}
 	}
 	b, w := e.base, e.work
-	cs := e.diff(b, w)
+	cs := diffSnapshots(b, w, e.marks, e.baseLen)
+	baseLen := e.baseLen
 	e.work, e.marks, e.dynCopy = nil, nil, false
-	if len(cs.Changes) == 0 {
+	if len(cs.Changes) == 0 && len(w.nodes) == int(baseLen) {
+		e.attrTotal = -1
 		b.lin.release(nil)
 		return &ChangeSet{Old: b, New: b}
 	}
+	// With changes, or with detached nodes made (their handles belong to w and
+	// must stay usable), the pending snapshot is published.
 	b.lin.release(w)
 	e.base = w
 	return cs
 }
 
-// diff compares the base and pending snapshots over the touched nodes.
-func (e *Editor) diff(b, w *Document) *ChangeSet {
+// diffSnapshots compares two snapshots of one lineage over the touched nodes:
+// marks says what was done to each, and baseLen is the number of nodes b had.
+func diffSnapshots(b, w *Document, marks map[int32]uint8, baseLen int32) *ChangeSet {
 	cs := &ChangeSet{Old: b, New: w}
-	ids := make([]int32, 0, len(e.marks))
-	for id := range e.marks {
+	ids := make([]int32, 0, len(marks))
+	for id := range marks {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	var ownB, ownW map[int32]int32
 	baseAtt := func(id int32) bool {
-		return id < e.baseLen && isAttached(b, id, &ownB)
+		return id < baseLen && isAttached(b, id, &ownB)
 	}
 	var spans []Span
 	addSpan := func(s Span) {
@@ -155,7 +162,7 @@ func (e *Editor) diff(b, w *Document) *ChangeSet {
 		}
 	}
 	for _, id := range ids {
-		m := e.marks[id]
+		m := marks[id]
 		inBase := baseAtt(id)
 		inWork := isAttached(w, id, &ownW)
 		switch {
@@ -196,6 +203,24 @@ func (e *Editor) diff(b, w *Document) *ChangeSet {
 	}
 	cs.Affected = mergeSpans(spans)
 	return cs
+}
+
+// InTemplate reports whether the changed node is inside a template's contents.
+// That content is inert: it is not part of the document's tree, so style and
+// accessibility consumers can skip it (see [ChangeSet.Impact]).
+func (c Change) InTemplate() bool {
+	d, id := c.Node.doc, c.Node.id
+	if d == nil {
+		return false
+	}
+	for steps := len(d.nodes) + 1; steps > 0; steps-- {
+		p := d.nodes[id].parent
+		if p < 0 {
+			return id != 0 && d.nodes[id].kind == FragmentNode
+		}
+		id = p
+	}
+	return false
 }
 
 // sameChildren reports whether node id has the same children in a and b.

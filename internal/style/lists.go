@@ -678,43 +678,6 @@ func expandFlexFlow(p Prop, v value) ([]longval, bool) {
 		{"flex-wrap", "nowrap wrap wrap-reverse"}})
 }
 
-func expandTextWrap(p Prop, v value) ([]longval, bool) {
-	return keywordSlots(p, v, [][2]string{
-		{"text-wrap-mode", "wrap nowrap"},
-		{"text-wrap-style", "auto balance stable pretty"}})
-}
-
-// expandWhiteSpace: the legacy keywords stand for a pair of longhands (Text 4
-// §3.1); otherwise it is <'white-space-collapse'> || <'text-wrap-mode'> ||
-// <'white-space-trim'>.
-func expandWhiteSpace(p Prop, v value) ([]longval, bool) {
-	cs := components(v)
-	if len(cs) == 1 {
-		pv := pieceValue(v, cs[0][0], cs[0][1])
-		pairs := map[string][2]string{
-			"normal": {"collapse", "wrap"}, "pre": {"preserve", "nowrap"}, "nowrap": {"collapse", "nowrap"},
-			"pre-wrap": {"preserve", "wrap"}, "pre-line": {"preserve-breaks", "wrap"}, "break-spaces": {"break-spaces", "wrap"},
-		}
-		if id, ok := pv.cursor().ident(); ok {
-			if pr, found := pairs[id]; found {
-				a, _ := textValue(pr[0])
-				b, _ := textValue(pr[1])
-				out := []longval{{mustProp("white-space-collapse"), a}, {mustProp("text-wrap-mode"), b}}
-				for _, l := range p.leaves(nil) {
-					if l != out[0].p && l != out[1].p {
-						out = append(out, initialLong(l))
-					}
-				}
-				return out, true
-			}
-		}
-	}
-	return keywordSlots(p, v, [][2]string{
-		{"white-space-collapse", "collapse preserve preserve-breaks preserve-spaces break-spaces"},
-		{"text-wrap-mode", "wrap nowrap"},
-		{"white-space-trim", "none discard-before discard-after discard-inner"}})
-}
-
 // --- single-property validators ---
 
 // backgroundImageValue: [ none | <image> ]#.

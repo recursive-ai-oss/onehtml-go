@@ -60,6 +60,7 @@ func FuzzCascade(f *testing.F) {
 		`p{color:red} .y{margin:1px!important} #a>p:nth-child(2){color:blue} @layer a,b; @layer b{p{color:green}} @layer a{p{color:red!important}}`,
 		`div{ & p{color:red} .y &{color:blue} > span{color:green} @media (min-width:500px){color:red} color:blue }`,
 		`@import "x.css" layer(z); @supports (display:grid){li{display:grid}} @media (400px<=width<=2000px){a{color:red}} :is(ul,ol)>li:has(+ .m){color:blue}`,
+		`p{writing-mode:vertical-rl;margin-inline-start:1px;white-space:pre;text-wrap:balance} p::selection{color:red;width:1px} input::-webkit-slider-thumb{color:red} li::marker{color:blue} input:checked+label{color:red} ::placeholder{color:red}`,
 		`@layer{a{color:red}} @layer x.y{@layer z{p{color:blue}}} td,svg|rect{fill:red} [lang|=fr]{color:red} * {--v:1px} p{margin:var(--v)}`,
 	}
 	for _, d := range docs {
@@ -83,7 +84,12 @@ func FuzzCascade(f *testing.F) {
 		if first := d.Body().FirstChild(); first.Valid() && mode&2 != 0 {
 			ctx.Hover = first
 		}
-		st := d.Style(WithStyleContext(ctx), WithUserStylesheet(sheet), WithStylesheets(map[string]string{"x.css": sheet}))
+		if first := d.Body().FirstChild(); first.Valid() && mode&4 != 0 {
+			ctx.Forms = FormStates{}.WithChecked(first, true).WithDisabled(first, true)
+		}
+		st := d.Style(WithStyleContext(ctx), WithUserStylesheet(sheet), WithStylesheets(map[string]string{"x.css": sheet}),
+			WithStyleLimits(StyleLimits{MaxRules: 50, MaxLayers: 3}),
+			WithDeclarationFilter(func(p, v string) bool { return len(v)%7 != 3 }))
 		checkIndex(t, d, st)
 		for n := range d.Root().Descendants() {
 			if n.Kind() == ElementNode {
@@ -91,6 +97,10 @@ func FuzzCascade(f *testing.F) {
 				_ = cs.Get("color")
 				_ = cs.Get("margin-left")
 				_ = cs.Get("display")
+				_, _ = cs.Source("color")
+				for _, k := range []string{"before", "marker", "selection", "placeholder", "slider-thumb"} {
+					st.PseudoStyle(n, k).Get("color")
+				}
 			}
 		}
 	})

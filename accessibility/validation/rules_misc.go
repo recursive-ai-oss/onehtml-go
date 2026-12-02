@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/accessibility"
 	"recursiveai.org/go/onehtml/internal/css"
 	"recursiveai.org/go/onehtml/internal/style"
 )
@@ -174,6 +175,14 @@ func ruleInlineSpacing(p *Page, r *Reporter) {
 			continue
 		}
 		decls := styleAttrDecls(n)
+		if fm := p.Facts(); fm != nil && p.Rendered(n) && !offScreen(p, n) && !hasSpacingDecl(decls) {
+			// Axe selects every drawn element with a style attribute; with
+			// facts the rule reports the ones that set no spacing as passed.
+			if nf, ok := fm.Node(n); ok && nf.HasLayout {
+				r.Passed(n, "The style attribute sets no text spacing.")
+			}
+			continue
+		}
 		if len(decls) == 0 || !p.Rendered(n) || !hasTextChild(n) || offScreen(p, n) {
 			continue
 		}
@@ -210,10 +219,36 @@ func ruleInlineSpacing(p *Page, r *Reporter) {
 			}
 			if ratio >= pr.min-0.0005 {
 				r.Passed(n, "The "+pr.name+" is wide enough.").InAspect(pr.name)
+			} else if fm := p.Facts(); pr.name == "line-height" && fm != nil && inlineLines(fm, n) < 2 {
+				// A line height only matters where the text wraps (ACT 78fd32).
+				r.Passed(n, "The text fits on one line, so its line height cannot overlap.").InAspect(pr.name).UsedFacts("text boxes")
 			} else {
 				r.Failed(n, "The !important "+pr.name+" in the style attribute is below the WCAG text spacing minimum.",
 					Finding{Attribute: "style", Value: pr.name + ": " + win.value}).InAspect(pr.name)
 			}
 		}
 	}
+}
+
+// inlineLines is how many lines the element's own text takes in the browser.
+func inlineLines(fm *accessibility.FactsMap, n onehtml.Node) int {
+	lines := 0
+	for c := range n.Children() {
+		if c.Kind() == onehtml.TextNode {
+			if l := fm.TextLines(c); l > lines {
+				lines = l
+			}
+		}
+	}
+	return lines
+}
+
+func hasSpacingDecl(decls []inlineDecl) bool {
+	for _, d := range decls {
+		switch d.name {
+		case "letter-spacing", "word-spacing", "line-height":
+			return true
+		}
+	}
+	return false
 }

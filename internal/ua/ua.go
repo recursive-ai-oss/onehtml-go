@@ -4,3 +4,12 @@
 package ua
 
 //go:generate go run ./gen -in rendering.html -out ua_gen.go
+
+// Prose holds default rules the HTML Standard's rendering section states in
+// prose instead of in a style sheet block: the page margin of the body
+// element and the textarea box. They follow the sheet's
+// blocks, in the same namespace.
+const Prose = `body { margin: 8px; }
+
+textarea { display: inline-block; }
+`
