@@ -98,10 +98,7 @@ func TestLimitsAndContext(t *testing.T) {
 		t.Errorf("name %q, limit %v", name, tree.LimitReached())
 	}
 	_, tree = buildTree(t, `<style>@media (max-width:500px){#a{display:none}}</style><button id=a>x</button>`)
-	narrow, err := tree.WithContext(onehtml.StyleContext{ViewportWidth: 400, ViewportHeight: 800})
-	if err != nil {
-		t.Fatal(err)
-	}
+	narrow := tree.WithContext(onehtml.StyleContext{ViewportWidth: 400, ViewportHeight: 800})
 	n, _ := narrow.NodeFor(elemByID(t, narrow.Document(), "a"))
 	if n.Valid() && !n.Ignored() {
 		t.Error("the button should be hidden at 400px")

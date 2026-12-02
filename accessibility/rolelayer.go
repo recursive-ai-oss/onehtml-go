@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"recursiveai.org/go/onehtml"
-	"recursiveai.org/go/onehtml/internal/ariadata"
+	"recursiveai.org/go/onehtml/internal/aria"
 )
 
 // RoleDiagnostic is one finding of the role layer about an element's role or
@@ -192,10 +192,11 @@ func (t *AXTree) roleDiagnostics(n onehtml.Node, role string, toks []string, r *
 			add("limit-exceeded", "")
 			break
 		}
+		rd, known := aria.LookupRole(tok)
 		switch {
-		case ariadata.IsAbstract(tok):
+		case known && rd.Abstract:
 			add("abstract-role", "role")
-		case !ariadata.ValidRole(tok):
+		case !known && asciiLower(tok) != "image":
 			add("invalid-role-token", "role")
 		default:
 			r.Explicit = asciiLower(tok)
@@ -205,10 +206,11 @@ func (t *AXTree) roleDiagnostics(n onehtml.Node, role string, toks []string, r *
 			break
 		}
 	}
-	def := ariadata.Roles[role]
-	if role == "image" {
-		def = ariadata.Roles["img"]
+	lookup := role
+	if lookup == "image" {
+		lookup = "img"
 	}
+	def, _ := aria.LookupRole(lookup)
 	for a := range n.Attrs() {
 		name := asciiLower(a.Name())
 		if !strings.HasPrefix(name, "aria-") {
@@ -218,25 +220,25 @@ func (t *AXTree) roleDiagnostics(n onehtml.Node, role string, toks []string, r *
 		if val == "" {
 			continue
 		}
-		ad, known := ariadata.Attrs[name]
+		pd, known := aria.LookupProperty(name)
 		switch {
 		case !known:
 			add("unknown-attribute", name)
 			continue
-		case name == "aria-grabbed" || name == "aria-dropeffect":
+		case pd.Deprecated || def != nil && contains(def.Deprecated, name):
 			add("deprecated-attribute", name)
 			continue
 		}
-		if ariadata.NameProhibited[role] && (name == "aria-label" || name == "aria-labelledby") {
+		if def != nil && contains(def.Prohibited, name) {
 			add("prohibited-attribute", name)
-		} else if !ad.Global && (def == nil || !def.Supported[name]) {
+		} else if !pd.Global && (def == nil || !contains(def.Supported, name)) {
 			add("unsupported-attribute", name)
 		}
-		if !validAriaValue(name, ad, val) {
+		if !validAriaValue(name, pd, val) {
 			add("invalid-attribute-value", name)
 			continue
 		}
-		if ad.Kind == ariadata.KID || ad.Kind == ariadata.KIDs {
+		if pd.Type == "idref" || pd.Type == "idrefList" {
 			for i, id := range fields(val) {
 				if i >= cfg.maxIDRefs {
 					break
@@ -280,42 +282,40 @@ var intMinimum = map[string]int{
 	"aria-rowspan": 0, "aria-setsize": -1, "aria-colcount": -1, "aria-rowcount": -1,
 }
 
-func validAriaValue(name string, d *ariadata.Attr, v string) bool {
-	lv := asciiLower(v)
-	switch d.Kind {
-	case ariadata.KBool:
-		return lv == "true" || lv == "false"
-	case ariadata.KBoolU:
-		return lv == "true" || lv == "false" || lv == "undefined"
-	case ariadata.KTri:
-		return lv == "true" || lv == "false" || lv == "mixed" || lv == "undefined"
-	case ariadata.KToken:
-		for _, x := range d.Values {
-			if lv == x {
-				return true
-			}
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
 		}
-		return false
-	case ariadata.KTokens:
+	}
+	return false
+}
+
+func validAriaValue(name string, d *aria.Property, v string) bool {
+	lv := asciiLower(v)
+	switch d.Type {
+	case "boolean":
+		return lv == "true" || lv == "false"
+	case "booleanUndefined":
+		return lv == "true" || lv == "false" || lv == "undefined"
+	case "tristate":
+		return lv == "true" || lv == "false" || lv == "mixed" || lv == "undefined"
+	case "token":
+		return contains(d.Tokens, lv)
+	case "tokenList":
 		for _, tok := range fields(lv) {
-			ok := false
-			for _, x := range d.Values {
-				if tok == x {
-					ok = true
-				}
-			}
-			if !ok {
+			if !contains(d.Tokens, tok) {
 				return false
 			}
 		}
 		return true
-	case ariadata.KInt:
+	case "integer":
 		i, err := strconv.Atoi(v)
 		return err == nil && i >= intMinimum[name]
-	case ariadata.KNum:
+	case "number":
 		_, err := strconv.ParseFloat(v, 64)
 		return err == nil
-	case ariadata.KID:
+	case "idref":
 		return len(fields(v)) == 1
 	}
 	return true

@@ -244,9 +244,9 @@ type Background struct {
 }
 
 type bgSample struct {
-	backend   *int64
-	snapshot  *int
-	bg        Background
+	backend  *int64
+	snapshot *int
+	bg       Background
 }
 
 // BackgroundSamples are background colours measured behind elements, read by

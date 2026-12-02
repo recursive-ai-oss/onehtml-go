@@ -26,7 +26,7 @@ func init() {
 	register(spec{id: "label-descriptive", act: "cc0f0a", crit: "2.4.6", impact: Moderate, needs: NeedsPerson, tags: "cat.forms",
 		desc: "The visible label of a form field describes its purpose.", help: "Make the label say what the field is for.",
 		noFix: "the wording of a label is content"}, ruleLabelDescriptive)
-	register(spec{id: "frame-title-unique", act: "4b1c6c", crit: "4.1.2", impact: Minor, tags: "cat.text-alternatives",
+	register(spec{id: "frame-title-unique", act: "4b1c6c", axe: true, crit: "4.1.2", impact: Minor, tags: "cat.text-alternatives",
 		desc: "Frames with the same accessible name show the same or equivalent resources.", help: "Give frames that show different resources different names.",
 		noFix: "a frame's name is content"}, ruleFrameTitleUnique)
 	register(spec{id: "identical-links-same-context", act: "fd3a94", crit: "2.4.4 2.4.9", impact: Minor, tags: "cat.name-role-value",

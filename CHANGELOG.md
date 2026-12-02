@@ -17,6 +17,33 @@ follows [Semantic Versioning](https://semver.org/).
 - Locators: `LocatorIndex.Verify`, `Fingerprint.Compare`, `Fingerprint.PathText`,
   `NormalizeText`, `IsGeneratedName`, and `accessibility.Node.Locator`.
   Text and comment targets carry an anchor.
+- Accessibility: `AXTree.Update`, `AXTree.WithContext` and `UpdateInfo`; `AXTree.Diff` and
+  `ReadingView.Diff` with `TreeDiff` and `ReadingViewDiff`. Updating rebuilds the tree and reports why.
+- The ARIA role, state and property tables of the tree and the checker now come from one table
+  generated from WAI-ARIA 1.3, DPUB-ARIA and Graphics ARIA.
+
+- Validation: 41 more rules (landmarks, `region`, `skip-link`, headings, lists,
+  definition lists, `accesskeys`, `hidden-content`, `server-side-image-map`,
+  `focus-order-semantics`, the role name rules, `aria-allowed-role`,
+  `aria-text`, `aria-braille-equivalent`, `aria-roledescription`,
+  `label-title-only`, `form-field-multiple-labels`, `image-redundant-alt`,
+  `scope-attr-valid` with its fix, and the table rules); `target-size` asks
+  for rendered facts. `Checker.Recheck` and `Report.Recheck`;
+  `Report.SuggestedEditFile` and the `suggestedEdits` envelope in the native
+  export; `Result.FactsUsed`; `WithTree`; `LookupProfile`, `Profiles`,
+  `Profile.Criteria`, `Profile.Version`, `Profile.Level`; the WCAG, ACT and
+  axe tables (`ACTRules`, `LookupACTRule`, `AxeRules`, `LookupAxeRule`,
+  `ParseACTTestCases`, `Criterion.ID`, `Criterion.Guideline`,
+  `Criterion.Automation`).
+
+### Changed
+
+- An axe rule's impact, criteria and tags are axe's published ones.
+- SARIF regions count characters of the decoded file (lone CR ends a line, a
+  byte order mark is no column), results carry logical locations and
+  fingerprints, URLs are percent-encoded; the native export writes
+  `reducedMotion` and `contrast` as media-feature values.
+- The `tabindex` fix is offered only when zero keeps the focus order.
 
 ### Fixed
 

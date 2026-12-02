@@ -269,6 +269,9 @@ type Result struct {
 	// FactsMissing names them.
 	NeedsRender  bool
 	FactsMissing []string
+	// FactsUsed names the rendered facts the verdict rests on; empty for a
+	// verdict from markup and styles alone.
+	FactsUsed []string
 	// BlocksTask is set when the target is focusable, has a widget role or
 	// sits inside a form or dialog: the problem can stand between a person and
 	// a task. TaskReason is "interactive", "form" or "dialog".

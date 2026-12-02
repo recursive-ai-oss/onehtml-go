@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"sort"
 	"strings"
@@ -75,7 +76,7 @@ func (o exportConfig) maxHTML() int {
 
 func (o exportConfig) uri(r *Report) string {
 	if o.url != "" {
-		return o.url
+		return uriReference(o.url)
 	}
 	return "urn:onehtml:document:sha256:" + r.sha()
 }
@@ -186,13 +187,13 @@ type jsonRule struct {
 	Sources      []jsonSource    `json:"sources"`
 	Criteria     []jsonCriterion `json:"criteria"`
 	Tags         []string        `json:"tags"`
-	Fix          string          `json:"fix,omitempty"`
-	NoFixReason  string          `json:"noFixReason,omitempty"`
+	Fix          *string         `json:"fix"`
+	NoFixReason  *string         `json:"noFixReason"`
 }
 
 func newJSONRule(i *Info) jsonRule {
 	jr := jsonRule{ID: i.ID, Description: i.Description, Help: i.Help, Impact: i.Impact.String(), BestPractice: i.BestPractice(),
-		Needs: i.Needs.String(), Tags: i.AllTags(), Fix: i.Fix, NoFixReason: i.NoFixReason, Sources: []jsonSource{}, Criteria: []jsonCriterion{}}
+		Needs: i.Needs.String(), Tags: i.AllTags(), Fix: nilIfEmpty(i.Fix), NoFixReason: nilIfEmpty(i.NoFixReason), Sources: []jsonSource{}, Criteria: []jsonCriterion{}}
 	for _, s := range i.Sources {
 		jr.Sources = append(jr.Sources, jsonSource{s.Kind.String(), s.ID, s.Aspect})
 	}
@@ -202,6 +203,13 @@ func newJSONRule(i *Info) jsonRule {
 		}
 	}
 	return jr
+}
+
+func nilIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 type jsonSourceRange struct {
@@ -223,9 +231,9 @@ type jsonFinding struct {
 
 type jsonSuggested struct {
 	Description string `json:"description"`
-	Start       int    `json:"start"`
-	End         int    `json:"end"`
-	Text        string `json:"text"`
+	// Edit is the index of the edit in the report's suggestedEdits envelope;
+	// a suggestion with no saved form has none.
+	Edit *int `json:"edit,omitempty"`
 }
 
 type jsonResult struct {
@@ -236,6 +244,7 @@ type jsonResult struct {
 	Findings     []jsonFinding   `json:"findings"`
 	TaskImpact   map[string]any  `json:"taskImpact"`
 	CSSOnly      bool            `json:"cssOnly"`
+	FactsUsed    []string        `json:"factsUsed"`
 	FactsMissing []string        `json:"factsMissing"`
 	Suggested    []jsonSuggested `json:"suggested"`
 }
@@ -289,15 +298,14 @@ func (r *Report) WriteJSON(w io.Writer, options ...ExportOption) error {
 	for _, i := range r.Rules {
 		rules = append(rules, newJSONRule(i))
 	}
+	envelope, idx := r.suggestedEnvelope()
 	results := make([]jsonResult, 0, len(r.Results))
 	for _, res := range r.Results {
 		jr := jsonResult{Rule: res.RuleID, Outcome: outcomeName(res), Message: res.Message, Findings: []jsonFinding{},
-			TaskImpact: map[string]any{"blocksTask": res.BlocksTask}, CSSOnly: res.CSSOnly, FactsMissing: []string{}, Suggested: []jsonSuggested{}}
+			TaskImpact: map[string]any{"blocksTask": res.BlocksTask, "reason": nil}, CSSOnly: res.CSSOnly,
+			FactsUsed: nonNil(res.FactsUsed), FactsMissing: nonNil(res.FactsMissing), Suggested: []jsonSuggested{}}
 		if res.BlocksTask {
 			jr.TaskImpact["reason"] = res.TaskReason
-		}
-		if res.FactsMissing != nil {
-			jr.FactsMissing = res.FactsMissing
 		}
 		if res.Target.Valid() {
 			n := res.Target
@@ -313,10 +321,12 @@ func (r *Report) WriteJSON(w io.Writer, options ...ExportOption) error {
 		for _, f := range res.Findings {
 			jr.Findings = append(jr.Findings, jsonFinding(f))
 		}
-		for _, s := range res.Suggested {
-			if rep, ok := r.replacementFor(s.Edit); ok {
-				jr.Suggested = append(jr.Suggested, jsonSuggested{s.Description, rep.Start, rep.End, string(rep.Text)})
+		for j, s := range res.Suggested {
+			js := jsonSuggested{Description: s.Description}
+			if k := idx[res][j]; k >= 0 {
+				js.Edit = &k
 			}
+			jr.Suggested = append(jr.Suggested, js)
 		}
 		results = append(results, jr)
 	}
@@ -326,23 +336,49 @@ func (r *Report) WriteJSON(w io.Writer, options ...ExportOption) error {
 		ViewportHeight float64 `json:"viewportHeight"`
 		Media          string  `json:"media"`
 		ColorScheme    string  `json:"colorScheme"`
-		ReducedMotion  bool    `json:"reducedMotion"`
+		ReducedMotion  string  `json:"reducedMotion"`
 		Contrast       string  `json:"contrast"`
 		ForcedColors   bool    `json:"forcedColors"`
 		CSSOnly        bool    `json:"cssOnly"`
+		Focus          string  `json:"focus,omitempty"`
+		Hover          string  `json:"hover,omitempty"`
+		Active         string  `json:"active,omitempty"`
+		Target         string  `json:"target,omitempty"`
+	}
+	motion, contrast := "no-preference", "no-preference"
+	if sc.ReducedMotion {
+		motion = "reduce"
+	}
+	if sc.Contrast != "" {
+		contrast = string(sc.Contrast)
+	}
+	locate := func(n onehtml.Node) string {
+		l, _ := r.Locator(&Result{Target: n})
+		return l
+	}
+	target := ""
+	if sc.TargetFragment != "" {
+		for n := range r.Document.Root().Descendants() {
+			if v, ok := n.Get("id"); ok && v == sc.TargetFragment {
+				target = locate(n)
+				break
+			}
+		}
 	}
 	cssOnly := sc.Focus.Valid() || sc.Hover.Valid() || sc.Active.Valid() || sc.TargetFragment != ""
 	return writeJSON(w, struct {
-		Format       string         `json:"format"`
-		Version      int            `json:"version"`
-		Document     map[string]any `json:"document"`
-		StyleContext styleCtx       `json:"styleContext"`
-		Profile      any            `json:"profile"`
-		LimitReached bool           `json:"limitReached"`
-		Rules        []jsonRule     `json:"rules"`
-		Results      []jsonResult   `json:"results"`
-	}{"onehtml-results", 1, doc, styleCtx{vw, vh, media, scheme, sc.ReducedMotion, string(sc.Contrast), sc.ForcedColors, cssOnly},
-		profile, r.LimitReached, rules, results}, opts.indented)
+		Format       string          `json:"format"`
+		Version      int             `json:"version"`
+		Document     map[string]any  `json:"document"`
+		StyleContext styleCtx        `json:"styleContext"`
+		Profile      any             `json:"profile"`
+		LimitReached bool            `json:"limitReached"`
+		Rules        []jsonRule      `json:"rules"`
+		Results      []jsonResult    `json:"results"`
+		Suggested    json.RawMessage `json:"suggestedEdits"`
+	}{"onehtml-results", 1, doc, styleCtx{vw, vh, media, scheme, motion, contrast, sc.ForcedColors, cssOnly,
+		locate(sc.Focus), locate(sc.Hover), locate(sc.Active), target},
+		profile, r.LimitReached, rules, results, envelope}, opts.indented)
 }
 
 // --- axe-compatible JSON ---
@@ -471,4 +507,61 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+// SuggestedEditFile returns every suggested edit of the report as one
+// edit-format envelope, in report order, so one replay applies them all. Each
+// edit's meta names the rule, its criteria and "suggested": true. A suggestion
+// that cannot be saved (for example an edit of another document) is left out;
+// [Report.SuggestedEdits] lists it.
+func (r *Report) SuggestedEditFile() *onehtml.EditFile {
+	f, _ := r.suggestedFile()
+	return f
+}
+
+// suggestedFile builds the envelope and, for each result, the index in it of
+// each of the result's suggestions (-1 where there is none).
+func (r *Report) suggestedFile() (*onehtml.EditFile, map[*Result][]int) {
+	idx := map[*Result][]int{}
+	empty := &onehtml.EditFile{Edits: []onehtml.SavedEdit{}}
+	if r == nil || r.Document == nil {
+		return empty, idx
+	}
+	type ref struct {
+		res *Result
+		at  int
+	}
+	var edits []onehtml.Edit
+	var refs []ref
+	for _, res := range r.Results {
+		crit, _ := json.Marshal(nonNil(res.Rule.Criteria))
+		rule, _ := json.Marshal(res.RuleID)
+		meta := json.RawMessage(`{"rule":` + string(rule) + `,"criteria":` + string(crit) + `,"suggested":true}`)
+		for j, s := range res.Suggested {
+			idx[res] = append(idx[res], -1)
+			edits = append(edits, s.Edit.WithMeta(meta))
+			refs = append(refs, ref{res, j})
+		}
+	}
+	for len(edits) > 0 {
+		f, err := onehtml.NewEditFile(r.Document, edits)
+		if err == nil {
+			for i, rf := range refs {
+				idx[rf.res][rf.at] = i
+			}
+			return f, idx
+		}
+		var ee *onehtml.EditError
+		if !errors.As(err, &ee) || ee.Index < 0 || ee.Index >= len(edits) {
+			break
+		}
+		edits = append(edits[:ee.Index], edits[ee.Index+1:]...)
+		refs = append(refs[:ee.Index], refs[ee.Index+1:]...)
+	}
+	return empty, idx
+}
+
+func (r *Report) suggestedEnvelope() (json.RawMessage, map[*Result][]int) {
+	f, idx := r.suggestedFile()
+	return json.RawMessage(onehtml.MarshalEditFile(f)), idx
 }

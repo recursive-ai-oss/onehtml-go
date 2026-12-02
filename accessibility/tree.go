@@ -171,6 +171,7 @@ type AXTree struct {
 	ownsIgnored []int32 // aria-owns owners with a reference not honoured
 	baseOnce    sync.Once
 	base        string
+	update      UpdateInfo
 }
 
 // ErrNoDocument is returned by [Tree] for a nil or zero document.
@@ -221,20 +222,6 @@ func newTree(doc *onehtml.Document, cfg config) (*AXTree, error) {
 	}
 	t.build()
 	return t, nil
-}
-
-// WithContext returns the tree of the same document under another style
-// context (media features, focus, hover), built with the same options. It
-// equals what [Tree] gives with that context. Styles given with [WithStyles]
-// and rendered facts belong to one context and are not carried over: the new
-// tree is built from the document's own cascade and without facts.
-func (t *AXTree) WithContext(ctx onehtml.StyleContext) (*AXTree, error) {
-	if !t.ok() {
-		return nil, ErrNoDocument
-	}
-	cfg := t.cfg
-	cfg.ctx, cfg.styles, cfg.facts = ctx, nil, nil
-	return newTree(t.doc, cfg)
 }
 
 // Document returns the document the tree describes.
