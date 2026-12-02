@@ -65,7 +65,9 @@ func WithSheetCharset(label string) StylesheetOption {
 func ParseStylesheet(b []byte, opts ...StylesheetOption) (*Stylesheet, error) {
 	var cfg sheetConfig
 	for _, o := range opts {
-		o(&cfg)
+		if o != nil {
+			o(&cfg)
+		}
 	}
 	name, _ := css.DetermineEncoding(b, cfg.charset, cfg.env, css.StdEncodings)
 	enc, ok := encoding.ForLabel(name)
@@ -178,17 +180,37 @@ func collapseCSSSpace(s string) string {
 
 // Name returns the sheet's name in the edit format: the URL it was given, or
 // "inline:<n>" for the n-th <style> element of a document.
-func (s *Stylesheet) Name() string { return s.name }
+func (s *Stylesheet) Name() string {
+	if s == nil {
+		return ""
+	}
+	return s.name
+}
 
 // Bytes returns the bytes the sheet was parsed from; for an inline sheet, the
 // bytes of the whole document. The caller must not modify them.
-func (s *Stylesheet) Bytes() []byte { return s.src }
+func (s *Stylesheet) Bytes() []byte {
+	if s == nil {
+		return nil
+	}
+	return s.src
+}
 
 // Encoding returns the standard name of the sheet's encoding.
-func (s *Stylesheet) Encoding() string { return s.enc.Name() }
+func (s *Stylesheet) Encoding() string {
+	if s == nil || s.sheet == nil {
+		return ""
+	}
+	return s.enc.Name()
+}
 
 // Text returns the decoded text of the sheet.
-func (s *Stylesheet) Text() string { return s.text }
+func (s *Stylesheet) Text() string {
+	if s == nil {
+		return ""
+	}
+	return s.text
+}
 
 // Rule is a handle to a rule of a [Stylesheet]: a style rule or an at-rule,
 // nested ones included.
@@ -198,12 +220,15 @@ type Rule struct {
 }
 
 // Valid reports whether r refers to a rule.
-func (r Rule) Valid() bool { return r.s != nil }
+func (r Rule) Valid() bool { return r.s != nil && r.i >= 0 && r.i < len(r.s.rules) }
 
 // Rules lists every rule of the sheet in source order, rules inside at-rules
 // and nested style rules included. A @charset rule is not a rule.
 func (s *Stylesheet) Rules() iter.Seq[Rule] {
 	return func(yield func(Rule) bool) {
+		if s == nil {
+			return
+		}
 		for i := range s.rules {
 			if !yield(Rule{s, i}) {
 				return
@@ -214,20 +239,38 @@ func (s *Stylesheet) Rules() iter.Seq[Rule] {
 
 // Selector returns the rule's prelude with white space runs collapsed to one
 // space, or "@name prelude" for an at-rule, the name lower-cased.
-func (r Rule) Selector() string { return r.s.rules[r.i].selText }
+func (r Rule) Selector() string {
+	if !r.Valid() {
+		return ""
+	}
+	return r.s.rules[r.i].selText
+}
 
 // AtRules returns the selectors of the rules that enclose r, outermost first.
-func (r Rule) AtRules() []string { return r.s.rules[r.i].atRules }
+func (r Rule) AtRules() []string {
+	if !r.Valid() {
+		return nil
+	}
+	return r.s.rules[r.i].atRules
+}
 
 // Index returns the position of r among the sheet's rules that have the same
 // Selector and AtRules.
-func (r Rule) Index() int { return r.s.rules[r.i].index }
+func (r Rule) Index() int {
+	if !r.Valid() {
+		return -1
+	}
+	return r.s.rules[r.i].index
+}
 
 // Sheet returns the stylesheet the rule belongs to.
 func (r Rule) Sheet() *Stylesheet { return r.s }
 
 // Span returns the byte range of the rule in the bytes of [Stylesheet.Bytes].
 func (r Rule) Span() Span {
+	if !r.Valid() {
+		return Span{-1, -1}
+	}
 	n := &r.s.sheet.Nodes[r.s.rules[r.i].node]
 	return Span{r.s.srcOff(int(n.Start)), r.s.srcOff(int(n.End))}
 }
@@ -243,6 +286,9 @@ type Declaration struct {
 // Declarations iterates over the rule's own declarations in source order.
 func (r Rule) Declarations() iter.Seq[Declaration] {
 	return func(yield func(Declaration) bool) {
+		if !r.Valid() {
+			return
+		}
 		for _, d := range r.s.rules[r.i].decls {
 			if !yield(r.s.declaration(d)) {
 				return
@@ -281,8 +327,11 @@ func (s *Stylesheet) declsHash(ri int) string {
 	return sha256Tag(b)
 }
 
-// ruleTarget returns the durable target of a rule.
+// Target returns the durable target of a rule, or nil for the zero Rule.
 func (r Rule) Target() *Target {
+	if !r.Valid() {
+		return nil
+	}
 	return &Target{Kind: "rule", Sheet: r.s.name, Selector: r.Selector(), AtRules: append([]string{}, r.AtRules()...),
 		Index: r.Index(), HasIndex: true,
 		Fingerprint: &Fingerprint{Declarations: r.s.declsHash(r.i), has: fpDecl}}

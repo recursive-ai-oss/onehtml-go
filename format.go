@@ -20,12 +20,16 @@ var ErrEditFormat = errors.New("onehtml: invalid edit file")
 
 // FormatError reports an edit envelope the reader refuses: it is not JSON,
 // has the wrong format or version, has trailing text, has an edit that is not
-// an object, or exceeds a limit.
+// an object, or exceeds a limit. It matches [ErrEditFormat], and also
+// [ErrLimit] when a limit of [EditLimits] was exceeded.
 type FormatError struct {
-	// Category is "syntax" or "limit".
-	Category string
 	// Message says what is wrong.
 	Message string
+	// Offset is the byte offset in the envelope where the problem was found,
+	// or -1 when it is not at one place (a missing member, a limit on a total).
+	Offset int
+
+	limit bool
 }
 
 // Error describes the problem.
@@ -33,15 +37,33 @@ func (e *FormatError) Error() string { return "onehtml: edit file: " + e.Message
 
 // Is reports a match with [ErrEditFormat], and with [ErrLimit] for a limit.
 func (e *FormatError) Is(target error) bool {
-	return target == ErrEditFormat || (target == ErrLimit && e.Category == "limit")
+	return target == ErrEditFormat || (target == ErrLimit && e.limit)
 }
 
 func syntaxErr(format string, args ...any) error {
-	return &FormatError{"syntax", fmt.Sprintf(format, args...)}
+	return &FormatError{Message: fmt.Sprintf(format, args...), Offset: -1}
 }
 
 func limitErr(format string, args ...any) error {
-	return &FormatError{"limit", fmt.Sprintf(format, args...)}
+	return &FormatError{Message: fmt.Sprintf(format, args...), Offset: -1, limit: true}
+}
+
+// at sets the offset of an error made by syntaxErr or limitErr.
+func at(err error, off int) error {
+	if fe, ok := err.(*FormatError); ok {
+		fe.Offset = off
+	}
+	return err
+}
+
+// EditFileOption configures [ReadEditFile].
+type EditFileOption func(*editFileConfig)
+
+type editFileConfig struct{ limits EditLimits }
+
+// WithEditLimits replaces the default limits of [ReadEditFile].
+func WithEditLimits(l EditLimits) EditFileOption {
+	return func(c *editFileConfig) { c.limits = l }
 }
 
 // EditLimits bound what [ReadEditFile] accepts. A zero field selects the
@@ -174,28 +196,32 @@ type SavedEdit struct {
 	// Meta is the edit's opaque meta value as compact JSON, or nil.
 	Meta json.RawMessage
 
-	has uint16
+	has SavedMember
 }
 
-// Members of a SavedEdit, for [SavedEdit.Has].
+// SavedMember names a member of a [SavedEdit] that the edit file may or may
+// not have, for [SavedEdit.Has] and [SavedEdit.Set]. Several combine with |.
+type SavedMember uint16
+
+// The members of a SavedEdit that can be absent.
 const (
-	HasName uint16 = 1 << iota
-	HasValue
-	HasText
-	HasHTML
-	HasCount
-	HasProperty
-	HasImportant
-	HasCSS
-	HasSheet
+	MemberName SavedMember = 1 << iota
+	MemberValue
+	MemberText
+	MemberHTML
+	MemberCount
+	MemberProperty
+	MemberImportant
+	MemberCSS
+	MemberSheet
 )
 
 // Has reports whether the edit has all the members in the bit set m
-// (HasName, HasValue, …).
-func (e *SavedEdit) Has(m uint16) bool { return e.has&m == m }
+// (MemberName, MemberValue, …).
+func (e *SavedEdit) Has(m SavedMember) bool { return e != nil && e.has&m == m }
 
 // Set marks members as present; use it when building an edit by hand.
-func (e *SavedEdit) Set(m uint16) { e.has |= m }
+func (e *SavedEdit) Set(m SavedMember) { e.has |= m }
 
 // ReadEditFile reads an edit envelope. Unknown members are ignored at every
 // level, duplicate members keep the last value, a UTF-8 byte order mark is
@@ -204,22 +230,36 @@ func (e *SavedEdit) Set(m uint16) { e.has |= m }
 // "version" other than the number 1. An edit with no "op" is accepted here;
 // replay reports it invalid. limits bound the input before anything is built;
 // the zero value selects the defaults.
-func ReadEditFile(data []byte, limits ...EditLimits) (*EditFile, error) {
-	var lim EditLimits
-	if len(limits) > 0 {
-		lim = limits[0]
+func ReadEditFile(data []byte, opts ...EditFileOption) (*EditFile, error) {
+	var cfg editFileConfig
+	for _, f := range opts {
+		if f != nil {
+			f(&cfg)
+		}
 	}
+	lim := cfg.limits
 	maxBytes := lim.get(lim.MaxBytes, 32<<20)
 	if len(data) > maxBytes {
 		return nil, limitErr("input of %d bytes exceeds the limit of %d", len(data), maxBytes)
 	}
-	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
-	if err := prescan(data, lim.get(lim.MaxDepth, 32), lim.get(lim.MaxString, 16<<20), lim.get(lim.MaxEdits, 100000)); err != nil {
+	base := 0
+	if bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}) {
+		base = 3
+		data = data[3:]
+	}
+	if err := prescan(data, base, lim.get(lim.MaxDepth, 32), lim.get(lim.MaxString, 16<<20), lim.get(lim.MaxEdits, 100000)); err != nil {
 		return nil, err
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
-		return nil, syntaxErr("not a JSON object: %v", err)
+		off := -1
+		switch je := err.(type) {
+		case *json.SyntaxError:
+			off = base + int(je.Offset)
+		case *json.UnmarshalTypeError:
+			off = base + int(je.Offset)
+		}
+		return nil, at(syntaxErr("not a JSON object: %v", err), off)
 	}
 	var format string
 	if raw, ok := top["format"]; !ok || json.Unmarshal(raw, &format) != nil || format != "onehtml-edits" {
@@ -287,7 +327,7 @@ func isNumberOne(raw json.RawMessage) bool {
 
 // prescan checks size-like limits on the raw JSON with an explicit depth
 // counter, before anything is decoded into memory.
-func prescan(b []byte, maxDepth, maxString, maxEdits int) error {
+func prescan(b []byte, base, maxDepth, maxString, maxEdits int) error {
 	depth := 0
 	edits := 0
 	var key1 string
@@ -297,14 +337,14 @@ func prescan(b []byte, maxDepth, maxString, maxEdits int) error {
 		case '{', '[':
 			depth++
 			if depth > maxDepth {
-				return limitErr("nesting deeper than %d", maxDepth)
+				return at(limitErr("nesting deeper than %d", maxDepth), base+i)
 			}
 			if c == '[' && depth == 2 && key1 == "edits" {
 				inEdits = true
 			}
 			if c == '{' && depth == 3 && inEdits {
 				if edits++; edits > maxEdits {
-					return limitErr("more than %d edits", maxEdits)
+					return at(limitErr("more than %d edits", maxEdits), base+i)
 				}
 			}
 		case '}', ']':
@@ -313,7 +353,7 @@ func prescan(b []byte, maxDepth, maxString, maxEdits int) error {
 			}
 			depth--
 			if depth < 0 {
-				return syntaxErr("unbalanced brackets")
+				return at(syntaxErr("unbalanced brackets"), base+i)
 			}
 		case '"':
 			j := i + 1
@@ -324,7 +364,7 @@ func prescan(b []byte, maxDepth, maxString, maxEdits int) error {
 				j++
 			}
 			if j-i-1 > maxString {
-				return limitErr("a string exceeds %d bytes", maxString)
+				return at(limitErr("a string exceeds %d bytes", maxString), base+i)
 			}
 			if depth == 1 && j < len(b) {
 				k := j + 1
@@ -362,7 +402,7 @@ func validString(s string) string {
 
 func readEdit(m map[string]json.RawMessage, lim EditLimits) (*SavedEdit, error) {
 	e := &SavedEdit{}
-	str := func(key string, dst *string, bit uint16) error {
+	str := func(key string, dst *string, bit SavedMember) error {
 		if raw, ok := m[key]; ok && !isNull(raw) {
 			if err := strMember(m, key, dst); err != nil {
 				return err
@@ -379,9 +419,9 @@ func readEdit(m map[string]json.RawMessage, lim EditLimits) (*SavedEdit, error) 
 	for _, f := range []struct {
 		k string
 		d *string
-		b uint16
-	}{{"name", &e.Name, HasName}, {"value", &e.Value, HasValue}, {"text", &e.Text, HasText}, {"html", &e.HTML, HasHTML},
-		{"property", &e.Property, HasProperty}, {"css", &e.CSS, HasCSS}, {"sheet", &e.Sheet, HasSheet}} {
+		b SavedMember
+	}{{"name", &e.Name, MemberName}, {"value", &e.Value, MemberValue}, {"text", &e.Text, MemberText}, {"html", &e.HTML, MemberHTML},
+		{"property", &e.Property, MemberProperty}, {"css", &e.CSS, MemberCSS}, {"sheet", &e.Sheet, MemberSheet}} {
 		if err := str(f.k, f.d, f.b); err != nil {
 			return nil, err
 		}
@@ -391,13 +431,13 @@ func readEdit(m map[string]json.RawMessage, lim EditLimits) (*SavedEdit, error) 
 		if err != nil || f != float64(int(f)) || f > 1<<30 || f < -(1<<30) {
 			return nil, syntaxErr(`"count" must be an integer`)
 		}
-		e.Count, e.has = int(f), e.has|HasCount
+		e.Count, e.has = int(f), e.has|MemberCount
 	}
 	if raw, ok := m["important"]; ok && !isNull(raw) {
 		if json.Unmarshal(raw, &e.Important) != nil {
 			return nil, syntaxErr(`"important" must be a boolean`)
 		}
-		e.has |= HasImportant
+		e.has |= MemberImportant
 	}
 	var err error
 	if e.Target, err = readTarget(m["target"], lim, 0); err != nil {
@@ -517,6 +557,9 @@ func readTarget(raw json.RawMessage, lim EditLimits, depth int) (*Target, error)
 // escaped only as RFC 8259 requires plus the C0 controls; non-ASCII text,
 // "<", ">", "&" and "'" are written as they are.
 func MarshalEditFile(f *EditFile) []byte {
+	if f == nil {
+		f = &EditFile{}
+	}
 	var w jsonWriter
 	w.raw(`{"format":"onehtml-edits","version":1`)
 	if f.Document != nil {
@@ -601,26 +644,26 @@ func (w *jsonWriter) edit(e *SavedEdit) {
 	for _, f := range []struct {
 		k string
 		v string
-		b uint16
-	}{{"name", e.Name, HasName}, {"value", e.Value, HasValue}, {"text", e.Text, HasText}, {"html", e.HTML, HasHTML}} {
+		b SavedMember
+	}{{"name", e.Name, MemberName}, {"value", e.Value, MemberValue}, {"text", e.Text, MemberText}, {"html", e.HTML, MemberHTML}} {
 		if e.has&f.b != 0 {
 			w.member(f.k, &first)
 			w.str(f.v)
 		}
 	}
-	if e.has&HasCount != 0 {
+	if e.has&MemberCount != 0 {
 		w.member("count", &first)
 		w.raw(strconv.Itoa(e.Count))
 	}
-	if e.has&HasProperty != 0 {
+	if e.has&MemberProperty != 0 {
 		w.member("property", &first)
 		w.str(e.Property)
 	}
-	if e.has&HasImportant != 0 {
+	if e.has&MemberImportant != 0 {
 		w.member("important", &first)
 		w.raw(strconv.FormatBool(e.Important))
 	}
-	if e.has&HasCSS != 0 {
+	if e.has&MemberCSS != 0 {
 		w.member("css", &first)
 		w.str(e.CSS)
 	}
@@ -637,7 +680,7 @@ func (w *jsonWriter) edit(e *SavedEdit) {
 		w.member("end", &first)
 		w.raw("true")
 	}
-	if e.has&HasSheet != 0 {
+	if e.has&MemberSheet != 0 {
 		w.member("sheet", &first)
 		w.str(e.Sheet)
 	}

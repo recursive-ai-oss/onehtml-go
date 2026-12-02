@@ -76,8 +76,8 @@
 // parsing the output: if it does not give the tree the edits should have made,
 // the nearest enclosing element is rewritten from the expected tree instead
 // ([EditedRange.Level] says so), and an edit nothing can express is
-// [OutcomeFailed]. A transaction applies all of its edits or none; each edit
-// has its own [Outcome] and a reason.
+// [EditFailed]. A transaction applies all of its edits or none; each edit
+// has its own [EditOutcome] and a reason.
 //
 // Stylesheets are edited the same way. [ParseStylesheet] reads a linked sheet
 // the caller supplies (the library never fetches one), [Document.Stylesheets]

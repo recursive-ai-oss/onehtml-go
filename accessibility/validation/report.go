@@ -7,7 +7,10 @@ import (
 	"recursiveai.org/go/onehtml"
 )
 
-// Report is the outcome of a check.
+// Report is the outcome of a check. It is plain data, safe for concurrent reads
+// once Check has returned, except that [Report.Locator] builds an index on first
+// use and so is for one goroutine at a time. A nil or zero Report is empty:
+// its queries answer nothing and its exports return [ErrNoDocument].
 type Report struct {
 	// Document is the document checked and StyleContext the context its
 	// cascade ran under.
@@ -96,6 +99,9 @@ func taskImpact(p *Page, n onehtml.Node) (bool, string) {
 // WithOutcome iterates over the results with the outcome, in report order.
 func (r *Report) WithOutcome(o Outcome) iter.Seq[*Result] {
 	return func(yield func(*Result) bool) {
+		if r == nil {
+			return
+		}
 		for _, res := range r.Results {
 			if res.Outcome == o && !yield(res) {
 				return
@@ -106,6 +112,9 @@ func (r *Report) WithOutcome(o Outcome) iter.Seq[*Result] {
 
 // Count returns how many results have the outcome.
 func (r *Report) Count(o Outcome) int {
+	if r == nil {
+		return 0
+	}
 	n := 0
 	for _, res := range r.Results {
 		if res.Outcome == o {
@@ -118,6 +127,9 @@ func (r *Report) Count(o Outcome) int {
 // ForRule iterates over the results of one rule.
 func (r *Report) ForRule(id string) iter.Seq[*Result] {
 	return func(yield func(*Result) bool) {
+		if r == nil {
+			return
+		}
 		for _, res := range r.Results {
 			if res.RuleID == id && !yield(res) {
 				return
@@ -129,7 +141,7 @@ func (r *Report) ForRule(id string) iter.Seq[*Result] {
 // Locator returns a selector that picks out the result's target uniquely in
 // the document, and false when none exists.
 func (r *Report) Locator(res *Result) (string, bool) {
-	if !res.Target.Valid() || !res.Target.IsElement() {
+	if r == nil || res == nil || r.Document == nil || !res.Target.Valid() || !res.Target.IsElement() {
 		return "", false
 	}
 	if r.loc == nil {
@@ -141,6 +153,9 @@ func (r *Report) Locator(res *Result) (string, bool) {
 // SuggestedEdits returns every suggested edit of every result, in report
 // order. The library never applies them.
 func (r *Report) SuggestedEdits() []onehtml.Edit {
+	if r == nil {
+		return nil
+	}
 	var out []onehtml.Edit
 	for _, res := range r.Results {
 		for _, s := range res.Suggested {

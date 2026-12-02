@@ -47,13 +47,21 @@ const (
 
 // Err returns the error that cancelled the check, if any. Rules with long
 // loops may poll it.
-func (p *Page) Err() error { return p.ctx.Err() }
+func (p *Page) Err() error {
+	if p == nil || p.ctx == nil {
+		return nil
+	}
+	return p.ctx.Err()
+}
 
 // Elements iterates over every element in document order, an element's
 // template contents directly after it. It never recurses on depth.
 func (p *Page) Elements() iter.Seq[onehtml.Node] {
 	p.collect()
 	return func(yield func(onehtml.Node) bool) {
+		if p == nil {
+			return
+		}
 		for _, n := range p.elems {
 			if !yield(n) {
 				return
@@ -63,10 +71,16 @@ func (p *Page) Elements() iter.Seq[onehtml.Node] {
 }
 
 // ElementList returns the slice behind [Page.Elements]. Do not modify it.
-func (p *Page) ElementList() []onehtml.Node { p.collect(); return p.elems }
+func (p *Page) ElementList() []onehtml.Node {
+	if p == nil {
+		return nil
+	}
+	p.collect()
+	return p.elems
+}
 
 func (p *Page) collect() {
-	if p.elems != nil {
+	if p == nil || p.elems != nil {
 		return
 	}
 	p.elems = []onehtml.Node{}
@@ -96,6 +110,9 @@ func (p *Page) collect() {
 // ByID returns the elements whose id attribute is exactly id, in document
 // order.
 func (p *Page) ByID(id string) []onehtml.Node {
+	if p == nil {
+		return nil
+	}
 	if p.byID == nil {
 		p.byID = map[string][]onehtml.Node{}
 		for _, n := range p.ElementList() {
@@ -108,11 +125,19 @@ func (p *Page) ByID(id string) []onehtml.Node {
 }
 
 // Style returns the computed style of an element.
-func (p *Page) Style(n onehtml.Node) *onehtml.ComputedStyle { return p.Styles.ComputedStyle(n) }
+func (p *Page) Style(n onehtml.Node) *onehtml.ComputedStyle {
+	if p == nil {
+		return nil
+	}
+	return p.Styles.ComputedStyle(n)
+}
 
 // CSS returns one computed property of an element, serialized as the CSSOM
 // does.
 func (p *Page) CSS(n onehtml.Node, prop string) string {
+	if p == nil {
+		return ""
+	}
 	if cs := p.Styles.ComputedStyle(n); cs != nil {
 		return cs.Get(prop)
 	}
@@ -158,6 +183,9 @@ func (p *Page) states() []uint8 {
 }
 
 func (p *Page) st(n onehtml.Node) uint8 {
+	if p == nil {
+		return 0
+	}
 	s := p.states()
 	if i := n.Index(); i >= 0 && i < len(s) {
 		return s[i]

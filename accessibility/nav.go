@@ -2,7 +2,8 @@ package accessibility
 
 // NavigationLists are the lists a reader offers for jumping around a page:
 // headings, landmarks, links, form fields and tables, each in tree order.
-// Ignored nodes are not listed.
+// Ignored nodes are not listed. It is plain data, safe to read from many
+// goroutines once built.
 type NavigationLists struct {
 	Headings   []HeadingEntry
 	Landmarks  []LandmarkEntry
@@ -71,6 +72,9 @@ type TableEntry struct {
 // NavigationLists builds the navigation lists of the tree.
 func (t *AXTree) NavigationLists() *NavigationLists {
 	nl := &NavigationLists{}
+	if !t.ok() {
+		return nl
+	}
 	b := &rvBuilder{t: t}
 	b.prepare()
 	var landmarkStack []int32 // ids of listed landmarks that are ancestors of the current node

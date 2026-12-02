@@ -80,7 +80,11 @@ func understandingURL(c Criterion) string {
 // results are written only on request. A result's location is the byte range
 // of its target's start tag with line and column members; a suggested edit
 // becomes a fix whose replacement is read from running the edit.
-func (r *Report) WriteSARIF(w io.Writer, opts ExportOptions) error {
+func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
+	if r == nil || r.Document == nil {
+		return ErrNoDocument
+	}
+	opts := newExportConfig(options)
 	li := newLineIndex(r.Document.Source(), r.Document.Encoding())
 	uri := opts.uri(r)
 	ruleIndex := map[string]int{}
@@ -155,14 +159,14 @@ func (r *Report) WriteSARIF(w io.Writer, opts ExportOptions) error {
 		kind, level := "fail", sarifLevel(res.Rule.Impact)
 		switch res.Outcome {
 		case Passed:
-			if !opts.IncludePassed {
+			if !opts.passed {
 				continue
 			}
 			kind, level = "pass", "none"
 		case CantTell:
 			kind, level = "review", "none"
 		case Inapplicable:
-			if !opts.IncludeInapplicable {
+			if !opts.inapplicable {
 				continue
 			}
 			kind, level = "notApplicable", "none"
@@ -227,7 +231,7 @@ func (r *Report) WriteSARIF(w io.Writer, opts ExportOptions) error {
 			{"level": "warning", "message": map[string]any{"text": "A rule dropped results at the per-rule limit."}, "descriptor": map[string]any{"id": "limit-reached"}}}}}
 	}
 	doc := map[string]any{"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0", "runs": []any{run}}
-	return writeJSON(w, doc, opts.Indented)
+	return writeJSON(w, doc, opts.indented)
 }
 
 func profileName(r *Report) any {
@@ -249,7 +253,11 @@ func nonNilMaps(m []map[string]any) []map[string]any {
 // ACT rule. Rules that cover several ACT rules by aspect are split by it.
 // Inapplicable results are written as earl:inapplicable assertions without a
 // pointer.
-func (r *Report) WriteEARL(w io.Writer, opts ExportOptions) error {
+func (r *Report) WriteEARL(w io.Writer, options ...ExportOption) error {
+	if r == nil || r.Document == nil {
+		return ErrNoDocument
+	}
+	opts := newExportConfig(options)
 	uri := opts.uri(r)
 	type m = map[string]any
 	var graph []m
@@ -282,5 +290,5 @@ func (r *Report) WriteEARL(w io.Writer, opts ExportOptions) error {
 	if graph == nil {
 		doc["@graph"] = []m{}
 	}
-	return writeJSON(w, doc, opts.Indented)
+	return writeJSON(w, doc, opts.indented)
 }

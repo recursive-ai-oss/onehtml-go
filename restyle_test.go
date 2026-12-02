@@ -292,7 +292,7 @@ func runRestyleScript(t testing.TB, src scriptSource, steps int, props []style.P
 		t.Fatal(err)
 	}
 	ctx := StyleContext{}
-	st := d.Style(ctx)
+	st := d.Style(WithStyleContext(ctx))
 	warm := func(s *Styles) {
 		for _, n := range elementList(s.doc) {
 			s.ComputedStyle(n).Get("color")
@@ -323,7 +323,7 @@ func runRestyleScript(t testing.TB, src scriptSource, steps int, props []style.P
 		if err != nil {
 			t.Fatalf("step %d: %v", step, err)
 		}
-		compareProps(t, inc, nd.Style(ctx), fmt.Sprintf("step %d (%d edits)", step, len(edits)), props)
+		compareProps(t, inc, nd.Style(WithStyleContext(ctx)), fmt.Sprintf("step %d (%d edits)", step, len(edits)), props)
 		d, st = nd, inc
 		if src.next(4) != 0 {
 			warm(st)
@@ -343,7 +343,7 @@ func TestRestyleMatchesFresh(t *testing.T) {
 
 func TestRestyleKeepsUnaffectedStyles(t *testing.T) {
 	d, _ := ParseBytes([]byte(`<style>.a{color:red}</style><div id=p><p id=q class=a>x</p><p id=r>y</p></div>`))
-	st := d.Style(StyleContext{})
+	st := d.Style()
 	for _, n := range elementList(d) {
 		st.ComputedStyle(n)
 	}
@@ -371,7 +371,7 @@ func TestRestyleKeepsUnaffectedStyles(t *testing.T) {
 
 func TestRestyleSheetEdit(t *testing.T) {
 	d, _ := ParseBytes([]byte(`<style id=s>p{color:red}</style><p id=q>x</p>`))
-	st := d.Style(StyleContext{})
+	st := d.Style()
 	q, _ := d.Root().SelectFirst("#q")
 	if got := st.ComputedStyle(q).Get("color"); got != "rgb(255, 0, 0)" {
 		t.Fatal(got)

@@ -38,7 +38,7 @@ func messyPage(n int) []byte {
 	return []byte(strings.Repeat(`<table><b><i>text<tr><td><p>cell<a href=x>link</b></i></a><div>more</table><p>para<p>para &copy &amp x<font>f</font>`, n))
 }
 
-func benchParse(b *testing.B, src []byte, opts ...Option) {
+func benchParse(b *testing.B, src []byte, opts ...ParseOption) {
 	d, err := ParseBytes(src, opts...)
 	if err != nil || d.Body().FirstChild().Kind() == InvalidNode {
 		b.Fatalf("setup parse: %v", err)

@@ -75,6 +75,7 @@ const (
 )
 
 type styleConfig struct {
+	ctx       StyleContext
 	baseURL   string
 	resolver  StylesheetResolver
 	userSheet []string
@@ -88,6 +89,13 @@ type StylesheetResolver func(url string) (css []byte, ok bool)
 
 // StyleOption configures [Document.Style].
 type StyleOption func(*styleConfig)
+
+// WithStyleContext sets the media features and interaction state the cascade
+// runs under; see [StyleContext] for the default. [Styles.Restyle] ignores it:
+// the restyled cascade keeps the context of the styles it comes from.
+func WithStyleContext(ctx StyleContext) StyleOption {
+	return func(c *styleConfig) { c.ctx = ctx }
+}
 
 // WithBaseURL gives the document's URL, against which the href of <link> and
 // <base> elements is resolved. Without it, relative hrefs are used as written.
@@ -115,9 +123,12 @@ func WithUserStylesheet(css string) StyleOption {
 	return func(c *styleConfig) { c.userSheet = append(c.userSheet, css) }
 }
 
-// WithoutUserAgentStylesheet leaves out the HTML standard's default style
-// sheet, so only the page's own rules apply.
-func WithoutUserAgentStylesheet() StyleOption { return func(c *styleConfig) { c.noUA = true } }
+// WithUserAgentStylesheet says whether the HTML standard's default style sheet
+// takes part. It does by default; WithUserAgentStylesheet(false) leaves it out,
+// so only the page's own rules apply.
+func WithUserAgentStylesheet(on bool) StyleOption {
+	return func(c *styleConfig) { c.noUA = !on }
+}
 
 // gather collects the rules of every style source of a document.
 type gather struct {

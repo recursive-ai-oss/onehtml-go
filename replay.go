@@ -9,8 +9,8 @@ import (
 // ReplayResult is what [Replay] did with a saved transaction.
 type ReplayResult struct {
 	// Outcomes and Reasons have one entry per saved edit. A transaction with
-	// any outcome other than [OutcomeApplied] applied nothing.
-	Outcomes []Outcome
+	// any outcome other than [EditApplied] applied nothing.
+	Outcomes []EditOutcome
 	Reasons  []string
 	// Document holds the document's bytes after the edits, when a document was
 	// given and every edit applied; the input bytes if no edit changed them.
@@ -24,8 +24,11 @@ type ReplayResult struct {
 
 // Applied reports whether every edit applied.
 func (r *ReplayResult) Applied() bool {
+	if r == nil {
+		return false
+	}
 	for _, o := range r.Outcomes {
-		if o != OutcomeApplied {
+		if o != EditApplied {
 			return false
 		}
 	}
@@ -39,6 +42,17 @@ type resolver struct {
 	sel    map[string]*Selector
 }
 
+// ReplayOption configures [Replay].
+type ReplayOption func(*replayConfig)
+
+type replayConfig struct{ sheets []*Stylesheet }
+
+// WithSheets gives Replay the stylesheets saved edits may target besides the
+// <style> elements of the document, each found by its [WithSheetName].
+func WithSheets(sheets ...*Stylesheet) ReplayOption {
+	return func(c *replayConfig) { c.sheets = append(c.sheets, sheets...) }
+}
+
 // Replay resolves each saved edit against d and the stylesheets, which are
 // named by [WithSheetName] or, for the <style> elements of d, "inline:<n>",
 // and, when every edit resolved and fits its target, makes them with [Rewrite].
@@ -46,10 +60,21 @@ type resolver struct {
 // the target (unless the locator selects exactly one different element,
 // which is stale), otherwise the locator must select exactly one element
 // (none is stale, several are ambiguous) whose fingerprint must agree. Nothing
-// is guessed. d may be nil for an envelope that edits only stylesheets.
-func Replay(d *Document, f *EditFile, sheets ...*Stylesheet) *ReplayResult {
+// is guessed. d may be nil for an envelope that edits only stylesheets, and a
+// nil f is an envelope with no edits.
+func Replay(d *Document, f *EditFile, opts ...ReplayOption) *ReplayResult {
+	var cfg replayConfig
+	for _, o := range opts {
+		if o != nil {
+			o(&cfg)
+		}
+	}
+	sheets := cfg.sheets
+	if f == nil {
+		f = &EditFile{}
+	}
 	n := len(f.Edits)
-	res := &ReplayResult{Outcomes: make([]Outcome, n), Reasons: make([]string, n)}
+	res := &ReplayResult{Outcomes: make([]EditOutcome, n), Reasons: make([]string, n)}
 	rs := &resolver{d: d, sheets: map[string]*Stylesheet{}, sel: map[string]*Selector{}}
 	if d != nil {
 		for _, s := range d.Stylesheets() {
@@ -67,14 +92,14 @@ func Replay(d *Document, f *EditFile, sheets ...*Stylesheet) *ReplayResult {
 		e, o, why := rs.edit(&f.Edits[i])
 		edits[i] = e
 		res.Outcomes[i], res.Reasons[i] = o, why
-		if o != OutcomeApplied {
+		if o != EditApplied {
 			bad = true
 		}
 	}
 	if bad {
 		for i, o := range res.Outcomes {
-			if o == OutcomeApplied {
-				res.Outcomes[i] = OutcomeNotAttempted
+			if o == EditApplied {
+				res.Outcomes[i] = EditNotAttempted
 			}
 		}
 		return res
@@ -97,36 +122,36 @@ func Replay(d *Document, f *EditFile, sheets ...*Stylesheet) *ReplayResult {
 	return res
 }
 
-func (rs *resolver) edit(e *SavedEdit) (Edit, Outcome, string) {
-	missing := func(m uint16, what string) (Edit, Outcome, string, bool) {
+func (rs *resolver) edit(e *SavedEdit) (Edit, EditOutcome, string) {
+	missing := func(m SavedMember, what string) (Edit, EditOutcome, string, bool) {
 		if !e.Has(m) {
-			return Edit{}, OutcomeInvalid, e.Op + " needs " + what, true
+			return Edit{}, EditInvalid, e.Op + " needs " + what, true
 		}
 		return Edit{}, "", "", false
 	}
 	if e.Op == "" {
-		return Edit{}, OutcomeInvalid, "the edit has no op"
+		return Edit{}, EditInvalid, "the edit has no op"
 	}
-	var need uint16
+	var need SavedMember
 	var what string
 	switch e.Op {
 	case "setAttribute":
-		need, what = HasName|HasValue, "name and value"
+		need, what = MemberName|MemberValue, "name and value"
 	case "removeAttribute":
-		need, what = HasName, "name"
+		need, what = MemberName, "name"
 	case "replaceText":
-		need, what = HasText, "text"
+		need, what = MemberText, "text"
 	case "insertBefore", "insertAfter", "prepend", "append", "wrap", "replace":
-		need, what = HasHTML, "html"
+		need, what = MemberHTML, "html"
 	case "unwrap", "remove", "removeRule":
 	case "setStyle", "setDeclaration":
-		need, what = HasProperty|HasValue, "property and value"
+		need, what = MemberProperty|MemberValue, "property and value"
 	case "removeStyle", "removeDeclaration":
-		need, what = HasProperty, "property"
+		need, what = MemberProperty, "property"
 	case "insertRule", "replaceRule":
-		need, what = HasCSS, "css"
+		need, what = MemberCSS, "css"
 	default:
-		return Edit{}, OutcomeInvalid, "unknown op " + fmt.Sprintf("%q", e.Op)
+		return Edit{}, EditInvalid, "unknown op " + fmt.Sprintf("%q", e.Op)
 	}
 	if r, o, w, bad := missing(need, what); bad {
 		return r, o, w
@@ -135,7 +160,7 @@ func (rs *resolver) edit(e *SavedEdit) (Edit, Outcome, string) {
 	switch e.Op {
 	case "setDeclaration", "removeDeclaration", "removeRule", "replaceRule":
 		r, o, why := rs.rule(e.Target)
-		if o != OutcomeApplied {
+		if o != EditApplied {
 			return Edit{}, o, why
 		}
 		switch e.Op {
@@ -148,7 +173,7 @@ func (rs *resolver) edit(e *SavedEdit) (Edit, Outcome, string) {
 		default:
 			x = ReplaceRule(r, e.CSS)
 		}
-		return x, OutcomeApplied, ""
+		return x, EditApplied, ""
 	case "insertRule":
 		n := 0
 		for _, t := range []*Target{e.Before, e.After, e.End} {
@@ -160,17 +185,17 @@ func (rs *resolver) edit(e *SavedEdit) (Edit, Outcome, string) {
 			n++
 		}
 		if n != 1 {
-			return Edit{}, OutcomeInvalid, "insertRule needs exactly one of before, after and end"
+			return Edit{}, EditInvalid, "insertRule needs exactly one of before, after and end"
 		}
 		if e.EndOfSheet {
-			if !e.Has(HasSheet) {
-				return Edit{}, OutcomeInvalid, "insertRule at the end of a sheet needs sheet"
+			if !e.Has(MemberSheet) {
+				return Edit{}, EditInvalid, "insertRule at the end of a sheet needs sheet"
 			}
 			s := rs.sheets[e.Sheet]
 			if s == nil {
-				return Edit{}, OutcomeStale, "the stylesheet " + e.Sheet + " is not known"
+				return Edit{}, EditStale, "the stylesheet " + e.Sheet + " is not known"
 			}
-			return AppendRule(s, e.CSS), OutcomeApplied, ""
+			return AppendRule(s, e.CSS), EditApplied, ""
 		}
 		t := e.Before
 		if t == nil {
@@ -180,22 +205,22 @@ func (rs *resolver) edit(e *SavedEdit) (Edit, Outcome, string) {
 			t = e.End
 		}
 		r, o, why := rs.rule(t)
-		if o != OutcomeApplied {
+		if o != EditApplied {
 			return Edit{}, o, why
 		}
 		switch {
 		case e.Before != nil:
-			return InsertRuleBefore(r, e.CSS), OutcomeApplied, ""
+			return InsertRuleBefore(r, e.CSS), EditApplied, ""
 		case e.After != nil:
-			return InsertRuleAfter(r, e.CSS), OutcomeApplied, ""
+			return InsertRuleAfter(r, e.CSS), EditApplied, ""
 		}
-		return InsertRuleAtEndOf(r, e.CSS), OutcomeApplied, ""
+		return InsertRuleAtEndOf(r, e.CSS), EditApplied, ""
 	}
 	if e.Target == nil {
-		return Edit{}, OutcomeInvalid, "the edit has no target"
+		return Edit{}, EditInvalid, "the edit has no target"
 	}
 	n, o, why := rs.node(e.Target)
-	if o != OutcomeApplied {
+	if o != EditApplied {
 		return Edit{}, o, why
 	}
 	switch e.Op {
@@ -215,7 +240,7 @@ func (rs *resolver) edit(e *SavedEdit) (Edit, Outcome, string) {
 		x = AppendHTML(n, e.HTML)
 	case "wrap":
 		c := 1
-		if e.Has(HasCount) {
+		if e.Has(MemberCount) {
 			c = e.Count
 		}
 		x = WrapHTML(n, c, e.HTML)
@@ -230,21 +255,21 @@ func (rs *resolver) edit(e *SavedEdit) (Edit, Outcome, string) {
 	case "removeStyle":
 		x = RemoveStyle(n, e.Property)
 	}
-	return x, OutcomeApplied, ""
+	return x, EditApplied, ""
 }
 
 // --- targets ---
 
-func (rs *resolver) rule(t *Target) (Rule, Outcome, string) {
+func (rs *resolver) rule(t *Target) (Rule, EditOutcome, string) {
 	if t == nil || t.Kind != "rule" {
-		return Rule{}, OutcomeInvalid, "the edit needs a rule target"
+		return Rule{}, EditInvalid, "the edit needs a rule target"
 	}
 	s := rs.sheets[t.Sheet]
 	if s == nil {
-		return Rule{}, OutcomeStale, "the stylesheet " + t.Sheet + " is not known"
+		return Rule{}, EditStale, "the stylesheet " + t.Sheet + " is not known"
 	}
 	if t.Fingerprint == nil || t.Fingerprint.has&fpDecl == 0 {
-		return Rule{}, OutcomeInvalid, "the rule target has no declarations fingerprint"
+		return Rule{}, EditInvalid, "the rule target has no declarations fingerprint"
 	}
 	var cands []int
 	for i := range s.rules {
@@ -262,27 +287,27 @@ func (rs *resolver) rule(t *Target) (Rule, Outcome, string) {
 			}
 		}
 		if pick < 0 {
-			return Rule{}, OutcomeStale, "no rule at that index"
+			return Rule{}, EditStale, "no rule at that index"
 		}
 	} else {
 		switch len(cands) {
 		case 0:
-			return Rule{}, OutcomeStale, "no such rule"
+			return Rule{}, EditStale, "no such rule"
 		case 1:
 			pick = cands[0]
 		default:
-			return Rule{}, OutcomeAmbiguous, "several rules match"
+			return Rule{}, EditAmbiguous, "several rules match"
 		}
 	}
 	if s.declsHash(pick) != t.Fingerprint.Declarations {
-		return Rule{}, OutcomeStale, "the rule's declarations differ"
+		return Rule{}, EditStale, "the rule's declarations differ"
 	}
-	return Rule{s, pick}, OutcomeApplied, ""
+	return Rule{s, pick}, EditApplied, ""
 }
 
-func (rs *resolver) node(t *Target) (Node, Outcome, string) {
+func (rs *resolver) node(t *Target) (Node, EditOutcome, string) {
 	if rs.d == nil {
-		return Node{}, OutcomeInvalid, "there is no document"
+		return Node{}, EditInvalid, "there is no document"
 	}
 	switch t.Kind {
 	case "text", "comment":
@@ -290,7 +315,7 @@ func (rs *resolver) node(t *Target) (Node, Outcome, string) {
 	case "", "element":
 		return rs.element(t)
 	}
-	return Node{}, OutcomeInvalid, "unknown target kind " + t.Kind
+	return Node{}, EditInvalid, "unknown target kind " + t.Kind
 }
 
 func (rs *resolver) spanIndex() map[[2]int][]Node {
@@ -330,7 +355,7 @@ func standalone(loc string) bool {
 	return err == nil && len(l.Items) == 1 && len(l.Items[0].Compounds) == 1
 }
 
-func (rs *resolver) element(t *Target) (Node, Outcome, string) {
+func (rs *resolver) element(t *Target) (Node, EditOutcome, string) {
 	d := rs.d
 	var cand Node
 	byAnchor := false
@@ -345,62 +370,62 @@ func (rs *resolver) element(t *Target) (Node, Outcome, string) {
 	if t.Locator != "" {
 		var why string
 		if matches, why = rs.locate(t.Locator); why != "" && !byAnchor {
-			return Node{}, OutcomeInvalid, "the locator is not a selector: " + why
+			return Node{}, EditInvalid, "the locator is not a selector: " + why
 		}
 	}
 	if byAnchor {
 		if len(matches) == 1 && matches[0] != cand {
-			return Node{}, OutcomeStale, "the locator selects another element than the anchor"
+			return Node{}, EditStale, "the locator selects another element than the anchor"
 		}
-		return cand, OutcomeApplied, ""
+		return cand, EditApplied, ""
 	}
 	if t.Locator == "" {
-		return Node{}, OutcomeInvalid, "the target has neither an anchor that holds nor a locator"
+		return Node{}, EditInvalid, "the target has neither an anchor that holds nor a locator"
 	}
 	switch len(matches) {
 	case 0:
-		return Node{}, OutcomeStale, "the locator selects nothing"
+		return Node{}, EditStale, "the locator selects nothing"
 	case 1:
 	default:
-		return Node{}, OutcomeAmbiguous, "the locator selects several elements"
+		return Node{}, EditAmbiguous, "the locator selects several elements"
 	}
 	n := matches[0]
 	fp := t.Fingerprint
 	if fp == nil {
-		return Node{}, OutcomeInvalid, "the target has neither an anchor that holds nor a fingerprint"
+		return Node{}, EditInvalid, "the target has neither an anchor that holds nor a fingerprint"
 	}
 	if fp.has&fpTag != 0 && n.Name() != fp.Tag {
-		return Node{}, OutcomeStale, "the tag differs"
+		return Node{}, EditStale, "the tag differs"
 	}
 	got := keyAttrs(n)
 	want := fp.Attrs
 	if len(got) != len(want) {
-		return Node{}, OutcomeStale, "the attributes differ"
+		return Node{}, EditStale, "the attributes differ"
 	}
 	for k, v := range got {
 		if w, ok := want[k]; !ok || w != v {
-			return Node{}, OutcomeStale, "the attributes differ"
+			return Node{}, EditStale, "the attributes differ"
 		}
 	}
 	if fp.has&fpText != 0 && textHash(n.TextContent()) != fp.Text {
-		return Node{}, OutcomeStale, "the text differs"
+		return Node{}, EditStale, "the text differs"
 	}
 	if fp.has&fpPath != 0 && pathHash(n) != fp.Path && !standalone(t.Locator) {
-		return Node{}, OutcomeStale, "the position differs"
+		return Node{}, EditStale, "the position differs"
 	}
-	return n, OutcomeApplied, ""
+	return n, EditApplied, ""
 }
 
-func (rs *resolver) textTarget(t *Target) (Node, Outcome, string) {
+func (rs *resolver) textTarget(t *Target) (Node, EditOutcome, string) {
 	if t.Parent == nil || !t.HasIndex {
-		return Node{}, OutcomeInvalid, "a text or comment target needs a parent and an index"
+		return Node{}, EditInvalid, "a text or comment target needs a parent and an index"
 	}
 	p, o, why := rs.element(t.Parent)
-	if o != OutcomeApplied {
+	if o != EditApplied {
 		return Node{}, o, why
 	}
 	if t.Fingerprint == nil || t.Fingerprint.has&fpText == 0 {
-		return Node{}, OutcomeInvalid, "the target has no text fingerprint"
+		return Node{}, EditInvalid, "the target has no text fingerprint"
 	}
 	i := 0
 	var n Node
@@ -412,17 +437,17 @@ func (rs *resolver) textTarget(t *Target) (Node, Outcome, string) {
 		i++
 	}
 	if !n.Valid() {
-		return Node{}, OutcomeStale, "the parent has no child at that index"
+		return Node{}, EditStale, "the parent has no child at that index"
 	}
 	want := TextNode
 	if t.Kind == "comment" {
 		want = CommentNode
 	}
 	if n.Kind() != want {
-		return Node{}, OutcomeStale, "the child at that index is another kind of node"
+		return Node{}, EditStale, "the child at that index is another kind of node"
 	}
 	if textHash(n.Data()) != t.Fingerprint.Text {
-		return Node{}, OutcomeStale, "the text differs"
+		return Node{}, EditStale, "the text differs"
 	}
-	return n, OutcomeApplied, ""
+	return n, EditApplied, ""
 }

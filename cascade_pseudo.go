@@ -28,7 +28,7 @@ func (rs *ruleSet) indexPseudo(r *rule) {
 // that generates no box (its content is none or normal) still has a style
 // here; the caller reads the content property.
 func (s *Styles) PseudoStyle(n Node, pseudo string) *ComputedStyle {
-	if n.doc != s.doc || n.Kind() != ElementNode {
+	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
 		return nil
 	}
 	s.mu.Lock()

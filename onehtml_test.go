@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func mustParse(t testing.TB, s string, opts ...Option) *Document {
+func mustParse(t testing.TB, s string, opts ...ParseOption) *Document {
 	t.Helper()
 	d, err := ParseBytes([]byte(s), opts...)
 	if err != nil {

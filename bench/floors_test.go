@@ -29,14 +29,14 @@ func BenchmarkCascade(b *testing.B) {
 	d := mustParse(b, floorPage)
 	n := elementCount(d)
 	// Correctness first: a rule of the page's own sheet must reach the elements.
-	st := d.Style(onehtml.StyleContext{})
+	st := d.Style()
 	a, _ := d.Root().SelectFirst("nav a")
 	if got := st.ComputedStyle(a).Get("text-decoration-line"); got == "" || st.ComputedStyle(a).Get("color") != "rgb(255, 255, 255)" {
 		b.Fatalf("cascade did not apply the page's sheet: color %q", st.ComputedStyle(a).Get("color"))
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		st := d.Style(onehtml.StyleContext{})
+		st := d.Style()
 		for x := range d.Root().Descendants() {
 			if x.IsElement() {
 				c := st.ComputedStyle(x)
@@ -123,7 +123,7 @@ func BenchmarkRewrite(b *testing.B) {
 func BenchmarkRestyle(b *testing.B) {
 	d := mustParse(b, "docs-m.html")
 	b.Logf("page: %d elements", elementCount(d))
-	st := d.Style(onehtml.StyleContext{})
+	st := d.Style()
 	for x := range d.Root().Descendants() {
 		if x.IsElement() {
 			st.ComputedStyle(x).Get("color")
@@ -139,7 +139,7 @@ func BenchmarkRestyle(b *testing.B) {
 		b.Fatal(err)
 	}
 	// Correctness: the incremental styles equal a fresh computation.
-	fresh := nd.Style(onehtml.StyleContext{})
+	fresh := nd.Style()
 	for x := range nd.Root().Descendants() {
 		if !x.IsElement() {
 			continue
@@ -181,7 +181,7 @@ func BenchmarkRestyle(b *testing.B) {
 	b.Run("fresh", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			s := nd.Style(onehtml.StyleContext{})
+			s := nd.Style()
 			for x := range nd.Root().Descendants() {
 				if x.IsElement() {
 					s.ComputedStyle(x).Get("color")

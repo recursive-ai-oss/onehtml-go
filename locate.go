@@ -187,6 +187,9 @@ func pathHash(n Node) string {
 // attributes, the hash of its normalized text, and the hash of its position
 // path.
 func ElementFingerprint(n Node) *Fingerprint {
+	if n.Kind() != ElementNode {
+		return nil
+	}
 	return &Fingerprint{Tag: n.Name(), Attrs: keyAttrs(n), Text: textHash(n.TextContent()), Path: pathHash(n),
 		has: fpTag | fpAttrs | fpText | fpPath}
 }
@@ -251,7 +254,9 @@ func (d *Document) candidates(n Node) []string {
 
 // A LocatorIndex generates locators for the elements of one document. Build
 // it once with [NewLocatorIndex]; each call to [LocatorIndex.Locator] is then
-// cheap.
+// cheap. The index reads the document it was made for and keeps no state that
+// changes, so it is safe for concurrent use once built. A nil *LocatorIndex
+// finds no locators.
 type LocatorIndex struct {
 	doc    *Document
 	counts map[string]int
@@ -261,6 +266,9 @@ type LocatorIndex struct {
 // document, so that unique ones can be chosen.
 func NewLocatorIndex(d *Document) *LocatorIndex {
 	ix := &LocatorIndex{doc: d, counts: map[string]int{}}
+	if d.empty() {
+		return ix
+	}
 	for n := range d.Nodes() {
 		if n.Kind() != ElementNode {
 			continue
@@ -278,7 +286,7 @@ func NewLocatorIndex(d *Document) *LocatorIndex {
 // elements of the document tree (template contents included) and for elements
 // more than 120 steps below any anchor.
 func (ix *LocatorIndex) Locator(n Node) (string, bool) {
-	if n.doc != ix.doc || n.Kind() != ElementNode || !n.Parent().Valid() {
+	if ix == nil || ix.doc == nil || n.doc != ix.doc || n.Kind() != ElementNode || !n.Parent().Valid() {
 		return "", false
 	}
 	var steps []string
@@ -336,6 +344,9 @@ func (ix *LocatorIndex) step(x Node) string {
 // node its parent's target, index and text hash. It reports false when no
 // locator exists.
 func (ix *LocatorIndex) Target(n Node) (*Target, bool) {
+	if ix == nil || ix.doc == nil {
+		return nil, false
+	}
 	switch n.Kind() {
 	case ElementNode:
 		loc, ok := ix.Locator(n)

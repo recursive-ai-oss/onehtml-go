@@ -122,7 +122,7 @@ func ruleFrameFocusable(p *Page, r *Reporter) {
 			r.NeedsRender(n, "The frame's document could not be read.", "frame document")
 			continue
 		}
-		ip := &Page{Doc: inner, Styles: inner.Style(p.Styles.Context()), ctx: p.ctx}
+		ip := &Page{Doc: inner, Styles: inner.Style(onehtml.WithStyleContext(p.Styles.Context())), ctx: p.ctx}
 		found := onehtml.Node{}
 		for _, e := range ip.ElementList() {
 			if ip.TabStop(e) {

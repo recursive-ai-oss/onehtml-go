@@ -15,7 +15,7 @@ func styled(t testing.TB, src string, ctx onehtml.StyleContext, opts ...onehtml.
 	if err != nil {
 		t.Fatal(err)
 	}
-	return doc, doc.Style(ctx, opts...)
+	return doc, doc.Style(append([]onehtml.StyleOption{onehtml.WithStyleContext(ctx)}, opts...)...)
 }
 
 func byID(t testing.TB, doc *onehtml.Document, id string) onehtml.Node {
@@ -290,7 +290,7 @@ func TestMatchedRules(t *testing.T) {
 
 func TestUserSheetAndNoUA(t *testing.T) {
 	doc, st := styled(t, `<style>p{color:red!important}</style><p id=x>`, onehtml.StyleContext{},
-		onehtml.WithUserStylesheet(`p{color:blue!important; margin-top: 3px}`), onehtml.WithoutUserAgentStylesheet())
+		onehtml.WithUserStylesheet(`p{color:blue!important; margin-top: 3px}`), onehtml.WithUserAgentStylesheet(false))
 	x := st.ComputedStyle(byID(t, doc, "x"))
 	if got := x.Get("color"); got != "rgb(0, 0, 255)" {
 		t.Errorf("user important must beat author important: %q", got)
@@ -323,13 +323,13 @@ func TestHostileCascade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := doc.Style(onehtml.StyleContext{}, onehtml.WithUserStylesheet(`div{color:red}`))
+	st := doc.Style(onehtml.WithUserStylesheet(`div{color:red}`))
 	if got := st.ComputedStyle(byID(t, doc, "x")).Get("color"); got != "rgb(255, 0, 0)" {
 		t.Errorf("deep inheritance: %q", got)
 	}
 	// Scoping roots are looked for only a bounded way up from each element.
 	start := time.Now()
-	st = doc.Style(onehtml.StyleContext{}, onehtml.WithUserStylesheet(`@scope (div) to (b) { span { color: red } }`))
+	st = doc.Style(onehtml.WithUserStylesheet(`@scope (div) to (b) { span { color: red } }`))
 	for n := range doc.Root().Descendants() {
 		if n.IsElement() {
 			st.ComputedStyle(n)

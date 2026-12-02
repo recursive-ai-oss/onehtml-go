@@ -597,7 +597,7 @@ func (t *tokenizer) tag(lt int, end bool) bool {
 			t.err("duplicate-attribute", i)
 		}
 		if t.maxAttrs > 0 && len(t.tok.attrs) >= t.maxAttrs {
-			t.limit = &LimitError{"attributes", t.maxAttrs}
+			t.limit = &LimitError{LimitAttributes, t.maxAttrs}
 			t.pos = n
 			return t.emitEOF()
 		}

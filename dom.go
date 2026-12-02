@@ -195,6 +195,11 @@ type doctypeRec struct {
 // Document is a parsed HTML document or fragment. It owns the original bytes,
 // the decoded text and a flat arena of node records, and is safe for
 // concurrent reads.
+//
+// Make one with [Parse], [ParseBytes] or the fragment forms, or get one from
+// [Document.Apply] or [Editor.Commit]. The zero Document and a nil *Document
+// are not documents: they have no nodes, every method answers with an empty
+// value (the zero Node, no errors, no source) and every edit is refused.
 type Document struct {
 	source []byte // the original bytes
 	text   []byte // source decoded to UTF-8
@@ -426,9 +431,9 @@ func (n Node) TextContent() string {
 	return sb.String()
 }
 
-// Target returns the target of a processing instruction, and "" for other
+// PITarget returns the target of a processing instruction, and "" for other
 // kinds of node.
-func (n Node) Target() string {
+func (n Node) PITarget() string {
 	if n.Kind() != ProcessingInstructionNode {
 		return ""
 	}
@@ -507,34 +512,71 @@ type Attr struct {
 
 func (a Attr) rec() *attrRec { return &a.doc.attrs[a.idx] }
 
+// Valid reports whether a refers to an attribute; the zero Attr is invalid and
+// every method of it answers with an empty value.
+func (a Attr) Valid() bool { return a.doc != nil }
+
 // Name returns the attribute's local name, lower-case for HTML attributes.
-func (a Attr) Name() string { return a.doc.atomString(a.rec().name) }
+func (a Attr) Name() string {
+	if a.doc == nil {
+		return ""
+	}
+	return a.doc.atomString(a.rec().name)
+}
 
 // Namespace returns the attribute's namespace: [NoNamespace], or [XLink],
 // [XML] or [XMLNS] for the foreign attributes the standard adjusts.
-func (a Attr) Namespace() Namespace { return a.rec().ns }
+func (a Attr) Namespace() Namespace {
+	if a.doc == nil {
+		return NoNamespace
+	}
+	return a.rec().ns
+}
 
 // Value returns the attribute's value with character references decoded.
-func (a Attr) Value() string { return a.doc.str(a.rec().value) }
+func (a Attr) Value() string {
+	if a.doc == nil {
+		return ""
+	}
+	return a.doc.str(a.rec().value)
+}
 
 // HasValue reports whether the source gave the attribute a value (as
 // opposed to a bare name).
-func (a Attr) HasValue() bool { return a.rec().hasVal }
+func (a Attr) HasValue() bool { return a.doc != nil && a.rec().hasVal }
 
 // Quote returns the quote character that delimited the value in the source,
 // '"' or '\”, or 0.
-func (a Attr) Quote() byte { return a.rec().quote &^ attrEdited }
+func (a Attr) Quote() byte {
+	if a.doc == nil {
+		return 0
+	}
+	return a.rec().quote &^ attrEdited
+}
 
 // Edited reports whether an edit gave the attribute a new value; the spans
 // still describe the value in the source.
-func (a Attr) Edited() bool { return a.rec().quote&attrEdited != 0 }
+func (a Attr) Edited() bool { return a.doc != nil && a.rec().quote&attrEdited != 0 }
 
 // Span returns the byte range of the whole attribute, name through the
-// closing quote.
-func (a Attr) Span() Span { r := a.rec(); return a.doc.span(r.start, r.end) }
+// closing quote. It is absent for the zero Attr.
+func (a Attr) Span() Span {
+	if a.doc == nil {
+		return Span{-1, -1}
+	}
+	r := a.rec()
+	return a.doc.span(r.start, r.end)
+}
 
-// ValueSpan returns the byte range of the value without its quotes.
-func (a Attr) ValueSpan() Span { r := a.rec(); return a.doc.span(r.vstart, r.vend) }
+// ValueSpan returns the byte range of the value without its quotes. It is
+// absent for the zero Attr.
+func (a Attr) ValueSpan() Span {
+	if a.doc == nil {
+		return Span{-1, -1}
+	}
+	r := a.rec()
+	return a.doc.span(r.vstart, r.vend)
+}
 
 // AttrCount returns the number of attributes of an element.
 func (n Node) AttrCount() int {
@@ -613,36 +655,75 @@ func equalFold(a, b string) bool {
 	return true
 }
 
-// Root returns the document node, or for a fragment the fragment root.
-func (d *Document) Root() Node { return Node{d, 0} }
+// empty reports whether d is nil or a zero Document, which has no nodes.
+func (d *Document) empty() bool { return d == nil || len(d.nodes) == 0 }
+
+// Root returns the document node, or for a fragment the fragment root. It is
+// the zero Node for a nil or zero Document.
+func (d *Document) Root() Node {
+	if d.empty() {
+		return Node{}
+	}
+	return Node{d, 0}
+}
 
 // IsFragment reports whether the document came from fragment parsing.
-func (d *Document) IsFragment() bool { return d.fragment }
+func (d *Document) IsFragment() bool { return d != nil && d.fragment }
 
 // Len returns the number of nodes, template contents included.
-func (d *Document) Len() int { return len(d.nodes) }
+func (d *Document) Len() int {
+	if d == nil {
+		return 0
+	}
+	return len(d.nodes)
+}
 
 // QuirksMode returns the compatibility mode the doctype selected.
-func (d *Document) QuirksMode() QuirksMode { return d.quirks }
+func (d *Document) QuirksMode() QuirksMode {
+	if d == nil {
+		return NoQuirks
+	}
+	return d.quirks
+}
 
 // Encoding returns the standard name of the encoding the bytes were decoded
 // with, for example "UTF-8" or "windows-1252".
-func (d *Document) Encoding() string { return d.enc.Name() }
+func (d *Document) Encoding() string {
+	if d.empty() {
+		return ""
+	}
+	return d.enc.Name()
+}
 
 // Scripting reports the scripting flag the document was parsed with.
-func (d *Document) Scripting() bool { return d.scripting }
+func (d *Document) Scripting() bool { return d != nil && d.scripting }
 
 // Source returns the original input bytes. The caller must not modify them.
-func (d *Document) Source() []byte { return d.source }
+func (d *Document) Source() []byte {
+	if d == nil {
+		return nil
+	}
+	return d.source
+}
 
 // Text returns the input decoded to UTF-8, which is where the parser read
 // its text from. It equals [Document.Source] for UTF-8 input without a byte
 // order mark or invalid sequences. The caller must not modify it.
-func (d *Document) Text() []byte { return d.text }
+func (d *Document) Text() []byte {
+	if d == nil {
+		return nil
+	}
+	return d.text
+}
 
 // SourceOffset maps an offset in [Document.Text] to an offset in
 // [Document.Source].
-func (d *Document) SourceOffset(textOffset int) int { return d.omap.Source(textOffset) }
+func (d *Document) SourceOffset(textOffset int) int {
+	if d.empty() {
+		return 0
+	}
+	return d.omap.Source(textOffset)
+}
 
 // DocumentElement returns the html element child of the document root.
 func (d *Document) DocumentElement() Node {

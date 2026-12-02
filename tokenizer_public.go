@@ -88,7 +88,8 @@ type Token struct {
 // builder. It reads UTF-8 text; a lone surrogate written in the three-byte
 // form UTF-8 would use for it is passed through and reported as a parse
 // error. Use [Parse] for ordinary work: the tokenizer exists for tools and
-// for testing.
+// for testing. A Tokenizer is for one goroutine at a time; the zero Tokenizer
+// and a nil *Tokenizer yield no tokens.
 type Tokenizer struct {
 	t    *tokenizer
 	errs errSink
@@ -107,7 +108,7 @@ func NewTokenizer(src []byte) *Tokenizer {
 
 // SetState sets the state the tokenizer reads in next.
 func (z *Tokenizer) SetState(s TokenizerState) {
-	if s <= CDATASectionState {
+	if z != nil && z.t != nil && s <= CDATASectionState {
 		z.t.state = tkState(s)
 	}
 }
@@ -115,12 +116,15 @@ func (z *Tokenizer) SetState(s TokenizerState) {
 // SetLastStartTag sets the name of the last start tag emitted, which decides
 // which end tag ends the text states (the "appropriate end tag").
 func (z *Tokenizer) SetLastStartTag(name string) {
+	if z == nil || z.t == nil {
+		return
+	}
 	z.t.lastStart = append(z.t.lastStart[:0], name...)
 }
 
 // Next returns the next token. After the end-of-file token it returns false.
 func (z *Tokenizer) Next() (Token, bool) {
-	if z.done {
+	if z == nil || z.t == nil || z.done {
 		return Token{}, false
 	}
 	z.t.next()
@@ -167,6 +171,9 @@ func (z *Tokenizer) Next() (Token, bool) {
 // surrogates) of the whole input. Offset and TextOffset are both offsets in
 // the input. Read the tokenizer to the end first for a complete list.
 func (z *Tokenizer) Errors() []ParseError {
+	if z == nil || z.t == nil {
+		return nil
+	}
 	errs := mergeErrors(z.errs.list, inputStreamErrors(z.src, -1))
 	out := make([]ParseError, len(errs))
 	for i, e := range errs {

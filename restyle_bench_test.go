@@ -6,7 +6,7 @@ import "testing"
 func benchRestyle(b *testing.B, edit func(d *Document) Edit) (st *Styles, nd *Document, cs *ChangeSet, opts []StyleOption) {
 	b.Helper()
 	d, opts, _ := benchStyleDoc(b)
-	st = d.Style(StyleContext{}, opts...)
+	st = d.Style(opts...)
 	for n := range d.Root().Descendants() {
 		if n.IsElement() {
 			st.ComputedStyle(n).Get("color")
@@ -20,7 +20,7 @@ func benchRestyle(b *testing.B, edit func(d *Document) Edit) (st *Styles, nd *Do
 	if err != nil {
 		b.Fatal(err)
 	}
-	compareStyles(b, inc, nd.Style(StyleContext{}, opts...), "benchmark setup")
+	compareStyles(b, inc, nd.Style(opts...), "benchmark setup")
 	return st, nd, cs, opts
 }
 
@@ -68,7 +68,7 @@ func BenchmarkRestyleFull(b *testing.B) {
 	})
 	b.ReportAllocs()
 	for b.Loop() {
-		s := nd.Style(StyleContext{}, opts...)
+		s := nd.Style(opts...)
 		for n := range nd.Root().Descendants() {
 			if n.IsElement() {
 				s.ComputedStyle(n).Get("color")

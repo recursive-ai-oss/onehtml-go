@@ -264,8 +264,8 @@ func TestMaxResultsPerRule(t *testing.T) {
 	}
 }
 
-func TestWithoutPassesKeepsRuleApplicable(t *testing.T) {
-	c, _ := validation.New(validation.WithRuleIDs("document-title"), validation.WithoutPasses())
+func TestWithPassesFalseKeepsRuleApplicable(t *testing.T) {
+	c, _ := validation.New(validation.WithRuleIDs("document-title"), validation.WithPasses(false))
 	rep, _ := c.Check(context.Background(), parse(t, `<title>x</title>`))
 	if len(rep.Results) != 0 {
 		t.Errorf("results = %+v", rep.Results)
@@ -290,7 +290,7 @@ func TestDeterministic(t *testing.T) {
 			t.Fatal(err)
 		}
 		var buf bytes.Buffer
-		if err := rep.WriteJSON(&buf, validation.ExportOptions{}); err != nil {
+		if err := rep.WriteJSON(&buf); err != nil {
 			t.Fatal(err)
 		}
 		if first == nil {
@@ -308,12 +308,12 @@ func TestExports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := validation.ExportOptions{URL: "https://example.test/p.html"}
+	opts := []validation.ExportOption{validation.WithExportURL("https://example.test/p.html")}
 	for name, write := range map[string]func(*bytes.Buffer) error{
-		"native": func(b *bytes.Buffer) error { return rep.WriteJSON(b, opts) },
-		"axe":    func(b *bytes.Buffer) error { return rep.WriteAxeJSON(b, opts) },
-		"sarif":  func(b *bytes.Buffer) error { return rep.WriteSARIF(b, opts) },
-		"earl":   func(b *bytes.Buffer) error { return rep.WriteEARL(b, opts) },
+		"native": func(b *bytes.Buffer) error { return rep.WriteJSON(b, opts...) },
+		"axe":    func(b *bytes.Buffer) error { return rep.WriteAxeJSON(b, opts...) },
+		"sarif":  func(b *bytes.Buffer) error { return rep.WriteSARIF(b, opts...) },
+		"earl":   func(b *bytes.Buffer) error { return rep.WriteEARL(b, opts...) },
 	} {
 		var buf bytes.Buffer
 		if err := write(&buf); err != nil {
@@ -327,7 +327,7 @@ func TestExports(t *testing.T) {
 
 	// The axe shape puts failures under violations.
 	var buf bytes.Buffer
-	rep.WriteAxeJSON(&buf, opts)
+	rep.WriteAxeJSON(&buf, opts...)
 	var axe struct {
 		Violations []struct {
 			ID    string
@@ -345,7 +345,7 @@ func TestExports(t *testing.T) {
 
 	// A SARIF fix replaces exactly the bytes the edit changes.
 	buf.Reset()
-	rep.WriteSARIF(&buf, opts)
+	rep.WriteSARIF(&buf, opts...)
 	var sarif struct {
 		Runs []struct {
 			Results []struct {
@@ -422,7 +422,7 @@ func TestHostileInput(t *testing.T) {
 			t.Fatal(err)
 		}
 		var buf bytes.Buffer
-		if err := rep.WriteSARIF(&buf, validation.ExportOptions{}); err != nil {
+		if err := rep.WriteSARIF(&buf); err != nil {
 			t.Fatal(err)
 		}
 	}

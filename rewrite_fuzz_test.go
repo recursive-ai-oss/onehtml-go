@@ -118,7 +118,7 @@ func FuzzReadEditFile(f *testing.F) {
 		if len(in) > 1<<16 {
 			return
 		}
-		file, err := ReadEditFile([]byte(in), EditLimits{MaxEdits: 200, MaxString: 1 << 14})
+		file, err := ReadEditFile([]byte(in), WithEditLimits(EditLimits{MaxEdits: 200, MaxString: 1 << 14}))
 		if err != nil {
 			if file != nil {
 				t.Fatal("file returned with an error")
@@ -127,7 +127,7 @@ func FuzzReadEditFile(f *testing.F) {
 		}
 		// What was read writes and reads back to the same bytes.
 		out := MarshalEditFile(file)
-		again, err := ReadEditFile(out, EditLimits{MaxEdits: -1, MaxString: -1, MaxMeta: -1, MaxDepth: -1, MaxBytes: -1})
+		again, err := ReadEditFile(out, WithEditLimits(EditLimits{MaxEdits: -1, MaxString: -1, MaxMeta: -1, MaxDepth: -1, MaxBytes: -1}))
 		if err != nil {
 			t.Fatalf("written envelope does not read: %v\n%s", err, out)
 		}

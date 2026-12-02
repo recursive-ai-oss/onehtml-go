@@ -152,7 +152,7 @@ type rule struct {
 type entry struct {
 	r    *rule
 	item int32
-	spec Specificity
+	spec selector.Specificity
 }
 
 // ruleSet is the rules of one origin with an index by the rightmost compound.

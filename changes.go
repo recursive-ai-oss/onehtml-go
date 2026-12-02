@@ -71,10 +71,10 @@ func (c Change) AttrChanged(name string) bool {
 	return false
 }
 
-// ChangeSet is the net effect of one commit, as the cascade and the
-// accessibility tree need it to update incrementally: precise about which
-// nodes and attributes differ, with no entry for a node that ends where it
-// began.
+// ChangeSet is the net effect of one commit, as the cascade needs it to
+// update incrementally ([Styles.Restyle]): precise about which nodes and
+// attributes differ, with no entry for a node that ends where it began. A nil
+// ChangeSet is empty.
 //
 // Old and New are the snapshots before and after. Changes list nodes in
 // index order. A subtree that was added or removed has one entry at its
@@ -97,11 +97,14 @@ type ChangeSet struct {
 }
 
 // Empty reports whether the commit changed nothing.
-func (c *ChangeSet) Empty() bool { return len(c.Changes) == 0 }
+func (c *ChangeSet) Empty() bool { return c == nil || len(c.Changes) == 0 }
 
 // With iterates over the changes that include any bit of kind.
 func (c *ChangeSet) With(kind ChangeKind) iter.Seq[Change] {
 	return func(yield func(Change) bool) {
+		if c == nil {
+			return
+		}
 		for _, ch := range c.Changes {
 			if ch.Kind&kind != 0 && !yield(ch) {
 				return
@@ -115,6 +118,9 @@ func (c *ChangeSet) With(kind ChangeKind) iter.Seq[Change] {
 // it. With no net change it returns an empty set whose Old and New are the
 // same document, and publishes nothing.
 func (e *Editor) Commit() *ChangeSet {
+	if e == nil {
+		return &ChangeSet{}
+	}
 	if e.work == nil {
 		return &ChangeSet{Old: e.base, New: e.base}
 	}

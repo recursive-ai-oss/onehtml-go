@@ -199,6 +199,9 @@ func (p Profile) Includes(c Criterion) bool {
 // rule checks is in the profile. A best practice (no criterion) belongs to
 // [ProfileAll] only.
 func (p Profile) Selects(i *Info) bool {
+	if i == nil {
+		return false
+	}
 	if p.all {
 		return true
 	}

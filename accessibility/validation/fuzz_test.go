@@ -26,17 +26,17 @@ func FuzzCheck(f *testing.F) {
 			t.Fatalf("check failed: %v", err)
 		}
 		var buf bytes.Buffer
-		opts := validation.ExportOptions{IncludePassed: true, IncludeInapplicable: true}
-		if err := rep.WriteJSON(&buf, opts); err != nil {
+		opts := []validation.ExportOption{validation.WithPassedResults(true), validation.WithInapplicableResults(true)}
+		if err := rep.WriteJSON(&buf, opts...); err != nil {
 			t.Fatal(err)
 		}
-		if err := rep.WriteAxeJSON(&buf, opts); err != nil {
+		if err := rep.WriteAxeJSON(&buf, opts...); err != nil {
 			t.Fatal(err)
 		}
-		if err := rep.WriteSARIF(&buf, opts); err != nil {
+		if err := rep.WriteSARIF(&buf, opts...); err != nil {
 			t.Fatal(err)
 		}
-		if err := rep.WriteEARL(&buf, opts); err != nil {
+		if err := rep.WriteEARL(&buf, opts...); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -1,6 +1,11 @@
 // Package cssdump renders the results of the CSS Syntax parsing algorithms as
 // JSON-ready values in the form of the css-parsing-tests suite, so that the
 // conformance kit and the tests can compare them with the suite's expectations.
+//
+// It is a helper for conformance testing, not part of the onehtml library: it
+// is a separate module (see go.mod in this directory, which replaces the
+// library with the checkout above it), so it is outside the library's
+// compatibility promise and is not in the library module's zip.
 package cssdump
 
 import (

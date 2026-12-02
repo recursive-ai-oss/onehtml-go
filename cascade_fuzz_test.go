@@ -83,7 +83,7 @@ func FuzzCascade(f *testing.F) {
 		if first := d.Body().FirstChild(); first.Valid() && mode&2 != 0 {
 			ctx.Hover = first
 		}
-		st := d.Style(ctx, WithUserStylesheet(sheet), WithStylesheets(map[string]string{"x.css": sheet}))
+		st := d.Style(WithStyleContext(ctx), WithUserStylesheet(sheet), WithStylesheets(map[string]string{"x.css": sheet}))
 		checkIndex(t, d, st)
 		for n := range d.Root().Descendants() {
 			if n.Kind() == ElementNode {
@@ -107,11 +107,11 @@ func TestIndexAgreesWithBruteForce(t *testing.T) {
 	}
 	css := `.c1{color:red} #d7{color:blue} div>p.c2{margin:0} [data-x]{display:block} a:link{color:green} p[title]{x:y}
 	div:nth-child(3n) p, .k span{color:red} * {--q:1} :is(.c1,.c2) a{color:blue} @layer a{p{color:red}} div{& p.c0{color:red} .k &{margin:1px}}`
-	st := d.Style(StyleContext{}, WithUserStylesheet(css))
+	st := d.Style(WithUserStylesheet(css))
 	checkIndex(t, d, st)
 	// The same sheet as the page's own.
 	d2, _ := ParseBytes([]byte(`<style>` + css + `</style>` + sb.String()))
-	checkIndex(t, d2, d2.Style(StyleContext{}))
+	checkIndex(t, d2, d2.Style())
 }
 
 func itoaT(i int) string {
