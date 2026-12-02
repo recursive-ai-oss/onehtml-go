@@ -3,6 +3,7 @@ package validation
 import (
 	"context"
 	"iter"
+	"net/url"
 
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onehtml/accessibility"
@@ -30,6 +31,10 @@ type Page struct {
 	haveTree bool
 	ci       []cinfo
 	haveCI   bool
+
+	styleOpts []onehtml.StyleOption // the options the cascade was built with, for restyling under another context
+	baseURL   *url.URL
+	haveBase  bool
 }
 
 // Per-node state bits, filled in one pass over the document.

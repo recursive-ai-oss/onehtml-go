@@ -198,7 +198,7 @@ func (c *Checker) Check(ctx context.Context, doc *onehtml.Document) (*Report, er
 		styles = doc.Style(c.sctx, c.sopts...)
 	}
 	sc := styles.Context()
-	p := &Page{Doc: doc, Styles: styles, ctx: ctx, includePasses: c.passes,
+	p := &Page{Doc: doc, Styles: styles, ctx: ctx, includePasses: c.passes, styleOpts: c.sopts,
 		cssOnly: sc.Focus.Valid() || sc.Hover.Valid() || sc.Active.Valid() || sc.TargetFragment != ""}
 	rep := &Report{Document: doc, StyleContext: sc, Profile: c.profile}
 	for _, r := range c.rules {
