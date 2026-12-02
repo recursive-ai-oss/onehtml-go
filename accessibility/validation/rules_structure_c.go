@@ -109,8 +109,11 @@ func topLevel(role string) func(*Page, *Reporter) {
 			}
 			nested := false
 			for a := l.ax.Parent(); a.Valid() && !nested; a = a.Parent() {
-				if dom := a.DOM(); dom.Valid() && dom.IsElement() && landmarkRole(p, dom, a) != "" {
-					nested = true
+				if dom := a.DOM(); dom.Valid() && dom.IsElement() {
+					// A complementary landmark may sit in the main landmark.
+					if lr := landmarkRole(p, dom, a); lr != "" && !(role == "complementary" && lr == "main") {
+						nested = true
+					}
 				}
 			}
 			if nested {
@@ -194,8 +197,9 @@ func regionCovering(p *Page, n onehtml.Node) bool {
 	switch ax.Role() {
 	case "dialog", "alertdialog", "alert", "status", "log":
 		return true
-	case "region":
-		return explicitRole(n) == "region" || trim(p.Tree().Name(n)) != ""
+	}
+	if explicitRole(n) == "region" {
+		return true
 	}
 	return landmarkRole(p, n, ax) != ""
 }
@@ -407,7 +411,12 @@ func rulePAsHeading(p *Page, r *Reporter) {
 			continue
 		}
 		next := nextElement(n)
-		if !next.Is("p") || len(strings.TrimSpace(n.TextContent())) > 140 || !nonBlank(n.TextContent()) {
+		text := strings.TrimSpace(n.TextContent())
+		if !next.Is("p") || text == "" {
+			continue
+		}
+		if len(text) > 140 {
+			r.Passed(n, "The paragraph is too long to be a heading.")
 			continue
 		}
 		bold := allBold(p, n)
@@ -418,14 +427,10 @@ func rulePAsHeading(p *Page, r *Reporter) {
 				bigger = true
 			}
 		}
-		signs := 0
-		for _, s := range []bool{bold, italic, bigger} {
-			if s {
-				signs++
-			}
-		}
 		switch {
-		case signs >= 2:
+		case bigger && (bold || italic) && 2*len(text) < len(strings.TrimSpace(next.TextContent())):
+			// Set apart by size and weight or slant, and much shorter than the
+			// paragraph after it: it reads as a heading.
 			r.Failed(n, "The paragraph looks like a heading.")
 		case bigger:
 			r.CantTell(n, "The paragraph is larger than the next one; check whether it is a heading.")
@@ -655,32 +660,54 @@ func ruleAccesskeys(p *Page, r *Reporter) {
 	}
 }
 
+func hiddenHasContent(n onehtml.Node) bool {
+	if nonBlank(n.TextContent()) {
+		return true
+	}
+	is := func(d onehtml.Node) bool {
+		switch d.Name() {
+		case "img", "video", "audio", "iframe", "canvas", "object", "embed", "svg", "select", "textarea":
+			return true
+		case "input":
+			return inputType(d) != "hidden"
+		}
+		return false
+	}
+	if is(n) {
+		return true
+	}
+	for d := range n.Descendants() {
+		if d.IsElement() && is(d) {
+			return true
+		}
+	}
+	return false
+}
+
 func ruleHiddenContent(p *Page, r *Reporter) {
 	hiddenRoot := map[onehtml.Node]bool{}
 	headSet := map[onehtml.Node]bool{}
 	for _, n := range p.ElementList() {
-		switch n.Name() {
-		case "head", "script", "style", "template", "noscript", "title", "meta", "link", "base", "datalist", "option", "optgroup", "source", "track", "param", "area", "col", "colgroup":
-			continue
-		}
-		if n.Is("html") {
-			r.Passed(n, "The page has no hidden content to review.")
-			continue
-		}
-		if headSet[n.Parent()] || n.Parent().Is("head") {
+		if n.Is("head") || headSet[n.Parent()] {
 			headSet[n] = true
 			continue
 		}
 		if hiddenRoot[n.Parent()] {
 			hiddenRoot[n] = true
+			r.Passed(n, "The element is inside hidden content already listed.")
+			continue
+		}
+		switch n.Name() {
+		case "script", "style", "template", "noscript", "datalist":
+			r.Passed(n, "The element holds no content to show.")
 			continue
 		}
 		hidden := !p.Rendered(n) || p.VisibilityHidden(n)
-		if hidden && nonBlank(n.TextContent()) {
+		if hidden && !p.AriaHidden(n) && hiddenHasContent(n) {
 			hiddenRoot[n] = true
-			r.CantTell(n, "The element is hidden from view and holds text.")
+			r.CantTell(n, "The element is hidden from view and holds content.")
 		} else {
-			r.Passed(n, "The element holds no hidden text.")
+			r.Passed(n, "The element holds no hidden content to review.")
 		}
 	}
 }
@@ -690,16 +717,7 @@ func ruleServerSideImageMap(p *Page, r *Reporter) {
 		if !n.Is("img") || !n.Has("ismap") || !p.Exposed(n) {
 			continue
 		}
-		linked := false
-		for a := range n.Ancestors() {
-			if a.Is("a") && a.Has("href") {
-				linked = true
-				break
-			}
-		}
-		if linked {
-			r.CantTell(n, "The image is a server-side image map; check that the same links are available some other way.")
-		}
+		r.CantTell(n, "The image is a server-side image map; check that the same links are available some other way.")
 	}
 }
 

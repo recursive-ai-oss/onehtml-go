@@ -719,7 +719,7 @@ func ruleTabindex(p *Page, r *Reporter) {
 			if t > 0 {
 				res := r.Failed(n, "The element has a tabindex above zero.", Finding{Attribute: "tabindex", Value: attrOr(n, "tabindex")})
 				if safe {
-					res.suggestSetAttribute("Set tabindex to 0.", n, "tabindex", "0")
+					res.Suggest("Set tabindex to 0.", onehtml.SetAttribute(n, "tabindex", "0"))
 				}
 			} else {
 				r.Passed(n, "The tabindex is not above zero.")

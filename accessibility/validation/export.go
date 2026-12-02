@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"sort"
 	"strings"
@@ -509,10 +509,10 @@ func nonNil(s []string) []string {
 	return s
 }
 
-// SuggestedEditFile returns every distinct suggested edit of the report as one
+// SuggestedEditFile returns every suggested edit of the report as one
 // edit-format envelope, in report order, so one replay applies them all. Each
 // edit's meta names the rule, its criteria and "suggested": true. A suggestion
-// a custom rule made with [Result.Suggest] has no saved form and is left out;
+// that cannot be saved (for example an edit of another document) is left out;
 // [Report.SuggestedEdits] lists it.
 func (r *Report) SuggestedEditFile() *onehtml.EditFile {
 	f, _ := r.suggestedFile()
@@ -522,41 +522,43 @@ func (r *Report) SuggestedEditFile() *onehtml.EditFile {
 // suggestedFile builds the envelope and, for each result, the index in it of
 // each of the result's suggestions (-1 where there is none).
 func (r *Report) suggestedFile() (*onehtml.EditFile, map[*Result][]int) {
-	f := &onehtml.EditFile{Edits: []onehtml.SavedEdit{}}
 	idx := map[*Result][]int{}
+	empty := &onehtml.EditFile{Edits: []onehtml.SavedEdit{}}
 	if r == nil || r.Document == nil {
-		return f, idx
+		return empty, idx
 	}
-	seen := map[string]int{}
+	type ref struct {
+		res *Result
+		at  int
+	}
+	var edits []onehtml.Edit
+	var refs []ref
 	for _, res := range r.Results {
-		for _, s := range res.Suggested {
-			k := -1
-			if s.saved != nil {
-				loc := r.locatorOf(&Result{Target: s.saved.target})
-				key := strings.Join([]string{loc, s.saved.name, s.saved.value, res.RuleID, fmt.Sprint(s.saved.remove)}, "\x00")
-				if at, ok := seen[key]; ok {
-					k = at
-				} else {
-					e := onehtml.SavedEdit{Target: &onehtml.Target{Locator: loc}, Name: s.saved.name}
-					e.Set(onehtml.MemberName)
-					if s.saved.remove {
-						e.Op = "removeAttribute"
-					} else {
-						e.Op, e.Value = "setAttribute", s.saved.value
-						e.Set(onehtml.MemberValue)
-					}
-					crit, _ := json.Marshal(nonNil(res.Rule.Criteria))
-					rule, _ := json.Marshal(res.RuleID)
-					e.Meta = json.RawMessage(`{"rule":` + string(rule) + `,"criteria":` + string(crit) + `,"suggested":true}`)
-					k = len(f.Edits)
-					f.Edits = append(f.Edits, e)
-					seen[key] = k
-				}
-			}
-			idx[res] = append(idx[res], k)
+		crit, _ := json.Marshal(nonNil(res.Rule.Criteria))
+		rule, _ := json.Marshal(res.RuleID)
+		meta := json.RawMessage(`{"rule":` + string(rule) + `,"criteria":` + string(crit) + `,"suggested":true}`)
+		for j, s := range res.Suggested {
+			idx[res] = append(idx[res], -1)
+			edits = append(edits, s.Edit.WithMeta(meta))
+			refs = append(refs, ref{res, j})
 		}
 	}
-	return f, idx
+	for len(edits) > 0 {
+		f, err := onehtml.NewEditFile(r.Document, edits)
+		if err == nil {
+			for i, rf := range refs {
+				idx[rf.res][rf.at] = i
+			}
+			return f, idx
+		}
+		var ee *onehtml.EditError
+		if !errors.As(err, &ee) || ee.Index < 0 || ee.Index >= len(edits) {
+			break
+		}
+		edits = append(edits[:ee.Index], edits[ee.Index+1:]...)
+		refs = append(refs[:ee.Index], refs[ee.Index+1:]...)
+	}
+	return empty, idx
 }
 
 func (r *Report) suggestedEnvelope() (json.RawMessage, map[*Result][]int) {

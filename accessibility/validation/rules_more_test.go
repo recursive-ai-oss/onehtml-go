@@ -155,6 +155,9 @@ func TestThHasDataCellsTargets(t *testing.T) {
 	}
 	got := map[string]validation.Outcome{}
 	for _, r := range rep.Results {
+		if r.Aspect == "axe" {
+			continue
+		}
 		id, _ := r.Target.Get("id")
 		got[id] = r.Outcome
 	}

@@ -37,6 +37,7 @@ func (c *Checker) Recheck(ctx context.Context, prev *Report, cs *onehtml.ChangeS
 		c = &Checker{}
 	}
 	next := *c
+	next.tree = nil // the old tree describes the old document
 	if c.styles != nil {
 		s, err := c.styles.Restyle(cs)
 		if err != nil {

@@ -194,3 +194,37 @@ func ParseACTTestCases(data []byte) ([]ACTTestCase, error) {
 	}
 	return out, nil
 }
+
+// Automation says how far rules can check a success criterion.
+type Automation uint8
+
+const (
+	// AutomationNone means no rule of this library checks the criterion: it
+	// needs a person (live captions, sensory characteristics).
+	AutomationNone Automation = iota
+	// AutomationPartial means some rule checks a failure condition of the
+	// criterion; a pass does not show that the whole criterion is met.
+	AutomationPartial
+)
+
+// String returns "none" or "partial".
+func (a Automation) String() string {
+	if a == AutomationPartial {
+		return "partial"
+	}
+	return "none"
+}
+
+// Automation reports whether any built-in rule checks the criterion. No rule
+// ever decides a criterion in full: WCAG's criteria are about the whole page
+// and its use, and a rule sees markup, styles and, with facts, layout.
+func (c Criterion) Automation() Automation {
+	for _, r := range registry {
+		for _, n := range r.Info().Criteria {
+			if n == c.Number {
+				return AutomationPartial
+			}
+		}
+	}
+	return AutomationNone
+}

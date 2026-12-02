@@ -19,6 +19,10 @@ func init() {
 		registerNamed(spec{id: r.id, axe: true, desc: "An element with the " + role + " role has an accessible name.", help: nameHelp, noFix: "a name is content"},
 			func(n onehtml.Node, got string) bool { return explicitRole(n) == role && got == role })
 	}
+	register(spec{id: "aria-roledescription", axe: true, desc: "aria-roledescription is used only on elements that have a role.",
+		help: "Give the element a role, or remove aria-roledescription.", noFix: "the right role depends on what the element is"}, ruleRoleDescription)
+	register(spec{id: "target-size", axe: true, needs: NeedsFacts, desc: "Pointer targets are at least 24 by 24 CSS pixels, or have space around them.",
+		help: "Make the target larger, or add space around it.", noFix: "the size is a design choice"}, ruleTargetSize)
 	register(spec{id: "aria-text", axe: true, desc: "An element with the text role has no focusable descendants.",
 		help: "Remove the focusable content, or the text role.", noFix: "the right change depends on what the author meant"}, ruleAriaText)
 	register(spec{id: "aria-braille-equivalent", axe: true, needs: NeedsPerson, desc: "Braille attributes have the label or description they stand in for.",
@@ -45,7 +49,7 @@ func init() {
 
 func ruleAriaText(p *Page, r *Reporter) {
 	for _, n := range p.ElementList() {
-		if explicitRole(n) != "text" || !p.Exposed(n) {
+		if firstRoleToken(n) != "text" || !p.Exposed(n) {
 			continue
 		}
 		bad := false
@@ -309,9 +313,10 @@ func ruleRedundantAlt(p *Page, r *Reporter) {
 			}
 		}
 		if !box.Valid() {
+			r.Passed(n, "The image is not inside a link, button or text block.")
 			continue
 		}
-		if foldName(box.TextContent()) == foldName(alt) {
+		if foldName(visibleText(p, box)) == foldName(alt) {
 			r.Failed(n, "The alternative text repeats the text next to the image.", Finding{Attribute: "alt", Value: alt})
 		} else {
 			r.Passed(n, "The alternative text adds to the text next to the image.")
@@ -337,7 +342,7 @@ func ruleScopeValid(p *Page, r *Reporter) {
 		// An invalid value on a th is read as no scope (HTML th element), so
 		// removing it changes nothing; a scope on another element needs a decision.
 		if n.Is("th") {
-			res.suggestRemoveAttribute("Remove the invalid scope value.", n, "scope")
+			res.Suggest("Remove the invalid scope value.", onehtml.RemoveAttribute(n, "scope"))
 		}
 	}
 }
@@ -376,22 +381,16 @@ func ruleTableFakeCaption(p *Page, r *Reporter) {
 		if !g.root.Is("table") || !p.Exposed(g.root) {
 			continue
 		}
-		hasCaption := false
-		for c := range g.root.Children() {
-			if c.Is("caption") {
-				hasCaption = true
-			}
-		}
 		cols := g.columns()
 		fake := false
-		if !hasCaption && g.rows >= 2 && cols >= 2 {
+		if g.rows >= 2 && cols >= 2 {
 			var first []*gridCell
 			for _, c := range g.cells {
 				if c.r0 == 0 {
 					first = append(first, c)
 				}
 			}
-			fake = len(first) == 1 && first[0].el.Is("td") && first[0].c1-first[0].c0 >= cols && nonBlank(first[0].el.TextContent())
+			fake = len(first) == 1 && first[0].c1-first[0].c0 >= cols && nonBlank(first[0].el.TextContent())
 		}
 		if fake {
 			r.Failed(g.root, "The first cell of the table acts as its caption.")
@@ -443,6 +442,8 @@ func ruleTDHasHeader(p *Page, r *Reporter) {
 			} else {
 				for _, h := range g.cells {
 					switch {
+					case !nonBlank(h.el.TextContent()):
+						// An empty header names nothing.
 					case h.role == "columnheader" && h.r1 <= c.r0 && h.c0 < c.c1 && c.c0 < h.c1:
 						has = true
 					case h.role == "rowheader" && h.c1 <= c.c0 && h.r0 < c.r1 && c.r0 < h.r1:
@@ -480,5 +481,53 @@ func ruleEmptyTableHeader(p *Page, r *Reporter) {
 		} else {
 			r.Passed(n, "The table header has text.")
 		}
+	}
+}
+
+// firstRoleToken returns the first token of the role attribute, lower case.
+func firstRoleToken(n onehtml.Node) string {
+	v, _ := n.Get("role")
+	if f := fields(v); len(f) > 0 {
+		return lower(f[0])
+	}
+	return ""
+}
+
+func ruleRoleDescription(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		v, ok := n.Get("aria-roledescription")
+		if !ok || !p.Exposed(n) {
+			continue
+		}
+		ax, found := p.AX(n)
+		role := ""
+		if found {
+			role = ax.Role()
+		}
+		if !nonBlank(v) {
+			continue
+		}
+		switch role {
+		case "", "generic", "none", "presentation", "paragraph", "StaticText":
+			r.Failed(n, "The element has no role that aria-roledescription could describe.", Finding{Attribute: "aria-roledescription", Value: v})
+		default:
+			r.Passed(n, "The element has a role.")
+		}
+	}
+}
+
+// ruleTargetSize needs the size and position of boxes, which markup does not
+// give: every pointer target is asked for a render check, naming the facts
+// that would settle it.
+func ruleTargetSize(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		if !p.Exposed(n) || !p.Focusable(n) {
+			continue
+		}
+		ax, ok := p.AX(n)
+		if !ok || ax.Ignored() || !(natively(n) || isWidgetRole(ax.Role())) {
+			continue
+		}
+		r.NeedsRender(n, "The size of the target depends on layout.", "bounds", "client rects")
 	}
 }
