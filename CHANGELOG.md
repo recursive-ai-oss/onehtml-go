@@ -38,6 +38,14 @@ follows [Semantic Versioning](https://semver.org/).
 - The ARIA role, state and property tables of the tree and the checker now come from one table
   generated from WAI-ARIA 1.3, DPUB-ARIA and Graphics ARIA.
 
+- Editor: `CreateFragment`, `Clone`, `ParseFragment`, `PrependChild`, `RemoveChild`,
+  `ReplaceChild`, `ReplaceChildren` (all or nothing), `SetInnerHTML`, `SetAttributeNS`,
+  `ToggleAttribute`, `AddClass`, `RemoveClass`, `ToggleClass`, `SetStyle` and
+  `RemoveStyle`; fragment nodes insert their children; `EditError.Kind` with
+  `EditKind`; `Document.Edit` takes `WithEditorLimits` (`EditorLimits`).
+  `Change.Classes`, `Change.InlineStyle` (`StyleDelta`) and `Change.InTemplate`;
+  `ChangeSet.Impact` (`StyleImpact`) and `ChangeSet.Merge`.
+
 - Validation: 41 more rules (landmarks, `region`, `skip-link`, headings, lists,
   definition lists, `accesskeys`, `hidden-content`, `server-side-image-map`,
   `focus-order-semantics`, the role name rules, `aria-allowed-role`,
@@ -54,6 +62,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `Editor.InsertBefore` with the node itself as the reference inserts before its next
+  sibling, as the DOM does, instead of refusing. `Commit` publishes a snapshot when edits
+  only made detached nodes, so their handles stay usable.
 - An axe rule's impact, criteria and tags are axe's published ones.
 - SARIF regions count characters of the decoded file (lone CR ends a line, a
   byte order mark is no column), results carry logical locations and

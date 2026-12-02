@@ -63,6 +63,14 @@
 // Edited nodes keep their original source ranges; [Node.Edited] and
 // [Node.Moved] say where the tree no longer matches them.
 //
+// The Editor also has the DOM's mutation methods: create nodes and fragments,
+// clone, parse markup in a context, [Editor.AppendChild] and its relatives
+// (fragments give their children), [Editor.ReplaceChildren], class and
+// attribute toggles. A refusal is an [*EditError] whose Kind names the DOM
+// error, and nothing changes. [ChangeSet.Merge] joins consecutive commits into
+// their net effect, and [ChangeSet.Impact] says whether a commit touches
+// attributes, structure, text or style sheets.
+//
 // # Lossless editing
 //
 // [Rewrite] makes a list of edits and writes the result as bytes. Every edit
