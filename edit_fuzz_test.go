@@ -133,9 +133,11 @@ func checkChangeSet(t testing.TB, cs *ChangeSet) {
 }
 
 var (
-	fuzzNames  = []string{"id", "class", "style", "title", "x-y", "href", "ID"}
-	fuzzValues = []string{"", "a", "b c", "\"q\"", "<&>", "\xff"}
-	fuzzHTML   = []string{"<b>x</b>", "text", "<p>", "<td>c</td>", "<!--c-->", "</div>", "<template><i>t</i></template>",
+	fuzzNames   = []string{"id", "class", "style", "title", "x-y", "href", "ID"}
+	fuzzClasses = []string{"a", "b", "a b", "", "x-y"}
+	fuzzNS      = []string{"href", "xlink:href", "xml:lang", "xmlns:x", "xmlns", "a:b:c", ":a"}
+	fuzzValues  = []string{"", "a", "b c", "\"q\"", "<&>", "\xff"}
+	fuzzHTML    = []string{"<b>x</b>", "text", "<p>", "<td>c</td>", "<!--c-->", "</div>", "<template><i>t</i></template>",
 		"<svg><circle/></svg>", "", "<div><div></div></div>", "<br>", "<table><tr>", "<a href=x>l</a><a>m</a>", "<i></i>"}
 )
 
@@ -151,6 +153,7 @@ func runEditScript(t testing.TB, page string, script []byte) {
 		html string
 	}
 	hist := []snap{{d, docHTML(d)}}
+	var sets []*ChangeSet
 	ed := d.Edit()
 	pickID := func(b byte) int32 {
 		ids := reachable(ed.Pending())
@@ -163,7 +166,7 @@ func runEditScript(t testing.TB, page string, script []byte) {
 	}
 	for i := 0; i+2 < len(script); i += 3 {
 		a := Node{ed.Pending(), pickID(script[i+1])}
-		op := script[i] % 17
+		op := script[i] % 28
 		sel := int(script[i+2])
 		other := Node{ed.Pending(), pickID(script[i+2])}
 		switch op {
@@ -208,16 +211,81 @@ func runEditScript(t testing.TB, page string, script []byte) {
 		case 16:
 			cs := ed.Commit()
 			checkChangeSet(t, cs)
+			sets = append(sets, cs)
 			if !cs.Empty() {
 				hist = append(hist, snap{cs.New, docHTML(cs.New)})
+			}
+		case 17:
+			accept(ed.PrependChild(a, other))
+		case 18:
+			accept(ed.ReplaceChild(a.Parent(), other, a))
+		case 19:
+			if tx, err := ed.CreateText("r"); err == nil {
+				accept(ed.ReplaceChildren(a, other, tx, other))
+			}
+		case 20:
+			accept(ed.SetInnerHTML(a, fuzzHTML[sel%len(fuzzHTML)]))
+		case 21:
+			if sel%2 == 0 {
+				accept(ed.AddClass(a, fuzzClasses[sel%len(fuzzClasses)]))
+			} else {
+				_, err := ed.ToggleClass(a, fuzzClasses[sel%len(fuzzClasses)])
+				accept(err)
+			}
+		case 22:
+			_, err := ed.ToggleAttribute(a, fuzzNames[sel%len(fuzzNames)])
+			accept(err)
+		case 23:
+			if f, err := ed.ParseFragment(fuzzHTML[sel%len(fuzzHTML)], a); err == nil {
+				accept(ed.AppendChild(other, f))
+			} else {
+				accept(err)
+			}
+		case 24:
+			if c, err := ed.Clone(a, sel%2 == 0); err == nil {
+				accept(ed.InsertBefore(a.Parent(), c, a))
+			} else {
+				accept(err)
+			}
+		case 25:
+			if f, err := ed.CreateFragment(); err == nil {
+				for _, n := range []string{"em", "u"} {
+					if e, err := ed.CreateElement(n, HTML); err == nil {
+						accept(ed.AppendChild(f, e))
+					}
+				}
+				accept(ed.AppendChild(a, f))
+			}
+		case 26:
+			accept(ed.SetAttributeNS(a, []Namespace{NoNamespace, XLink, XML, XMLNS}[sel%4], fuzzNS[sel%len(fuzzNS)], "v"))
+		case 27:
+			if sel%2 == 0 {
+				accept(ed.RemoveChild(a.Parent(), a))
+			} else {
+				accept(ed.SetStyle(a, "color", fuzzValues[sel%len(fuzzValues)], sel%3 == 0))
 			}
 		}
 		checkArena(t, ed.Pending())
 	}
 	cs := ed.Commit()
 	checkChangeSet(t, cs)
+	sets = append(sets, cs)
 	if !cs.Empty() {
 		hist = append(hist, snap{cs.New, docHTML(cs.New)})
+	}
+	// The commits merged into one are the net effect over the whole run.
+	var merged *ChangeSet
+	for _, s := range sets {
+		var err error
+		if merged, err = merged.Merge(s); err != nil {
+			t.Fatalf("merge: %v", err)
+		}
+	}
+	if merged != nil {
+		if merged.Old != d || merged.New != ed.Document() {
+			t.Fatal("merged set has the wrong ends")
+		}
+		checkChangeSet(t, merged)
 	}
 	for i, h := range hist {
 		checkArena(t, h.doc)
