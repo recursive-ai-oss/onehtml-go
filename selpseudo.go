@@ -247,31 +247,64 @@ func (m *matcher) position(id int32, ofType, fromEnd bool, of *cList) int {
 	return n
 }
 
+// fillPositions numbers the element children of parent: from the start and
+// the end, among all siblings and among siblings of the same type.
 func (m *matcher) fillPositions(parent int32) {
 	nodes := m.d.nodes
 	pc := m.pos
-	var counts map[typeKey]int32
+	// Most parents have a handful of distinct element types, so the counts
+	// live in a small array searched linearly; a parent with more spills into
+	// a map.
+	type count struct {
+		k typeKey
+		n int32
+	}
+	var small [16]count
+	nsmall := 0
+	var spill map[typeKey]int32
+	counter := func(k typeKey) *int32 {
+		for i := 0; i < nsmall; i++ {
+			if small[i].k == k {
+				return &small[i].n
+			}
+		}
+		if nsmall < len(small) {
+			small[nsmall] = count{k: k}
+			nsmall++
+			return &small[nsmall-1].n
+		}
+		return nil
+	}
 	n := int32(0)
 	for c := nodes[parent].first; c >= 0; c = nodes[c].next {
 		if nodes[c].kind != ElementNode {
 			continue
 		}
-		if counts == nil {
-			counts = make(map[typeKey]int32)
-		}
 		n++
 		k := typeKey{nodes[c].name, nodes[c].ns}
-		counts[k]++
 		pc.fwd[c] = n
-		pc.tfwd[c] = counts[k]
+		if p := counter(k); p != nil {
+			*p++
+			pc.tfwd[c] = *p
+		} else {
+			if spill == nil {
+				spill = make(map[typeKey]int32)
+			}
+			spill[k]++
+			pc.tfwd[c] = spill[k]
+		}
 	}
 	for c := nodes[parent].first; c >= 0; c = nodes[c].next {
 		if nodes[c].kind != ElementNode {
 			continue
 		}
 		k := typeKey{nodes[c].name, nodes[c].ns}
+		total := spill[k]
+		if p := counter(k); p != nil {
+			total = *p
+		}
 		pc.bwd[c] = n - pc.fwd[c] + 1
-		pc.tbwd[c] = counts[k] - pc.tfwd[c] + 1
+		pc.tbwd[c] = total - pc.tfwd[c] + 1
 	}
 }
 

@@ -234,12 +234,28 @@ func (s *Selector) All(root Node, opts ...QueryOption) iter.Seq[Node] {
 		}
 		var m matcher
 		m.bind(root.doc, cfg)
-		for n := range root.Descendants() {
-			if n.rec().kind == ElementNode && s.matchTop(&m, n.id) {
-				if !yield(n) {
+		// The walk is written out rather than ranged over Descendants: a
+		// selector query visits every node, and the nested iterator costs a
+		// call per node.
+		nodes := root.doc.nodes
+		c := nodes[root.id].first
+		for c >= 0 {
+			if nodes[c].kind == ElementNode && s.matchTop(&m, c) {
+				if !yield(Node{root.doc, c}) {
 					return
 				}
 			}
+			if f := nodes[c].first; f >= 0 {
+				c = f
+				continue
+			}
+			for c >= 0 && c != root.id && nodes[c].next < 0 {
+				c = nodes[c].parent
+			}
+			if c < 0 || c == root.id {
+				return
+			}
+			c = nodes[c].next
 		}
 	}
 }

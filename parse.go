@@ -1,6 +1,7 @@
 package onehtml
 
 import (
+	"bytes"
 	"io"
 
 	"recursiveai.org/go/onehtml/internal/atom"
@@ -207,8 +208,18 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, 
 func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *FragmentContext) (*Document, *parser) {
 	text, omap := encoding.Decode(enc, src)
 	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, lin: &lineage{}}
-	// Rough sizing: most documents have a node per few dozen bytes.
-	d.nodes = make([]node, 0, 16+len(text)/32)
+	// Size the arena from the number of tags: real markup has about 1.4 nodes
+	// per "<" (elements, and the text between them). Growing by doubling
+	// would copy the arena and allocate twice what it holds. The estimate is
+	// bounded by the input length and the node limit, so hostile input
+	// cannot make the up-front allocation larger than the work allows.
+	est := bytes.Count(text, []byte{'<'})
+	est += est / 2
+	est = min(est, len(text)/4)
+	if cfg.maxNodes >= 0 {
+		est = min(est, cfg.maxNodes)
+	}
+	d.nodes = make([]node, 0, 16+est)
 	d.newNode(DocumentNode)
 	p := &parser{doc: d, cfg: cfg, head: -1, form: -1, ctx: -1, framesetOK: true, curEnc: enc}
 	p.errs.max = cfg.maxErrors
@@ -330,6 +341,31 @@ func (p *parser) chars(skipLF bool) {
 		if tok.raw {
 			start++
 		}
+	}
+	// "in body" (and foreign content) treats white space and other characters
+	// alike, except that other characters clear the frameset-ok flag: a text
+	// token with no NUL is one run, however many words it holds. Feeding it
+	// word by word costs a trip through the tree builder for each.
+	if p.mode == imInBody && len(data) > 0 && bytes.IndexByte(data, 0) < 0 {
+		cls := clsSpace
+		for _, c := range data {
+			if !isWS(c) {
+				cls = clsOther
+				break
+			}
+		}
+		p.kind = tokChars
+		p.tag = 0
+		p.cdata = data
+		p.cclass = cls
+		p.craw = tok.raw
+		if tok.raw {
+			p.cstart, p.cend = start, start+len(data)
+		} else {
+			p.cstart, p.cend = tok.start, tok.end
+		}
+		p.feed()
+		return
 	}
 	for len(data) > 0 && !p.stopped {
 		var cls charClass

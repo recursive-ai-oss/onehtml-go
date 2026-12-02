@@ -435,12 +435,19 @@ func Decode(enc Encoding, b []byte) (text []byte, m *OffsetMap) {
 		}
 	default:
 		tbl := singleTable(enc)
-		for i, c := range in {
-			if c < 0x80 {
-				bl.emit(rune(c), skip+i, skip+i+1)
-			} else {
-				bl.emit(rune(tbl[c-0x80]), skip+i, skip+i+1)
+		for i := 0; i < len(in); {
+			// Runs of ASCII are copied whole: they decode to themselves.
+			j := i
+			for j < len(in) && in[j] < 0x80 {
+				j++
 			}
+			if j > i {
+				bl.emitASCII(in[i:j], skip+i)
+				i = j
+				continue
+			}
+			bl.emit(rune(tbl[in[i]-0x80]), skip+i, skip+i+1)
+			i++
 		}
 	}
 	return bl.finish(len(b))
@@ -540,6 +547,19 @@ func (b *builder) emit(r rune, s, e int) {
 	}
 	b.closeRun()
 	b.segs = append(b.segs, seg{text: uint32(before), src: uint32(s)})
+}
+
+// emitASCII appends the ASCII bytes p, which came from source offset s and
+// decode to themselves, extending the open affine run when it ends at s.
+func (b *builder) emitASCII(p []byte, s int) {
+	before := len(b.out)
+	b.out = append(b.out, p...)
+	if b.open && b.runSrc+b.runLen == uint32(s) {
+		b.runLen += uint32(len(p))
+		return
+	}
+	b.closeRun()
+	b.runText, b.runSrc, b.runLen, b.open = uint32(before), uint32(s), uint32(len(p)), true
 }
 
 func (b *builder) finish(srcLen int) ([]byte, *OffsetMap) {

@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to this library are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
+follows [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - unreleased
+
+First release.
+
+### Added
+
+- `onehtml`: the WHATWG HTML parser (tokenizer, tree construction in full,
+  fragments, foreign content, templates, parse errors, the Encoding Standard's
+  detection and decoders), a read-only DOM in a flat arena with value
+  handles, serialization, and iterator-based traversal.
+- Selectors Level 4 (`CompileSelector`, `Select`, `Matches`, `Closest`, `:has()`,
+  `:is()`, `:where()`, `:nth-child(… of S)` and the rest), with limits on
+  selector size and complexity.
+- The CSS cascade: CSS Syntax 3 parsing, `@media`, `@supports`, `@layer`,
+  `@scope`, nesting, custom properties with `var()`, `calc()`, Color 4/5, the
+  user-agent sheet from the HTML rendering section, and computed values
+  serialized as `getComputedStyle` gives them. Linked sheets are supplied by
+  the caller; the library never fetches.
+- A mutable layer: immutable snapshots, `Editor`, `Document.Apply`, change sets,
+  and `Styles.Restyle`, which follows an edit incrementally.
+- Lossless editing: `Rewrite` splices only the edited byte ranges into the
+  original document and verifies the result by parsing it again; the family
+  edit-file format (`ReadEditFile`, `Replay`); `Stylesheet` for `<style>` and
+  linked sheets.
+- `onehtml/accessibility`: the accessibility tree a browser gives screen readers
+  (WAI-ARIA 1.2, HTML-AAM, Accessible Name and Description 1.2, Core-AAM,
+  SVG-AAM), a reading view and navigation lists.
+- `onehtml/accessibility/validation`: an accessibility checker over every
+  WCAG level (2.0, 2.1, 2.2; A, AA, AAA) with rules labelled by ACT rule,
+  axe rule and WCAG criterion, suggested fixes as edits, and exports to native
+  JSON, axe-compatible JSON, SARIF 2.1.0 and EARL.
+- Limits on input size, nesting depth, attribute count, node count, selector
+  complexity, stylesheet size and edit-file size, checked before the work
+  they guard. No panic and no hang on any input; traversals use explicit
+  stacks.
+
+### Notes
+
+- Pure Go, standard library only, no cgo, no `unsafe`; Go 1.24 or newer.
+- The library opens no files and makes no network requests, and it never
+  runs script.
