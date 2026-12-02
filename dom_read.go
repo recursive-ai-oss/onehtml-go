@@ -128,8 +128,8 @@ func isClassSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
 }
 
-// tokens calls yield for each space-separated token of s, in order.
-func tokens(s string, yield func(string) bool) {
+// classTokens calls yield for each space-separated token of s, in order.
+func classTokens(s string, yield func(string) bool) {
 	i := 0
 	for i < len(s) {
 		for i < len(s) && isClassSpace(s[i]) {
@@ -171,7 +171,7 @@ func (n Node) Classes() iter.Seq[string] {
 		}
 		var seen []string
 		var set map[string]struct{}
-		tokens(v, func(t string) bool {
+		classTokens(v, func(t string) bool {
 			if set != nil {
 				if _, dup := set[t]; dup {
 					return true
@@ -287,7 +287,7 @@ func (n Node) ElementsByClassName(names string) iter.Seq[Node] {
 		}
 		fold := n.doc.quirks == Quirks
 		want := map[string]struct{}{}
-		tokens(names, func(t string) bool {
+		classTokens(names, func(t string) bool {
 			if fold {
 				t = asciiLower(t)
 			}
