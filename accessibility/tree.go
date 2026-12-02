@@ -19,6 +19,7 @@ package accessibility
 import (
 	"errors"
 	"iter"
+	"sync"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -68,7 +69,7 @@ func WithFacts(f *Facts) Option { return func(c *config) { c.facts = f } }
 func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 
 // WithMaxNameWork bounds the node visits all name computations of one tree may
-// make together (default 32 million). A name that reaches the bound is cut
+// make together (default 4 million). A name that reaches the bound is cut
 // short and [AXTree.LimitReached] reports it.
 func WithMaxNameWork(n int) Option { return func(c *config) { c.maxNameWork = n } }
 
@@ -118,12 +119,21 @@ type AXTree struct {
 	cs    []*onehtml.ComputedStyle
 	csOK  []bool
 
-	ids       map[string]int32
-	owner     []int32
-	owned     map[int32][]int32
-	labelMap  map[int32][]int32
-	cvRoot    map[int32]bool
-	selMemo   map[int32]bool
+	ids      map[string]int32
+	owner    []int32
+	owned    map[int32][]int32
+	labelMap map[int32][]int32
+	cvRoot   map[int32]bool
+	selMemo  map[int32]bool
+	editMemo []uint8
+	langDone []bool
+	langVal  []string
+	encl     [2][]int32
+
+	actStamp  []uint32 // name computation: nodes active in the current run
+	actGen    uint32
+	nameStack []nframe
+	mu        sync.Mutex // Name and Description share caches and the work count
 	labelUsed map[int32]bool
 	selOpts   map[int][]onehtml.Node
 	radioSet  map[radioKey]bool
@@ -154,7 +164,7 @@ type radioKey struct {
 // [AXTree.Walk] with [Node.Ignored] to prune. Tree returns an error only for
 // rendered facts that do not match the document.
 func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
-	cfg := config{maxNameWork: 32 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20}
+	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20}
 	for _, o := range opts {
 		o(&cfg)
 	}
@@ -478,6 +488,9 @@ func (t *AXTree) Name(n onehtml.Node) string {
 	if !n.IsElement() || n.Document() != t.doc {
 		return ""
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.work = 0 // each call has its own budget
 	return t.computeName(n).text
 }
 
@@ -486,6 +499,9 @@ func (t *AXTree) Description(n onehtml.Node) string {
 	if !n.IsElement() || n.Document() != t.doc {
 		return ""
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.work = 0 // each call has its own budget
 	return t.computeDescription(n, t.computeName(n))
 }
 

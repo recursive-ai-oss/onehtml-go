@@ -41,8 +41,8 @@ func (t *AXTree) fillValue(ax *axNode, n onehtml.Node, role, name, typ string, p
 		case name == "textarea":
 			setVal(strings.ReplaceAll(t.textareaValue(n), "\r", ""))
 		default:
-			nc := t.newNameCtx(n)
-			setVal(collapse(nc.plainContents(n)))
+
+			setVal(collapse(t.plainContents(n)))
 		}
 	case "combobox":
 		switch {
@@ -57,8 +57,8 @@ func (t *AXTree) fillValue(ax *axNode, n onehtml.Node, role, name, typ string, p
 		case name == "input":
 			setVal(t.inputValue(n))
 		default:
-			nc := t.newNameCtx(n)
-			if s := collapse(nc.plainContents(n)); s != "" {
+
+			if s := collapse(t.plainContents(n)); s != "" {
 				setVal(s)
 			}
 		}

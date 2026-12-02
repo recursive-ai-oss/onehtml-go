@@ -284,10 +284,25 @@ func (s *Style) GetProp(p Prop) string {
 		s.mu.Unlock()
 		return out
 	}
+	// An inherited value is the parent's computed value, so the walk up the
+	// ancestors stops at the first style that has it cached and leaves the
+	// answer in every style it passed: without that, reading an inherited
+	// property on every element of a deeply nested page is quadratic.
 	st := s
+	var walked []*Style
 	for {
+		if st != s {
+			st.mu.Lock()
+			v, ok := st.cache[p]
+			st.mu.Unlock()
+			if ok {
+				out = v
+				break
+			}
+		}
 		r := st.resolve(p)
 		if r.kind == resInherit && st.parent != nil {
+			walked = append(walked, st)
 			st = st.parent
 			continue
 		}
@@ -298,12 +313,24 @@ func (s *Style) GetProp(p Prop) string {
 			}
 			// invalid at computed-value time: behaves as unset
 			if p.Inherited() && st.parent != nil {
+				walked = append(walked, st)
 				st = st.parent
 				continue
 			}
 		}
 		out = st.initialString(p)
 		break
+	}
+	for _, w := range walked {
+		if w == s {
+			continue
+		}
+		w.mu.Lock()
+		if w.cache == nil {
+			w.cache = make(map[Prop]string, 8)
+		}
+		w.cache[p] = out
+		w.mu.Unlock()
 	}
 	s.mu.Lock()
 	if s.cache == nil {
