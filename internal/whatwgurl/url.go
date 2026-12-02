@@ -148,9 +148,9 @@ func (u *URL) shorten() {
 	}
 }
 
-func isSingleDot(s string) bool { return s == "." || strings.EqualFold(s, "%2e") }
+func isSingleDot(s string) bool { return s == "." || foldASCII(s) == "%2e" }
 func isDoubleDot(s string) bool {
-	switch strings.ToLower(s) {
+	switch foldASCII(s) {
 	case "..", ".%2e", "%2e.", "%2e%2e":
 		return true
 	}
@@ -600,4 +600,16 @@ func (u *URL) String() string {
 		sb.WriteString(u.fragment)
 	}
 	return sb.String()
+}
+
+// foldASCII lower-cases ASCII letters only, as the URL Standard compares
+// percent-encoded dots.
+func foldASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
