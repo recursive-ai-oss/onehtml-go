@@ -34,6 +34,17 @@ var unordered = map[string]bool{
 	"outline": true, "column-rule": true, "text-decoration": true,
 }
 
+// textKept lists the shorthands that have a grammar but whose written value is
+// also kept under their own name, which is how they read back.
+var textKept = map[string]bool{
+	"transition": true, "animation": true, "animation-delay": true, "list-style": true, "flex": true,
+	"flex-flow": true, "background-position": true,
+}
+
+// keepsText reports whether a shorthand reads back as written: it has no
+// grammar, or is one of textKept.
+func keepsText(p Prop) bool { return !hasGrammar(p) || textKept[p.Name()] }
+
 // hasGrammar reports whether expandShorthand knows the shorthand's longhands.
 func hasGrammar(p Prop) bool {
 	name := p.Name()
@@ -41,7 +52,8 @@ func hasGrammar(p Prop) bool {
 		return true
 	}
 	switch name {
-	case "border-radius", "font", "background", "white-space", "text-wrap", "animation":
+	case "border-radius", "font", "background", "transition", "animation", "animation-delay", "list-style", "flex",
+		"flex-flow", "background-position":
 		return true
 	}
 	return false
@@ -91,14 +103,26 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 		return expandRadius(p, v)
 	case "font":
 		return expandFont(p, v)
-	case "animation":
-		return expandAnimation(p, v)
 	case "white-space":
 		return expandWhiteSpace(v)
 	case "text-wrap":
 		return expandTextWrap(v)
 	case "background":
 		return expandBackground(p, v)
+	case "transition":
+		return expandTransition(p, v)
+	case "animation":
+		return expandAnimation(p, v)
+	case "animation-delay":
+		return expandAnimationDelay(p, v)
+	case "list-style":
+		return expandListStyle(p, v)
+	case "flex":
+		return expandFlex(p, v)
+	case "flex-flow":
+		return expandFlexFlow(p, v)
+	case "background-position":
+		return expandBackgroundPosition(p, v)
 	case "all":
 		return nil, false
 	}
@@ -416,10 +440,7 @@ sizeStage:
 	} else {
 		out = append(out, initialLong(mustProp("font-variant")))
 	}
-	covered := map[Prop]bool{}
-	for _, l := range out {
-		covered[l.p] = true
-	}
+	covered := coveredBy(out)
 	for _, l := range p.leaves(nil) {
 		if !covered[l] {
 			out = append(out, initialLong(l))
@@ -466,7 +487,7 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 				}
 				l.pos = strings.TrimSpace(l.pos + " " + text)
 			default:
-				if accepts(mustProp("background-color"), pv) {
+				if color == "" && accepts(mustProp("background-color"), pv) {
 					color = text
 				} else {
 					ok = false
@@ -517,10 +538,7 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 		{mustProp("background-clip"), join(func(l layer) string { return l.clip }, "border-box")},
 		{mustProp("background-color"), cv},
 	}
-	covered := map[Prop]bool{}
-	for _, l := range out {
-		covered[l.p] = true
-	}
+	covered := coveredBy(out)
 	for _, l := range p.leaves(nil) {
 		if !covered[l] {
 			out = append(out, initialLong(l))

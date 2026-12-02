@@ -35,6 +35,11 @@ const (
 	hIntegerAuto
 	hShadow     // box-shadow (read through shorthandText)
 	hTextShadow // text-shadow
+	hList       // comma-separated list of items of one kind (lists.go)
+	hImage      // background-image
+	hClipPath
+	hSpeakAs
+	hContent
 )
 
 const (
@@ -48,7 +53,8 @@ const (
 type handler struct {
 	kind  hkind
 	flags uint16
-	kws   string // keywords: the whole syntax for hKeyword, extra ones for hLength
+	kws   string   // keywords: the whole syntax for hKeyword, extra ones for hLength
+	item  itemKind // the item grammar of an hList
 }
 
 var (
@@ -93,17 +99,30 @@ func init() {
 	set("overflow-x overflow-y", handler{kind: hOverflow})
 	set("clip", handler{kind: hClip})
 	set("line-height", handler{kind: hLineHeight})
-	set("transition-duration transition-delay animation-delay", handler{kind: hTime})
-	set("animation-duration", handler{kind: hTimeAuto})
+	set("transition-delay", handler{kind: hTime})
+	set("transition-duration", handler{kind: hTime, flags: fNonNeg})
+	set("animation-duration", handler{kind: hTimeAuto, flags: fNonNeg})
+	set("animation-direction", handler{kind: hList, item: itemKeyword, kws: "normal reverse alternate alternate-reverse"})
+	set("animation-fill-mode", handler{kind: hList, item: itemKeyword, kws: "none forwards backwards both"})
+	set("animation-play-state", handler{kind: hList, item: itemKeyword, kws: "running paused"})
+	set("animation-name", handler{kind: hList, item: itemName})
+	set("animation-iteration-count", handler{kind: hList, item: itemCount})
+	set("animation-timing-function transition-timing-function", handler{kind: hList, item: itemEasing})
+	set("transition-property", handler{kind: hList, item: itemProp})
+	set("background-image", handler{kind: hImage})
+	set("clip-path", handler{kind: hClipPath})
+	set("speak-as", handler{kind: hSpeakAs})
+	set("content", handler{kind: hContent})
 	set("z-index", handler{kind: hIntegerAuto})
 	set("order", handler{kind: hInteger})
+	set("speak", handler{kind: hKeyword, kws: "auto never always normal none spell-out"})
 	set("visibility", handler{kind: hKeyword, kws: "visible hidden collapse"})
 	set("position", handler{kind: hKeyword, kws: "static relative absolute fixed sticky -webkit-sticky"})
 	set("float", handler{kind: hKeyword, kws: "none left right inline-start inline-end"})
 	set("clear", handler{kind: hKeyword, kws: "none left right both inline-start inline-end"})
 	set("pointer-events", handler{kind: hKeyword, kws: "auto none visiblepainted visiblefill visiblestroke visible painted fill stroke all bounding-box"})
 	set("outline-style border-top-style border-right-style border-bottom-style border-left-style column-rule-style", handler{kind: hKeyword, kws: "none hidden dotted dashed solid double groove ridge inset outset"})
-	handlers[mustProp("outline-style")].kws += " auto"
+	handlers[mustProp("outline-style")].kws = strings.Replace(handlers[mustProp("outline-style")].kws, " hidden", "", 1) + " auto"
 	set("text-transform", handler{kind: hGeneric})
 	pColor, pFontSize, pFontWeight, pDisplay = mustProp("color"), mustProp("font-size"), mustProp("font-weight"), mustProp("display")
 	pPosition, pFloat = mustProp("position"), mustProp("float")
@@ -138,6 +157,9 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return "", false
 	}
 	h := handlers[p]
+	if p == pPosition && runningPosition(v) {
+		return serializeTokens(v.t, v.lo, v.hi), true
+	}
 	switch h.kind {
 	case hKeyword:
 		return keywordValue(v, h.kws)
@@ -190,7 +212,17 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 	case hLineHeight:
 		return s.lineHeightValue(v)
 	case hTime, hTimeAuto:
-		return s.timeValue(v, h.kind == hTimeAuto)
+		return s.timeValue(v, h.kind == hTimeAuto, h.flags&fNonNeg != 0)
+	case hList:
+		return s.listValue(v, h.item, h.kws)
+	case hImage:
+		return s.imageList(v)
+	case hClipPath:
+		return s.clipPathValue(v)
+	case hSpeakAs:
+		return speakAsValue(v)
+	case hContent:
+		return s.contentValue(v)
 	case hInteger, hIntegerAuto:
 		return s.integerValue(v, h.kind == hIntegerAuto)
 	case hShadow, hTextShadow:
@@ -881,7 +913,7 @@ func familyName(name string) string {
 }
 
 // timeValue computes a comma-separated list of <time> values in seconds.
-func (s *Style) timeValue(v value, auto bool) (string, bool) {
+func (s *Style) timeValue(v value, auto, nonNeg bool) (string, bool) {
 	var parts []string
 	ok := true
 	v.t.SplitComma(v.lo, v.hi, func(lo, hi int) bool {
@@ -896,7 +928,7 @@ func (s *Style) timeValue(v value, auto bool) (string, bool) {
 			return true
 		}
 		r, good, _ := s.numeric(c)
-		if !good || !c.done() || r.kind != dkTime || r.hasPct || !r.plain() {
+		if !good || !c.done() || r.kind != dkTime || r.hasPct || !r.plain() || nonNeg && r.v < 0 {
 			ok = false
 			return false
 		}

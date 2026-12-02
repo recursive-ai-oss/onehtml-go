@@ -405,7 +405,7 @@ func TestHostileValues(t *testing.T) {
 	start := time.Now()
 	long := "transition: " + strings.Repeat("a ,", 200000) + "b"
 	_ = computed(long, "transition")
-	if got := computed("content: a  ,   b", "content"); got != "a, b" {
+	if got := computed("will-change: a  ,   b", "will-change"); got != "a, b" {
 		t.Errorf("comma normalization: %q", got)
 	}
 	_ = computed("margin: "+strings.Repeat("1px ", 100000), "margin-left")
