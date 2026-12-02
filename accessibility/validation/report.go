@@ -28,7 +28,8 @@ type Report struct {
 	// LimitReached is set when a rule dropped results at the per-rule limit.
 	LimitReached bool
 
-	loc *onehtml.LocatorIndex
+	loc     *onehtml.LocatorIndex
+	recheck *RecheckInfo
 }
 
 func outcomeRank(o Outcome) int {

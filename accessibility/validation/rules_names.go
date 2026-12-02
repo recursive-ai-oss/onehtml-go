@@ -195,7 +195,7 @@ func ruleImageAlt(p *Page, r *Reporter) {
 		if trim(p.Tree().Name(n)) != "" {
 			r.Passed(n, "The image has an accessible name.")
 		} else {
-			r.Failed(n, "The image has no alternative text.")
+			r.Failed(n, "The image has no alternative text.", Finding{Attribute: "alt"})
 		}
 	}
 }

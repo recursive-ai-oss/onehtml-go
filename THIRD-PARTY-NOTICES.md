@@ -67,3 +67,12 @@ SOFTWARE.
 
 The WHATWG data was modified only by the generators (reformatted into Go tables); no other third-party
 data is included in the module.
+
+## W3C WCAG, ACT rules and ARIA in HTML; axe-core rule table
+
+- What: the success criteria of <https://www.w3.org/WAI/WCAG22/wcag.json>; the W3C list of ACT rules
+  (<https://github.com/w3c/wcag-act-rules>, `wcag-mapping.json`, commit `a7a18b1df1e60b1001fd27e443872ef04ba24c93`);
+  the table of allowed roles of ARIA in HTML (<https://www.w3.org/TR/html-aria/>); and facts (ids, impacts,
+  tags, linked ACT rules) from the public rule descriptions of axe-core 4.14.0. No axe-core code or text is used.
+- Used by: `accessibility/validation/gen`, which writes `accessibility/validation/catalogue_gen.go`.
+- Licence: W3C Document License for the W3C data; the axe facts carry no copyrightable text.

@@ -15,10 +15,10 @@ import (
 // and without keyboard focus on an element, and scrolling containers.
 
 func init() {
-	register(spec{id: "label-content-name-mismatch", act: "2ee8b8", crit: "2.5.3", impact: Serious, needs: NeedsFacts, tags: "cat.semantics",
+	register(spec{id: "label-content-name-mismatch", act: "2ee8b8", axe: true, crit: "2.5.3", impact: Serious, needs: NeedsFacts, tags: "cat.semantics",
 		desc: "The accessible name of a control that has a visible text label contains that label.", help: "Start or include the visible text in the aria-label or aria-labelledby name.",
 		noFix: "the name is the author's wording"}, ruleLabelInName)
-	register(spec{id: "css-orientation-lock", act: "b33eff", crit: "1.3.4", impact: Serious, tags: "cat.sensory-and-visual-cues",
+	register(spec{id: "css-orientation-lock", act: "b33eff", axe: true, crit: "1.3.4", impact: Serious, tags: "cat.sensory-and-visual-cues",
 		desc: "CSS does not lock the page to one orientation by rotating it.", help: "Do not rotate the page by 90 degrees in an orientation media query.",
 		noFix: "dropping the rotation or reworking the layout is a design decision"}, ruleOrientationLock)
 	register(spec{id: "focus-visible-indicator", act: "oj04fd", crit: "2.4.7", impact: Serious, tags: "cat.keyboard",
@@ -26,7 +26,7 @@ func init() {
 		noFix: "the indicator is a design choice"}, ruleFocusVisible)
 	register(spec{id: "scrollable-region-focusable", act: "0ssw9k", axe: true, crit: "2.1.1", impact: Serious, needs: NeedsFacts, tags: "cat.keyboard",
 		desc: "A region that can scroll can be reached with the keyboard.", help: "Give the region tabindex=\"0\" or put a focusable element in it.",
-		fixText: "set tabindex to 0"}, ruleScrollableFocusable)
+		noFix: "a tabindex on a scroll container, or a focusable element inside it, changes the page's focus order and layout"}, ruleScrollableFocusable)
 }
 
 // ---- label in name ----------------------------------------------------------
