@@ -19,10 +19,10 @@ func (c Change) Classes() (added, removed []string) {
 		}
 		var oldT, newT []string
 		if a.HadOld {
-			oldT = classTokens(a.Old)
+			oldT = classSet(a.Old)
 		}
 		if a.HasNew {
-			newT = classTokens(a.New)
+			newT = classSet(a.New)
 		}
 		for _, t := range newT {
 			if !containsString(oldT, t) {

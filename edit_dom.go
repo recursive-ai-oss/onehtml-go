@@ -51,9 +51,6 @@ const (
 	// LimitValue is the length in bytes of one attribute value or one text
 	// node ([EditorLimits.MaxValueLength]).
 	LimitValue = "value length"
-	// LimitTotalAttributes is the number of attributes in the whole document
-	// ([EditorLimits.MaxTotalAttributes]).
-	LimitTotalAttributes = "attributes in the document"
 	// LimitNames is the number of distinct element and attribute names the
 	// document holds ([EditorLimits.MaxNames]).
 	LimitNames = "names"
@@ -205,8 +202,8 @@ func (e *Editor) SetInnerHTML(el Node, html string) error {
 
 // --- classes ---
 
-// classTokens splits s at ASCII white space into an ordered set.
-func classTokens(s string) []string {
+// classSet splits s at ASCII white space into an ordered set.
+func classSet(s string) []string {
 	var out []string
 	for i := 0; i < len(s); {
 		for i < len(s) && isASCIISpace(s[i]) {
@@ -266,7 +263,7 @@ func (e *Editor) classTarget(op string, el Node, tokens []string) (int32, []stri
 	if i < 0 {
 		return id, nil, false, nil
 	}
-	return id, classTokens(d.str(d.attrs[r.attr+int32(i)].value)), true, nil
+	return id, classSet(d.str(d.attrs[r.attr+int32(i)].value)), true, nil
 }
 
 func (e *Editor) writeClass(op string, id int32, tokens []string) error {
