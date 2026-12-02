@@ -54,7 +54,8 @@ type snapLayout struct {
 }
 
 type snapTextBoxes struct {
-	LayoutIndex []int32 `json:"layoutIndex"`
+	LayoutIndex []int32     `json:"layoutIndex"`
+	Bounds      [][]float64 `json:"bounds"`
 }
 
 type snapDoc struct {

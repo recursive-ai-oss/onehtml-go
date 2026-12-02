@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/accessibility"
 	"recursiveai.org/go/onehtml/internal/style"
 )
 
@@ -124,9 +125,10 @@ func gradientStops(layer string) ([]rgba, bool) {
 }
 
 type backdrop struct {
-	colours []rgba
-	unknown bool // an image or unreadable layer
-	hazard  bool // positioned, transformed or filtered: other content may be behind
+	colours  []rgba
+	unknown  bool // an image or unreadable layer
+	gradient bool // a gradient layer: its colour at the text needs the browser
+	hazard   bool // positioned, transformed or filtered: other content may be behind
 }
 
 const maxBackdrops = 16
@@ -135,7 +137,7 @@ const maxBackdrops = 16
 // leaves: the element's background colour, then its gradients, each composited
 // with the element's opacity.
 func backdropStep(parent backdrop, p *Page, e onehtml.Node) backdrop {
-	b := backdrop{colours: append([]rgba(nil), parent.colours...), unknown: parent.unknown, hazard: parent.hazard}
+	b := backdrop{colours: append([]rgba(nil), parent.colours...), unknown: parent.unknown, hazard: parent.hazard, gradient: parent.gradient}
 	op := 1.0
 	if v, err := strconv.ParseFloat(p.CSS(e, "opacity"), 64); err == nil {
 		op = v
@@ -174,6 +176,7 @@ func backdropStep(parent backdrop, p *Page, e onehtml.Node) backdrop {
 			}
 			continue
 		}
+		b.gradient = true
 		var next []rgba
 		for _, s := range stops {
 			s.a *= op
@@ -345,6 +348,17 @@ func contrastRule(p *Page, r *Reporter, normal, large float64) {
 		}
 		bd := ci.bd
 		fg.a *= ci.opacity
+		var used []string
+		if fm := p.Facts(); fm != nil && (bd.unknown || bd.gradient) {
+			// Which colour shows behind the text is the browser's to say: the
+			// caller's background samples stand in for the chain.
+			if samples := sampledBackdrop(fm, n); len(samples) > 0 {
+				bd = backdrop{colours: samples}
+				used = []string{"background samples"}
+			} else {
+				bd.unknown = true
+			}
+		}
 		if bd.unknown {
 			r.NeedsRender(n, "The background is an image; its pixels are needed to judge the contrast.", "background samples behind the text")
 			continue
@@ -376,10 +390,30 @@ func contrastRule(p *Page, r *Reporter, normal, large float64) {
 		}
 		msg := "The contrast ratio is " + strconv.FormatFloat(math.Floor(best*100)/100, 'f', 2, 64) + ":1; " +
 			strconv.FormatFloat(need, 'f', 1, 64) + ":1 is needed."
-		if best >= need {
-			r.Passed(n, msg)
-		} else {
-			r.Failed(n, msg)
+		equal := p.Facts() != nil && best <= 1.0000001
+		switch {
+		case equal:
+			// As axe does: text the same colour as its background is for a person to judge.
+			r.CantTell(n, "The text and its background are the same colour.").UsedFacts(used...)
+		case best >= need:
+			r.Passed(n, msg).UsedFacts(used...)
+		default:
+			r.Failed(n, msg).UsedFacts(used...)
 		}
 	}
+}
+
+// sampledBackdrop returns the sampled background colours behind n (median and
+// the 5th and 95th percentiles), looking at the element and its ancestors.
+func sampledBackdrop(fm *accessibility.FactsMap, n onehtml.Node) []rgba {
+	for cur := n; cur.IsElement(); cur = cur.Parent() {
+		if nf, ok := fm.Node(cur); ok && nf.Background != nil {
+			var out []rgba
+			for _, c := range []accessibility.Color{nf.Background.Median, nf.Background.P5, nf.Background.P95} {
+				out = append(out, rgba{c.R, c.G, c.B, c.A})
+			}
+			return dedupe(out)
+		}
+	}
+	return nil
 }

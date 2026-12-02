@@ -101,6 +101,10 @@ type NodeFacts struct {
 	HasLayout bool
 	// BorderBox is x, y, width and height in CSS pixels (zero without a box).
 	BorderBox [4]float64
+	// ClientRect and ScrollRect are the browser's client and scroll
+	// rectangles (x, y, width, height); zero when it recorded none. A box
+	// whose scroll rectangle is larger than its client rectangle overflows.
+	ClientRect, ScrollRect [4]float64
 	// Clickable is the browser's isClickable mark.
 	Clickable bool
 	// Background holds the colour samples attached with
@@ -224,6 +228,15 @@ func (m *FactsMap) Node(n onehtml.Node) (NodeFacts, bool) {
 		nf.HasLayout = true
 		if int(li) < len(m.f.doc.Layout.Bounds) && len(m.f.doc.Layout.Bounds[li]) >= 4 {
 			copy(nf.BorderBox[:], m.f.doc.Layout.Bounds[li])
+		}
+	}
+	if li := m.v.lay[n.Index()]; li >= 0 {
+		l := &m.f.doc.Layout
+		if int(li) < len(l.ClientRects) && len(l.ClientRects[li]) >= 4 {
+			copy(nf.ClientRect[:], l.ClientRects[li])
+		}
+		if int(li) < len(l.ScrollRects) && len(l.ScrollRects[li]) >= 4 {
+			copy(nf.ScrollRect[:], l.ScrollRects[li])
 		}
 	}
 	nf.Clickable = m.clickable[int32(s)]
@@ -475,4 +488,52 @@ func stripBreaks(s string) string {
 		return s
 	}
 	return strings.NewReplacer("\r", "", "\n", "").Replace(s)
+}
+
+// Style returns the computed style value the browser recorded for the node's
+// box ("" when the node has no box or the property was not captured; a
+// property is captured only if it was named when the facts were parsed).
+func (m *FactsMap) Style(n onehtml.Node, property string) string {
+	if m == nil || !n.Valid() {
+		return ""
+	}
+	return m.v.style(n.Index(), property)
+}
+
+// DrawnText returns the text the browser laid out for a text node, after
+// style transforms and white-space collapsing, and false when the text node
+// has no layout (it was not drawn).
+func (m *FactsMap) DrawnText(n onehtml.Node) (string, bool) {
+	if m == nil || !n.Valid() || n.Index() >= len(m.v.lay) || m.v.lay[n.Index()] < 0 {
+		return "", false
+	}
+	return m.v.layoutText(m.v.lay[n.Index()]), true
+}
+
+// Viewport returns the viewport size the facts were taken at: the one given to
+// [WithViewport], else the snapshot's content size.
+func (m *FactsMap) Viewport() (width, height float64) {
+	if m == nil {
+		return 0, 0
+	}
+	return m.vw, m.vh
+}
+
+// TextLines returns how many lines the browser broke a text node's text into:
+// the number of distinct vertical positions of its text boxes. It is 0 for a
+// text node with no layout or no boxes.
+func (m *FactsMap) TextLines(n onehtml.Node) int {
+	if m == nil || !n.Valid() || n.Index() >= len(m.v.lay) || m.v.lay[n.Index()] < 0 {
+		return 0
+	}
+	li := m.v.lay[n.Index()]
+	tb := &m.f.doc.TextBoxes
+	seen := map[int64]bool{}
+	for i, l := range tb.LayoutIndex {
+		if l != li || i >= len(tb.Bounds) || len(tb.Bounds[i]) < 2 {
+			continue
+		}
+		seen[int64(math.Round(tb.Bounds[i][1]*10))] = true
+	}
+	return len(seen)
 }

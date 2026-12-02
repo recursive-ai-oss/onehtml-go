@@ -638,9 +638,7 @@ func (t *AXTree) addDateFields(id int32, n onehtml.Node, typ string) {
 		}
 		tf, _ := timeFields(timePart, two, num)
 		fields = []field{mon, day, year}
-		for _, f := range tf {
-			fields = append(fields, f)
-		}
+		fields = append(fields, tf...)
 		seps = []string{"/", "/", ", ", ":", "\u202f"}
 		button = "Show date and time picker"
 	case "week":
