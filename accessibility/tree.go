@@ -70,7 +70,8 @@ func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 
 // WithMaxNameWork bounds the node visits all name computations of one tree may
 // make together (default 4 million). A name that reaches the bound is cut
-// short and [AXTree.LimitReached] reports it.
+// short and [AXTree.LimitReached] reports it. A bound of zero or less cuts
+// every name short.
 func WithMaxNameWork(n int) Option { return func(c *config) { c.maxNameWork = n } }
 
 // nodeKind says what an accessibility node stands for.
@@ -162,7 +163,12 @@ type radioKey struct {
 // [WithStyles] or [WithStyleContext] say otherwise. The tree keeps ignored nodes,
 // each with its reasons, and their children stay their children; use
 // [AXTree.Nodes] with [Node.Ignored] to prune. Tree returns an error only for
-// rendered facts that do not match the document.
+// rendered facts that do not match the document, or [ErrNoDocument] for a nil
+// or zero document.
+//
+// Tree takes no context.Context: the work is CPU-bound and limited (the
+// document's size limits and [WithMaxNameWork]) and there is nothing to wait
+// for. To stop early, run it in a goroutine and drop the result.
 func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
 	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20}
 	for _, o := range opts {

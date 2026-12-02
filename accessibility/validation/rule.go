@@ -279,7 +279,9 @@ type Result struct {
 	CSSOnly bool
 }
 
-// Reporter collects the results of one rule.
+// Reporter collects the results of one rule. The checker makes one for each
+// rule it runs and it is for that rule's goroutine only; a nil or zero Reporter
+// returns results that nothing collects.
 type Reporter struct {
 	p       *Page
 	info    *Info

@@ -117,8 +117,9 @@ const (
 // pending state through a [Node] obtained from [Editor.Pending] see the edits
 // made so far.
 //
-// An Editor is for one goroutine at a time. The documents it commits are safe
-// for concurrent reads.
+// Make one with [Document.Edit]; the zero Editor and a nil *Editor have no
+// document and refuse every edit. An Editor is for one goroutine at a time.
+// The documents it commits are safe for concurrent reads.
 type Editor struct {
 	base    *Document
 	work    *Document // pending snapshot; nil until the first edit that changes something

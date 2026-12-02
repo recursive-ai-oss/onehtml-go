@@ -84,3 +84,17 @@ func TestStyleContextOption(t *testing.T) {
 		t.Errorf("a nil option is ignored: display %q", got)
 	}
 }
+
+// Stylesheet edits are for Rewrite; Apply refuses them without changing anything.
+func TestApplyRefusesRuleEdits(t *testing.T) {
+	doc, _ := onehtml.ParseBytes([]byte(`<style>p{color:red}</style><p>x</p>`))
+	sheet := doc.Stylesheets()[0]
+	for r := range sheet.Rules() {
+		nd, _, err := doc.Apply(onehtml.SetDeclaration(r, "color", "blue", false))
+		var ee *onehtml.EditError
+		if nd != nil || !errors.As(err, &ee) || !errors.Is(err, onehtml.ErrEdit) {
+			t.Errorf("Apply of a rule edit = %v, %v", nd, err)
+		}
+		break
+	}
+}

@@ -43,7 +43,8 @@ type ReadingItem struct {
 // ReadingView is the page as one linear sequence of spoken-style steps, in
 // generic English: what a person using a screen reader walks through. It is an
 // approximation, not what any screen reader says; the wording is fixed so that
-// every run gives the same steps.
+// every run gives the same steps. A ReadingView is immutable and safe for
+// concurrent use; the zero ReadingView and a nil *ReadingView have no steps.
 type ReadingView struct {
 	items []ReadingItem
 }

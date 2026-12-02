@@ -2,7 +2,8 @@ package accessibility
 
 // NavigationLists are the lists a reader offers for jumping around a page:
 // headings, landmarks, links, form fields and tables, each in tree order.
-// Ignored nodes are not listed.
+// Ignored nodes are not listed. It is plain data, safe to read from many
+// goroutines once built.
 type NavigationLists struct {
 	Headings   []HeadingEntry
 	Landmarks  []LandmarkEntry

@@ -29,9 +29,13 @@ const (
 
 // Edit is one operation on one node of a snapshot, made with one of the
 // constructors below and applied, with others, by [Document.Apply]. The
-// operations are those of the family's edit list that work on the tree;
-// edits of style attributes and stylesheets are made by setting the
-// attribute or, for stylesheet text, with a separate editor.
+// operations are those of the family's edit list: edits of the tree and of
+// style attributes ([SetStyle], [RemoveStyle]) apply through [Document.Apply],
+// an [Editor] or [Rewrite]; edits of stylesheet rules and declarations
+// ([SetDeclaration], [InsertRuleAfter], [RemoveRule] and the like) change a
+// stylesheet's text, which has no tree, so only [Rewrite] makes them and
+// [Document.Apply] refuses them with an [*EditError]. The zero Edit does
+// nothing and is refused.
 type Edit struct {
 	op     editOp
 	target Node

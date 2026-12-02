@@ -195,6 +195,11 @@ type doctypeRec struct {
 // Document is a parsed HTML document or fragment. It owns the original bytes,
 // the decoded text and a flat arena of node records, and is safe for
 // concurrent reads.
+//
+// Make one with [Parse], [ParseBytes] or the fragment forms, or get one from
+// [Document.Apply] or [Editor.Commit]. The zero Document and a nil *Document
+// are not documents: they have no nodes, every method answers with an empty
+// value (the zero Node, no errors, no source) and every edit is refused.
 type Document struct {
 	source []byte // the original bytes
 	text   []byte // source decoded to UTF-8

@@ -71,10 +71,10 @@ func (c Change) AttrChanged(name string) bool {
 	return false
 }
 
-// ChangeSet is the net effect of one commit, as the cascade and the
-// accessibility tree need it to update incrementally: precise about which
-// nodes and attributes differ, with no entry for a node that ends where it
-// began.
+// ChangeSet is the net effect of one commit, as the cascade needs it to
+// update incrementally ([Styles.Restyle]): precise about which nodes and
+// attributes differ, with no entry for a node that ends where it began. A nil
+// ChangeSet is empty.
 //
 // Old and New are the snapshots before and after. Changes list nodes in
 // index order. A subtree that was added or removed has one entry at its

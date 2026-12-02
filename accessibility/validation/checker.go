@@ -35,7 +35,8 @@ type Checker struct {
 type Option func(*Checker)
 
 // WithProfile runs only the rules that check a criterion of the profile. A
-// best practice belongs to [ProfileAll] only.
+// best practice belongs to [ProfileAll] only. The zero Profile includes no
+// criterion, so it selects no rules.
 func WithProfile(p Profile) Option { return func(c *Checker) { c.profile = &p } }
 
 // WithTags runs only rules carrying at least one of the tags ("cat.aria",
@@ -268,7 +269,12 @@ func runRule(r Rule, p *Page, rp *Reporter) (err error) {
 }
 
 // Check is the happy path: a checker with every built-in rule over the
-// document, under the default style context.
+// document, under the default style context. It returns [ErrNoDocument] for a
+// nil or zero document.
+//
+// Check takes no context.Context: it is CPU-bound and limited (the document's
+// size limits and [WithMaxResultsPerRule]). Use [Checker.Check] with a context
+// to cancel a long check between rules.
 func Check(doc *onehtml.Document, opts ...Option) (*Report, error) {
 	c, err := New(opts...)
 	if err != nil {

@@ -7,7 +7,10 @@ import (
 	"recursiveai.org/go/onehtml"
 )
 
-// Report is the outcome of a check.
+// Report is the outcome of a check. It is plain data, safe for concurrent reads
+// once Check has returned, except that [Report.Locator] builds an index on first
+// use and so is for one goroutine at a time. A nil or zero Report is empty:
+// its queries answer nothing and its exports return [ErrNoDocument].
 type Report struct {
 	// Document is the document checked and StyleContext the context its
 	// cascade ran under.

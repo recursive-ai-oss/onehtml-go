@@ -88,7 +88,8 @@ type Token struct {
 // builder. It reads UTF-8 text; a lone surrogate written in the three-byte
 // form UTF-8 would use for it is passed through and reported as a parse
 // error. Use [Parse] for ordinary work: the tokenizer exists for tools and
-// for testing.
+// for testing. A Tokenizer is for one goroutine at a time; the zero Tokenizer
+// and a nil *Tokenizer yield no tokens.
 type Tokenizer struct {
 	t    *tokenizer
 	errs errSink

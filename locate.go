@@ -254,7 +254,9 @@ func (d *Document) candidates(n Node) []string {
 
 // A LocatorIndex generates locators for the elements of one document. Build
 // it once with [NewLocatorIndex]; each call to [LocatorIndex.Locator] is then
-// cheap.
+// cheap. The index reads the document it was made for and keeps no state that
+// changes, so it is safe for concurrent use once built. A nil *LocatorIndex
+// finds no locators.
 type LocatorIndex struct {
 	doc    *Document
 	counts map[string]int

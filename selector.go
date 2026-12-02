@@ -113,7 +113,9 @@ func WithSelectorLimits(l SelectorLimits) SelectorOption {
 }
 
 // Selector is a compiled Selectors Level 4 selector list. Compile once and
-// reuse it: a Selector is immutable and safe for concurrent use.
+// reuse it: a Selector is immutable and safe for concurrent use. Make one
+// with [CompileSelector]; the zero Selector and a nil *Selector are empty
+// lists that match nothing.
 type Selector struct {
 	text  string
 	items []*cComplex

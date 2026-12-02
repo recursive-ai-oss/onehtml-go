@@ -264,7 +264,7 @@ func TestMaxResultsPerRule(t *testing.T) {
 	}
 }
 
-func TestWithoutPassesKeepsRuleApplicable(t *testing.T) {
+func TestWithPassesFalseKeepsRuleApplicable(t *testing.T) {
 	c, _ := validation.New(validation.WithRuleIDs("document-title"), validation.WithPasses(false))
 	rep, _ := c.Check(context.Background(), parse(t, `<title>x</title>`))
 	if len(rep.Results) != 0 {
