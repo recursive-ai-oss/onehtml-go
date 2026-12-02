@@ -2,10 +2,38 @@ name: ci
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  test:
+  # Every push and pull request: one Linux job on the current Go release.
+  quick:
+    if: github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/')
+    name: go stable on ubuntu-latest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "gofmt differs:"; echo "$out"; exit 1; fi
+      - name: vet
+        run: go vet ./...
+      - name: test
+        run: go test -race -timeout 20m ./...
+      - name: pure Go
+        run: |
+          if grep -q '^require' go.mod; then echo "go.mod must not require modules"; exit 1; fi
+          if git grep -nE '"unsafe"|import "C"|"os/exec"|"net/http"' -- '*.go' ':!*_test.go' ':!bench' ':!tools'; then exit 1; fi
+
+  # Release tags and manual runs: every supported operating system and Go release.
+  full:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     name: go ${{ matrix.go }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
