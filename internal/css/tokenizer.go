@@ -26,6 +26,9 @@ type Options struct {
 	// limit, and everything after it, stay unpaired, which reads as blocks that
 	// run to the end of the input, and Tokens.NestingLimit is set.
 	MaxDepth int
+	// MaxTokens is the most tokens accepted; zero means no limit beyond the
+	// input size. More tokens is a *LimitError.
+	MaxTokens int
 }
 
 func (o *Options) maxInput() int {
@@ -138,6 +141,9 @@ func Tokenize(src string, o *Options) (*Tokens, error) {
 		tok := z.next()
 		if tok.Kind == EOF {
 			break
+		}
+		if o != nil && o.MaxTokens > 0 && len(t.Toks) >= o.MaxTokens {
+			return nil, &LimitError{What: "token count", Limit: o.MaxTokens}
 		}
 		t.Toks = append(t.Toks, tok)
 	}

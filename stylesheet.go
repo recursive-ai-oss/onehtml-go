@@ -58,9 +58,17 @@ func WithSheetCharset(label string) StylesheetOption {
 	return func(c *sheetConfig) { c.charset = label }
 }
 
+// WithSheetEnvironmentCharset gives the encoding of the document that links
+// the sheet. It is the last resort before UTF-8, used when neither a byte order
+// mark, the Content-Type charset nor a @charset rule decides (CSS Syntax 3.2).
+func WithSheetEnvironmentCharset(label string) StylesheetOption {
+	return func(c *sheetConfig) { c.env = label }
+}
+
 // ParseStylesheet decodes and parses the bytes of a stylesheet. The encoding
 // comes from a byte order mark, the Content-Type charset ([WithSheetCharset]),
-// a @charset rule, then UTF-8 (CSS Syntax 3.2). Malformed CSS never fails; the
+// a @charset rule, the encoding of the linking document
+// ([WithSheetEnvironmentCharset]), then UTF-8 (CSS Syntax 3.2). Malformed CSS never fails; the
 // only error is a limit.
 func ParseStylesheet(b []byte, opts ...StylesheetOption) (*Stylesheet, error) {
 	var cfg sheetConfig
