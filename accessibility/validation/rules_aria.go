@@ -23,6 +23,10 @@ func init() {
 		desc:  "No aria- attribute is one that the element's role prohibits, such as aria-label on a generic element.",
 		help:  "Remove the attribute, move it to an element with a role that is named, or give the element a role.",
 		noFix: "the attribute may be meant for another element or role"}, ruleAriaProhibited)
+	register(spec{id: "aria-global-prohibited", act: "kb1m8s", crit: "1.3.1", impact: Serious, tags: "cat.aria",
+		desc:  "No global aria- state or property is one that the element's semantic role prohibits.",
+		help:  "Remove the attribute, or give the element a role that allows it.",
+		noFix: "the attribute may be meant for another element or role"}, ruleAriaGlobalProhibited)
 	register(spec{id: "aria-conditional-attr", axe: true, crit: "4.1.2", impact: Serious, tags: "cat.aria",
 		desc: "aria-checked on a native checkbox agrees with its checked state.", help: "Remove aria-checked, or make it match the checked attribute.",
 		fixText: "remove aria-checked"}, ruleAriaConditional)
@@ -409,6 +413,57 @@ func ruleAriaProhibited(p *Page, r *Reporter) {
 			r.Failed(n, "An aria- attribute is prohibited on the element's role.", fs...)
 		default:
 			r.Passed(n, "No aria- attribute is prohibited.")
+		}
+	}
+}
+
+// semanticRole is the role ACT's "semantic role" names: the explicit role, or
+// the implicit one when the element is marked decorative (role none or
+// presentation) yet focusable, which presentational conflict resolution
+// overrides. An element that only carries a global ARIA attribute keeps the
+// decorative role here: the rule is about what the author declared.
+func semanticRole(p *Page, n onehtml.Node) string {
+	r := explicitRole(n)
+	if (r == "none" || r == "presentation") && p.Focusable(n) {
+		return nativeRole(n)
+	}
+	if r != "" {
+		return r
+	}
+	return nativeRole(n)
+}
+
+// ruleAriaGlobalProhibited is ACT rule kb1m8s: a global state or property on an
+// element in the accessibility tree is not one the element's semantic role
+// prohibits (WAI-ARIA 1.2, 5.2.5). The prohibited sets come from the generated
+// taxonomy. A role that is none or presentation also cannot carry a role
+// description: there is no role to describe.
+func ruleAriaGlobalProhibited(p *Page, r *Reporter) {
+	for _, n := range p.ElementList() {
+		if !ariaCandidate(n) || !p.Exposed(n) {
+			continue
+		}
+		role := semanticRole(p, n)
+		decorative := role == "none" || role == "presentation"
+		judged := false
+		var fs []Finding
+		for _, a := range ariaAttrs(n) {
+			name := lower(a.Name())
+			d, ok := attrDefs[name]
+			if !ok || !d.global || trim(a.Value()) == "" {
+				continue
+			}
+			judged = true
+			if prohibited[role][name] || (decorative && (name == "aria-roledescription" || name == "aria-brailleroledescription")) {
+				fs = append(fs, Finding{Attribute: a.Name(), Value: a.Value(), Message: "the role " + role + " prohibits this attribute"})
+			}
+		}
+		switch {
+		case !judged:
+		case len(fs) > 0:
+			r.Failed(n, "A global aria- attribute is prohibited on the element's role.", fs...)
+		default:
+			r.Passed(n, "No global aria- attribute is prohibited on the element's role.")
 		}
 	}
 }
