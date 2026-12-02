@@ -34,6 +34,9 @@ func outcome(t testing.TB, rule, src string) validation.Outcome {
 	}
 	got := validation.Inapplicable
 	for _, r := range rep.Results {
+		if r.Aspect == "axe" && rule == "th-has-data-cells" {
+			continue // axe judges the table; these cases are ACT's, which judge the headers
+		}
 		switch {
 		case r.Outcome == validation.Failed:
 			return validation.Failed

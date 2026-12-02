@@ -32,6 +32,9 @@ func (v Version) String() string { return string('0'+v/10) + "." + string('0'+v%
 type Criterion struct {
 	// Number is the criterion's number, "1.4.3".
 	Number string
+	// ID is the W3C's identifier of the criterion ("contrast-minimum"), the
+	// name its Understanding page and the ACT rules' mappings use.
+	ID string
 	// Name is the published short name.
 	Name  string
 	Level Level
@@ -39,6 +42,20 @@ type Criterion struct {
 	// version that dropped it (0 if none). A criterion belongs to version V
 	// when Introduced <= V < Removed.
 	Introduced, Removed Version
+}
+
+// Guideline returns the number of the guideline the criterion belongs to
+// ("1.4" for "1.4.3").
+func (c Criterion) Guideline() string {
+	n := 0
+	for i := 0; i < len(c.Number); i++ {
+		if c.Number[i] == '.' {
+			if n++; n == 2 {
+				return c.Number[:i]
+			}
+		}
+	}
+	return c.Number
 }
 
 // LevelTag returns the axe-style tag for the criterion's version and level:
@@ -72,96 +89,6 @@ func LookupCriterion(number string) (Criterion, bool) {
 		}
 	}
 	return Criterion{}, false
-}
-
-var criteria = []Criterion{
-	{"1.1.1", "Non-text Content", LevelA, WCAG20, 0},
-	{"1.2.1", "Audio-only and Video-only (Prerecorded)", LevelA, WCAG20, 0},
-	{"1.2.2", "Captions (Prerecorded)", LevelA, WCAG20, 0},
-	{"1.2.3", "Audio Description or Media Alternative (Prerecorded)", LevelA, WCAG20, 0},
-	{"1.2.4", "Captions (Live)", LevelAA, WCAG20, 0},
-	{"1.2.5", "Audio Description (Prerecorded)", LevelAA, WCAG20, 0},
-	{"1.2.6", "Sign Language (Prerecorded)", LevelAAA, WCAG20, 0},
-	{"1.2.7", "Extended Audio Description (Prerecorded)", LevelAAA, WCAG20, 0},
-	{"1.2.8", "Media Alternative (Prerecorded)", LevelAAA, WCAG20, 0},
-	{"1.2.9", "Audio-only (Live)", LevelAAA, WCAG20, 0},
-	{"1.3.1", "Info and Relationships", LevelA, WCAG20, 0},
-	{"1.3.2", "Meaningful Sequence", LevelA, WCAG20, 0},
-	{"1.3.3", "Sensory Characteristics", LevelA, WCAG20, 0},
-	{"1.3.4", "Orientation", LevelAA, WCAG21, 0},
-	{"1.3.5", "Identify Input Purpose", LevelAA, WCAG21, 0},
-	{"1.3.6", "Identify Purpose", LevelAAA, WCAG21, 0},
-	{"1.4.1", "Use of Color", LevelA, WCAG20, 0},
-	{"1.4.2", "Audio Control", LevelA, WCAG20, 0},
-	{"1.4.3", "Contrast (Minimum)", LevelAA, WCAG20, 0},
-	{"1.4.4", "Resize text", LevelAA, WCAG20, 0},
-	{"1.4.5", "Images of Text", LevelAA, WCAG20, 0},
-	{"1.4.6", "Contrast (Enhanced)", LevelAAA, WCAG20, 0},
-	{"1.4.7", "Low or No Background Audio", LevelAAA, WCAG20, 0},
-	{"1.4.8", "Visual Presentation", LevelAAA, WCAG20, 0},
-	{"1.4.9", "Images of Text (No Exception)", LevelAAA, WCAG20, 0},
-	{"1.4.10", "Reflow", LevelAA, WCAG21, 0},
-	{"1.4.11", "Non-text Contrast", LevelAA, WCAG21, 0},
-	{"1.4.12", "Text Spacing", LevelAA, WCAG21, 0},
-	{"1.4.13", "Content on Hover or Focus", LevelAA, WCAG21, 0},
-	{"2.1.1", "Keyboard", LevelA, WCAG20, 0},
-	{"2.1.2", "No Keyboard Trap", LevelA, WCAG20, 0},
-	{"2.1.3", "Keyboard (No Exception)", LevelAAA, WCAG20, 0},
-	{"2.1.4", "Character Key Shortcuts", LevelA, WCAG21, 0},
-	{"2.2.1", "Timing Adjustable", LevelA, WCAG20, 0},
-	{"2.2.2", "Pause, Stop, Hide", LevelA, WCAG20, 0},
-	{"2.2.3", "No Timing", LevelAAA, WCAG20, 0},
-	{"2.2.4", "Interruptions", LevelAAA, WCAG20, 0},
-	{"2.2.5", "Re-authenticating", LevelAAA, WCAG20, 0},
-	{"2.2.6", "Timeouts", LevelAAA, WCAG21, 0},
-	{"2.3.1", "Three Flashes or Below Threshold", LevelA, WCAG20, 0},
-	{"2.3.2", "Three Flashes", LevelAAA, WCAG20, 0},
-	{"2.3.3", "Animation from Interactions", LevelAAA, WCAG21, 0},
-	{"2.4.1", "Bypass Blocks", LevelA, WCAG20, 0},
-	{"2.4.2", "Page Titled", LevelA, WCAG20, 0},
-	{"2.4.3", "Focus Order", LevelA, WCAG20, 0},
-	{"2.4.4", "Link Purpose (In Context)", LevelA, WCAG20, 0},
-	{"2.4.5", "Multiple Ways", LevelAA, WCAG20, 0},
-	{"2.4.6", "Headings and Labels", LevelAA, WCAG20, 0},
-	{"2.4.7", "Focus Visible", LevelAA, WCAG20, 0},
-	{"2.4.8", "Location", LevelAAA, WCAG20, 0},
-	{"2.4.9", "Link Purpose (Link Only)", LevelAAA, WCAG20, 0},
-	{"2.4.10", "Section Headings", LevelAAA, WCAG20, 0},
-	{"2.4.11", "Focus Not Obscured (Minimum)", LevelAA, WCAG22, 0},
-	{"2.4.12", "Focus Not Obscured (Enhanced)", LevelAAA, WCAG22, 0},
-	{"2.4.13", "Focus Appearance", LevelAAA, WCAG22, 0},
-	{"2.5.1", "Pointer Gestures", LevelA, WCAG21, 0},
-	{"2.5.2", "Pointer Cancellation", LevelA, WCAG21, 0},
-	{"2.5.3", "Label in Name", LevelA, WCAG21, 0},
-	{"2.5.4", "Motion Actuation", LevelA, WCAG21, 0},
-	{"2.5.5", "Target Size (Enhanced)", LevelAAA, WCAG21, 0},
-	{"2.5.6", "Concurrent Input Mechanisms", LevelAAA, WCAG21, 0},
-	{"2.5.7", "Dragging Movements", LevelAA, WCAG22, 0},
-	{"2.5.8", "Target Size (Minimum)", LevelAA, WCAG22, 0},
-	{"3.1.1", "Language of Page", LevelA, WCAG20, 0},
-	{"3.1.2", "Language of Parts", LevelAA, WCAG20, 0},
-	{"3.1.3", "Unusual Words", LevelAAA, WCAG20, 0},
-	{"3.1.4", "Abbreviations", LevelAAA, WCAG20, 0},
-	{"3.1.5", "Reading Level", LevelAAA, WCAG20, 0},
-	{"3.1.6", "Pronunciation", LevelAAA, WCAG20, 0},
-	{"3.2.1", "On Focus", LevelA, WCAG20, 0},
-	{"3.2.2", "On Input", LevelA, WCAG20, 0},
-	{"3.2.3", "Consistent Navigation", LevelAA, WCAG20, 0},
-	{"3.2.4", "Consistent Identification", LevelAA, WCAG20, 0},
-	{"3.2.5", "Change on Request", LevelAAA, WCAG20, 0},
-	{"3.2.6", "Consistent Help", LevelA, WCAG22, 0},
-	{"3.3.1", "Error Identification", LevelA, WCAG20, 0},
-	{"3.3.2", "Labels or Instructions", LevelA, WCAG20, 0},
-	{"3.3.3", "Error Suggestion", LevelAA, WCAG20, 0},
-	{"3.3.4", "Error Prevention (Legal, Financial, Data)", LevelAA, WCAG20, 0},
-	{"3.3.5", "Help", LevelAAA, WCAG20, 0},
-	{"3.3.6", "Error Prevention (All)", LevelAAA, WCAG20, 0},
-	{"3.3.7", "Redundant Entry", LevelA, WCAG22, 0},
-	{"3.3.8", "Accessible Authentication (Minimum)", LevelAA, WCAG22, 0},
-	{"3.3.9", "Accessible Authentication (Enhanced)", LevelAAA, WCAG22, 0},
-	{"4.1.1", "Parsing", LevelA, WCAG20, WCAG22},
-	{"4.1.2", "Name, Role, Value", LevelA, WCAG20, 0},
-	{"4.1.3", "Status Messages", LevelAA, WCAG21, 0},
 }
 
 // Profile selects rules by the criteria they check. A profile is a selection
@@ -211,4 +138,50 @@ func (p Profile) Selects(i *Info) bool {
 		}
 	}
 	return false
+}
+
+// LookupProfile finds a standard profile by name: "wcag-2.0-aa",
+// "wcag-2.1-aa", "wcag-2.2-aa" or "all".
+func LookupProfile(name string) (Profile, bool) {
+	for _, p := range Profiles() {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Profile{}, false
+}
+
+// Criteria returns the criteria the profile includes, in number order.
+func (p Profile) Criteria() []Criterion {
+	var out []Criterion
+	for _, c := range criteria {
+		if p.Includes(c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Version returns the WCAG version the profile follows, or 0 for [ProfileAll],
+// which spans all of them.
+func (p Profile) Version() Version {
+	if p.all {
+		return 0
+	}
+	return p.version
+}
+
+// Level returns the highest conformance level the profile includes, or 0 for
+// [ProfileAll].
+func (p Profile) Level() Level {
+	if p.all {
+		return 0
+	}
+	return p.level
+}
+
+// Profiles returns the standard profiles: WCAG 2.0, 2.1 and 2.2 at level AA,
+// then [ProfileAll].
+func Profiles() []Profile {
+	return []Profile{ProfileWCAG20AA, ProfileWCAG21AA, ProfileWCAG22AA, ProfileAll}
 }
