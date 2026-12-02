@@ -334,33 +334,53 @@ func (s Space) SpaceName() string {
 	return spaceName(s)
 }
 
-// ParseColorInfo parses text as one colour under the light or dark scheme and,
-// when convertTo names a space, converts it.
-func ParseColorInfo(text string, dark bool, convertTo string) ColorInfo {
+// SpaceByName finds a colour space by its CSS name, ASCII case-insensitively;
+// "xyz" is xyz-d65, as in CSS Color 4.
+func SpaceByName(name string) (Space, bool) {
+	sp, ok := spaceNames[asciiLower(name)]
+	return sp, ok
+}
+
+// ParseColorValue parses text as one colour under the light or dark scheme.
+// currentcolor has no value of its own and reports current; a system colour
+// keyword reports its name.
+func ParseColorValue(text string, dark bool) (col Color, current bool, system string, ok bool) {
 	v, ok := textValue(text)
 	if !ok || v.empty() {
-		return ColorInfo{}
+		return Color{}, false, "", false
 	}
-	var info ColorInfo
 	cc := &colorCtx{dark: dark}
 	c := v.cursor()
 	if id, ok := peekIdent(c); ok && id == "currentcolor" {
 		c.ident()
 		if !c.done() {
-			return ColorInfo{}
+			return Color{}, false, "", false
 		}
-		return ColorInfo{Valid: true, CurrentColor: true}
+		return Color{}, true, "", true
 	}
 	if id, ok := peekIdent(c); ok {
 		if _, sys := systemLight[id]; sys {
-			info.SystemName = id
+			system = id
 		}
 	}
-	col, ok := cc.parseColor(c)
+	col, ok = cc.parseColor(c)
 	if !ok || !c.done() {
+		return Color{}, false, "", false
+	}
+	return col, false, system, true
+}
+
+// ParseColorInfo parses text as one colour under the light or dark scheme and,
+// when convertTo names a space, converts it.
+func ParseColorInfo(text string, dark bool, convertTo string) ColorInfo {
+	col, current, system, ok := ParseColorValue(text, dark)
+	if !ok {
 		return ColorInfo{}
 	}
-	info.Valid = true
+	if current {
+		return ColorInfo{Valid: true, CurrentColor: true}
+	}
+	info := ColorInfo{Valid: true, SystemName: system}
 	fill := func(col Color, sp *string, comp *[3]float64, miss *[3]bool, alpha *float64, aNone *bool) {
 		*sp = col.Space.SpaceName()
 		for i := 0; i < 3; i++ {
@@ -377,7 +397,7 @@ func ParseColorInfo(text string, dark bool, convertTo string) ColorInfo {
 	r, g, b, a := col.GamutMapped()
 	info.RGBA8 = [4]int{int(r), int(g), int(b), int(math.Round(math.Max(0, math.Min(1, a)) * 255))}
 	if convertTo != "" {
-		sp, ok := spaceNames[asciiLower(convertTo)]
+		sp, ok := SpaceByName(convertTo)
 		if !ok {
 			return ColorInfo{}
 		}
@@ -651,4 +671,14 @@ func SubstituteVar(text string, props map[string]string) (out string, valid bool
 		return "", false, computed
 	}
 	return s.Custom(probe), true, computed
+}
+
+// EachProperty calls yield with every row of the property table in table
+// (alphabetical) order, aliases included, until yield returns false.
+func EachProperty(yield func(PropertyInfo) bool) {
+	for i := range propTable {
+		if !yield(LookupProperty(propTable[i].name)) {
+			return
+		}
+	}
 }
