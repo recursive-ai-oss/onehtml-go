@@ -263,8 +263,10 @@ func (t *AXTree) fillProps(ax *axNode, n onehtml.Node) {
 	// ranges and values
 	t.fillValue(ax, n, role, name, typ, &ps)
 	ax.props = ps
-	if t.cfg.baseURL != "" || true {
-		// url is not stated: it depends on where the page was served.
+	if !ignored {
+		if u, ok := t.urlProperty(n); ok {
+			ax.props = append(ax.props, pStr("url", u))
+		}
 	}
 }
 

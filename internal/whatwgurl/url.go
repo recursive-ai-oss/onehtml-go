@@ -513,6 +513,10 @@ func Parse(input string, base *URL) (*URL, bool) {
 			case c == '#':
 				u.hasFrag = true
 				st = sFragment
+			case c == ' ' && (remaining(p, "?") || remaining(p, "#")):
+				// A space before the query or fragment would be trimmed
+				// when the URL is later set from a string, so keep it.
+				u.opaque += "%20"
 			case c != eof:
 				var sb strings.Builder
 				encode(&sb, c, inC0)

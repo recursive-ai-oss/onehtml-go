@@ -130,13 +130,34 @@ func (r *nameRun) from(f *nframe, kind nameSourceKind, attr, s string) step {
 	return finish(s)
 }
 
+// cut limits a name to the configured number of UTF-16 code units.
+func (t *AXTree) cut(s string) string {
+	limit := t.cfg.maxNameLen
+	if len(s) <= limit {
+		return s
+	}
+	units := 0
+	for i, r := range s {
+		w := 1
+		if r >= 0x10000 {
+			w = 2
+		}
+		if units+w > limit {
+			t.limitHit = true
+			return s[:i]
+		}
+		units += w
+	}
+	return s
+}
+
 // computeName gives the accessible name of an element, whether or not it has
 // a node in the tree.
 func (t *AXTree) computeName(el onehtml.Node) nameResult {
 	r := t.newNameRun(el)
 	s := r.eval(el, nameFlags{direct: true}, t.hid[el.Index()])
 	r.release()
-	return nameResult{text: collapse(s), fromTitle: r.title, fromContents: r.content, src: r.src}
+	return nameResult{text: t.cut(collapse(s)), fromTitle: r.title, fromContents: r.content, src: r.src}
 }
 
 // computeDescription gives the accessible description (section 4.3.3 of
@@ -162,7 +183,7 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 		}
 		c.release()
 		if d := collapse(strings.Join(nonEmpty(parts), " ")); d != "" {
-			return d
+			return t.cut(d)
 		}
 	}
 	if d := collapse(attrOr(el, "aria-description")); d != "" {
@@ -599,11 +620,11 @@ func (r *nameRun) placeholders(f *nframe) step {
 	if n.Is("input") {
 		switch asciiLower(trimSpace(attrOr(n, "type"))) {
 		case "submit":
-			return r.from(f, srcAttribute, "", "Submit")
+			return r.from(f, srcContents, "", "Submit")
 		case "reset":
-			return r.from(f, srcAttribute, "", "Reset")
+			return r.from(f, srcContents, "", "Reset")
 		case "image":
-			return r.from(f, srcAttribute, "", "Submit")
+			return r.from(f, srcContents, "", "Submit")
 		}
 	}
 	return finish("")

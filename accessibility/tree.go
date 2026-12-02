@@ -44,6 +44,7 @@ type config struct {
 	maxNameWork int
 	maxIDRefs   int
 	maxOwnsWork int
+	maxNameLen  int
 }
 
 // Option configures [Tree].
@@ -73,6 +74,22 @@ func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 // short and [AXTree.LimitReached] reports it. A bound of zero or less cuts
 // every name short.
 func WithMaxNameWork(n int) Option { return func(c *config) { c.maxNameWork = n } }
+
+// WithMaxNameLength cuts every accessible name and description to n UTF-16
+// code units (default 1,048,576) and reports the cut through
+// [AXTree.LimitReached]. A value of zero or less leaves names empty.
+func WithMaxNameLength(n int) Option { return func(c *config) { c.maxNameLen = n } }
+
+// WithMaxIDReferences bounds how many ID references of one attribute
+// (aria-labelledby, aria-describedby, aria-owns and the relations) are read;
+// later ones are ignored and [AXTree.LimitReached] reports it. The default is
+// 4096.
+func WithMaxIDReferences(n int) Option { return func(c *config) { c.maxIDRefs = n } }
+
+// WithMaxOwnsWork bounds the steps the aria-owns pass may take in all (the
+// default is 16 million); beyond it no further aria-owns is honoured and
+// [AXTree.LimitReached] reports it.
+func WithMaxOwnsWork(n int) Option { return func(c *config) { c.maxOwnsWork = n } }
 
 // nodeKind says what an accessibility node stands for.
 type nodeKind uint8
@@ -148,6 +165,12 @@ type AXTree struct {
 	limitHit bool
 
 	facts *factsView
+
+	focus       focusInfo
+	diag        diagInfo
+	ownsIgnored []int32 // aria-owns owners with a reference not honoured
+	baseOnce    sync.Once
+	base        string
 }
 
 // ErrNoDocument is returned by [Tree] for a nil or zero document.
@@ -172,12 +195,16 @@ type radioKey struct {
 // document's size limits and [WithMaxNameWork]) and there is nothing to wait
 // for. To stop early, run it in a goroutine and drop the result.
 func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
-	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20}
+	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20, maxNameLen: 1 << 20}
 	for _, o := range opts {
 		if o != nil {
 			o(&cfg)
 		}
 	}
+	return newTree(doc, cfg)
+}
+
+func newTree(doc *onehtml.Document, cfg config) (*AXTree, error) {
 	if doc == nil || doc.Len() == 0 {
 		return nil, ErrNoDocument
 	}
@@ -186,7 +213,7 @@ func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
 		t.styles = doc.Style(onehtml.WithStyleContext(cfg.ctx))
 	}
 	if cfg.facts != nil {
-		fv, err := cfg.facts.bind(doc)
+		fv, err := cfg.facts.bind(doc, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -194,6 +221,20 @@ func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
 	}
 	t.build()
 	return t, nil
+}
+
+// WithContext returns the tree of the same document under another style
+// context (media features, focus, hover), built with the same options. It
+// equals what [Tree] gives with that context. Styles given with [WithStyles]
+// and rendered facts belong to one context and are not carried over: the new
+// tree is built from the document's own cascade and without facts.
+func (t *AXTree) WithContext(ctx onehtml.StyleContext) (*AXTree, error) {
+	if !t.ok() {
+		return nil, ErrNoDocument
+	}
+	cfg := t.cfg
+	cfg.ctx, cfg.styles, cfg.facts = ctx, nil, nil
+	return newTree(t.doc, cfg)
 }
 
 // Document returns the document the tree describes.
@@ -367,7 +408,11 @@ func (t *AXTree) passOwns() {
 				break
 			}
 			tg, ok := t.ids[id]
-			if !ok || tg == idx || t.owner[tg] >= 0 {
+			if !ok || tg == idx {
+				continue
+			}
+			if t.owner[tg] >= 0 {
+				t.ownsIgnored = append(t.ownsIgnored, idx)
 				continue
 			}
 			tn := t.doc.NodeAt(int(tg))
