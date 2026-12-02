@@ -5,6 +5,7 @@ import (
 	"iter"
 
 	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/accessibility"
 )
 
 // Page is the page under check, handed to every rule: the document, its
@@ -21,10 +22,12 @@ type Page struct {
 	includePasses bool
 	cssOnly       bool
 
-	elems  []onehtml.Node
-	byID   map[string][]onehtml.Node
-	state  []uint8
-	haveSt bool
+	elems    []onehtml.Node
+	byID     map[string][]onehtml.Node
+	state    []uint8
+	haveSt   bool
+	tree     *accessibility.AXTree
+	haveTree bool
 }
 
 // Per-node state bits, filled in one pass over the document.
