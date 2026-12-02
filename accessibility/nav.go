@@ -43,6 +43,10 @@ type LinkEntry struct {
 	HasHref bool
 	// SamePage is true when the href starts with "#".
 	SamePage bool
+	// URL is the href resolved by the URL Standard against the base URL
+	// ([WithBaseURL], then the first base element); empty when there is no
+	// href or it does not resolve.
+	URL string
 }
 
 // FormFieldEntry is a form field in [NavigationLists]: a text field, search
@@ -100,6 +104,9 @@ func (t *AXTree) NavigationLists() *NavigationLists {
 			if ax.dom >= 0 {
 				e.Href, e.HasHref = t.doc.NodeAt(int(ax.dom)).Get("href")
 				e.SamePage = e.HasHref && len(e.Href) > 0 && e.Href[0] == '#'
+				if e.HasHref {
+					e.URL, _ = t.resolveURL(e.Href)
+				}
 			}
 			nl.Links = append(nl.Links, e)
 		case "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "switch", "slider", "spinbutton":
@@ -113,9 +120,18 @@ func (t *AXTree) NavigationLists() *NavigationLists {
 			if p, ok := n.Property("disabled"); ok {
 				e.Disabled = p.Bool
 			}
-			e.Value = b.valueText(int32(i))
+			// The widget value Chrome reports (a slider's number, not its
+			// valuetext); the reading view's wording when there is none.
+			if v, ok := n.Value(); ok && v != "" {
+				e.Value = v
+			} else {
+				e.Value = b.valueText(int32(i))
+			}
 			nl.FormFields = append(nl.FormFields, e)
 		case "table", "grid", "treegrid":
+			if ax.chrome == "LayoutTable" {
+				break // a layout table (known only with layout facts) is not a data table
+			}
 			tb := b.table(int32(i))
 			e := TableEntry{Node: n, Caption: ax.name, Rows: tb.rows, Columns: tb.cols}
 			for _, h := range tb.colHeads {
@@ -126,7 +142,9 @@ func (t *AXTree) NavigationLists() *NavigationLists {
 			}
 			nl.Tables = append(nl.Tables, e)
 		}
-		if landmarkRoles[ax.role] || ax.role == "form" {
+		// An unnamed form is a form in the tree but not a landmark: Chrome
+		// lists a landmark only when its role has the name it needs.
+		if landmarkRoles[ax.role] && (ax.role != "form" || ax.name != "") {
 			nl.Landmarks = append(nl.Landmarks, LandmarkEntry{Node: n, Role: ax.role, Name: ax.name, Depth: len(landmarkStack)})
 			landmarkStack = append(landmarkStack, int32(i))
 		}

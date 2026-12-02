@@ -422,6 +422,10 @@ func ruleScrollableFocusable(p *Page, r *Reporter) {
 		}
 		if p.TabStop(n) || tabBelow[n.Index()] {
 			r.Passed(n, "The region can be reached with the keyboard.")
+		} else if nf, ok := p.Facts().Node(n); ok && nf.HasLayout && nf.ClientRect[2] > 0 && nf.ScrollRect[2] > 0 {
+			if nf.ScrollRect[2] > nf.ClientRect[2] || nf.ScrollRect[3] > nf.ClientRect[3] {
+				r.Failed(n, "The region scrolls but cannot be reached with the keyboard.").UsedFacts("client rects", "scroll rects")
+			}
 		} else {
 			r.NeedsRender(n, "Whether the content overflows, so that the region scrolls, needs layout.", "clientRects", "scrollRects")
 		}
