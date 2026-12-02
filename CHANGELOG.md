@@ -10,6 +10,12 @@ First release.
 
 ### Added
 
+- `onehtml/encoding`: the Encoding Standard as a package of its own. `Lookup`
+  by label, `All`, `FromContentType`; `Encoding.Decode` (the standard's
+  "decode" with error count, byte order mark handling and an `OffsetMap` between
+  text and byte offsets) and `Encoding.Encode` (the "html" error mode);
+  streaming `Decoder` and `Encoder` with `Bytes`, `String`, `Reader` and
+  `Writer`, correct on any chunk boundary.
 - `onehtml`: the WHATWG HTML parser (tokenizer, tree construction in full,
   fragments, foreign content, templates, parse errors, the Encoding Standard's
   detection and decoders), a read-only DOM in a flat arena with value
