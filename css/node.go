@@ -66,19 +66,19 @@ func (n Node) Kind() NodeKind {
 	return NodeInvalid
 }
 
-// Range returns the source range of the node, including its terminating
+// Span returns the source range of the node, including its terminating
 // semicolon or closing brace when there is one.
-func (n Node) Range() Range {
+func (n Node) Span() Span {
 	if n.t == nil || n.t.sh == nil {
-		return Range{}
+		return Span{}
 	}
 	s := n.t.sh.NodeSpan(int(n.i))
-	return Range{s.Start, s.End}
+	return Span{s.Start, s.End}
 }
 
 // Raw returns the node as written in the source.
 func (n Node) Raw() string {
-	r := n.Range()
+	r := n.Span()
 	if n.t == nil {
 		return ""
 	}
@@ -121,20 +121,20 @@ func (n Node) Name() string {
 	return n.t.sh.NodeName(int(n.i))
 }
 
-// NameRange returns the source range of the name token; for an at-rule it
+// NameSpan returns the source range of the name token; for an at-rule it
 // includes the "@".
-func (n Node) NameRange() Range {
+func (n Node) NameSpan() Span {
 	if k := n.Kind(); k != NodeAtRule && k != NodeDeclaration {
-		return Range{}
+		return Span{}
 	}
 	return tokRange(n.tokens(), int(n.nd().Name))
 }
 
-func tokRange(tk *icss.Tokens, i int) Range {
+func tokRange(tk *icss.Tokens, i int) Span {
 	if tk == nil || i < 0 || i >= len(tk.Toks) {
-		return Range{}
+		return Span{}
 	}
-	return Range{int(tk.Toks[i].Start), int(tk.Toks[i].End)}
+	return Span{int(tk.Toks[i].Start), int(tk.Toks[i].End)}
 }
 
 // Prelude returns the component values between the start of a rule and its
@@ -148,9 +148,9 @@ func (n Node) Prelude() ComponentValues {
 	return ComponentValues{n.t.tk, lo, hi}
 }
 
-// PreludeRange returns the source range of the prelude without the whitespace
+// PreludeSpan returns the source range of the prelude without the whitespace
 // around it.
-func (n Node) PreludeRange() Range { return n.Prelude().Trim().Range() }
+func (n Node) PreludeSpan() Span { return n.Prelude().Trim().Span() }
 
 // PreludeText returns the prelude as written, without the whitespace around it.
 func (n Node) PreludeText() string { return n.Prelude().Trim().Raw() }
@@ -165,32 +165,32 @@ func (n Node) HasBlock() bool {
 // BlockClosed reports whether the rule's block has its closing brace.
 func (n Node) BlockClosed() bool { return n.HasBlock() && n.tokens().Closed(int(n.nd().Block)) }
 
-// BlockRange returns the source range of the block from "{" to "}" inclusive,
+// BlockSpan returns the source range of the block from "{" to "}" inclusive,
 // or to the end of the source when it is not closed. It is empty without a block.
-func (n Node) BlockRange() Range {
+func (n Node) BlockSpan() Span {
 	if !n.HasBlock() {
-		return Range{}
+		return Span{}
 	}
 	tk, b := n.tokens(), int(n.nd().Block)
 	end := len(tk.Src)
 	if tk.Closed(b) {
 		end = int(tk.Toks[tk.Toks[b].B-1].End)
 	}
-	return Range{int(tk.Toks[b].Start), end}
+	return Span{int(tk.Toks[b].Start), end}
 }
 
-// ContentRange returns the source range inside the braces of the block, comments
+// ContentSpan returns the source range inside the braces of the block, comments
 // included, or an empty range without a block.
-func (n Node) ContentRange() Range {
+func (n Node) ContentSpan() Span {
 	if !n.HasBlock() {
-		return Range{}
+		return Span{}
 	}
 	tk, b := n.tokens(), int(n.nd().Block)
 	end := len(tk.Src)
 	if tk.Closed(b) {
 		end = int(tk.Toks[tk.Toks[b].B-1].Start)
 	}
-	return Range{int(tk.Toks[b].End), end}
+	return Span{int(tk.Toks[b].End), end}
 }
 
 // Block returns the component values inside the braces of the block (the
@@ -203,11 +203,11 @@ func (n Node) Block() ComponentValues {
 	return ComponentValues{n.t.tk, lo, hi}
 }
 
-// SemicolonRange returns the range of the semicolon that ends an at-rule that
+// SemicolonSpan returns the range of the semicolon that ends an at-rule that
 // has no block, and false when there is none.
-func (n Node) SemicolonRange() (Range, bool) {
+func (n Node) SemicolonSpan() (Span, bool) {
 	if n.Kind() != NodeAtRule || n.nd().Block != icss.None || n.nd().Semi == icss.None {
-		return Range{}, false
+		return Span{}, false
 	}
 	return tokRange(n.tokens(), int(n.nd().Semi)), true
 }
@@ -228,14 +228,14 @@ func (n Node) Value() ComponentValues {
 	return ComponentValues{n.t.tk, lo, hi}
 }
 
-// ValueRange returns the source range of a declaration's value.
-func (n Node) ValueRange() Range {
+// ValueSpan returns the source range of a declaration's value.
+func (n Node) ValueSpan() Span {
 	if n.Kind() != NodeDeclaration {
-		return Range{}
+		return Span{}
 	}
 	lo, hi := n.t.sh.DeclValue(int(n.i))
 	s := n.t.tk.SpanOf(lo, hi)
-	return Range{s.Start, s.End}
+	return Span{s.Start, s.End}
 }
 
 // ValueText returns a declaration's value as written. For a custom property
@@ -247,10 +247,10 @@ func (n Node) ValueText() string {
 	return n.t.sh.ValueText(int(n.i))
 }
 
-// ColonRange returns the range of the colon of a declaration.
-func (n Node) ColonRange() Range {
+// ColonSpan returns the range of the colon of a declaration.
+func (n Node) ColonSpan() Span {
 	if n.Kind() != NodeDeclaration {
-		return Range{}
+		return Span{}
 	}
 	return tokRange(n.tokens(), int(n.nd().Colon))
 }
@@ -260,11 +260,11 @@ func (n Node) Important() bool {
 	return n.Kind() == NodeDeclaration && n.nd().Flags&icss.NodeImportant != 0
 }
 
-// ImportantRange returns the range from the "!" to the end of "important",
+// ImportantSpan returns the range from the "!" to the end of "important",
 // and false when the declaration has none.
-func (n Node) ImportantRange() (Range, bool) {
+func (n Node) ImportantSpan() (Span, bool) {
 	if !n.Important() || n.nd().Bang == icss.None {
-		return Range{}, false
+		return Span{}, false
 	}
 	tk := n.tokens()
 	b := int(n.nd().Bang)
@@ -275,7 +275,7 @@ func (n Node) ImportantRange() (Range, bool) {
 			break
 		}
 	}
-	return Range{int(tk.Toks[b].Start), end}, true
+	return Span{int(tk.Toks[b].Start), end}, true
 }
 
 // Custom reports whether a declaration is a custom property: its name starts

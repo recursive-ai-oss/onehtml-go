@@ -1,9 +1,9 @@
 module recursiveai.org/go/onehtml/bench
 
-go 1.24
+go 1.25.0
 
 require (
-	golang.org/x/net v0.38.0
+	golang.org/x/net v0.55.0
 	recursiveai.org/go/onehtml v0.0.0
 )
 

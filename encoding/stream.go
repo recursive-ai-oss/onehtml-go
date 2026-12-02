@@ -20,7 +20,7 @@ type Decoder struct {
 }
 
 // NewDecoder returns a decoder for e. It runs the standard's "decode"
-// unless [IgnoreBOM] is given.
+// unless [WithBOMSniffing] is false.
 func (e Encoding) NewDecoder(opts ...DecodeOption) *Decoder {
 	return &Decoder{id: e.id, cfg: newDecodeConfig(opts)}
 }

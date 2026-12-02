@@ -83,31 +83,31 @@ type ExpandStatus uint8
 
 // The outcomes of expanding a value.
 const (
-	// NotShorthand: the property is not a shorthand (or unknown).
-	NotShorthand ExpandStatus = iota
-	// Expanded: the longhands were found.
-	Expanded
-	// NotExpanded: the shorthand has no grammar here; keep its value as
+	// ExpandNotShorthand: the property is not a shorthand (or unknown).
+	ExpandNotShorthand ExpandStatus = iota
+	// ExpandDone: the longhands were found.
+	ExpandDone
+	// ExpandUnsupported: the shorthand has no grammar here; keep its value as
 	// written.
-	NotExpanded
-	// InvalidShorthand: the value does not match the shorthand's grammar.
-	InvalidShorthand
-	// PendingSubstitution: the value holds var() and cannot be split until
+	ExpandUnsupported
+	// ExpandInvalid: the value does not match the shorthand's grammar.
+	ExpandInvalid
+	// ExpandPending: the value holds var() and cannot be split until
 	// the variables are known.
-	PendingSubstitution
+	ExpandPending
 )
 
 // String returns "not-shorthand", "expanded", "not-expanded", "invalid" or
 // "pending-substitution".
 func (s ExpandStatus) String() string {
 	switch s {
-	case Expanded:
+	case ExpandDone:
 		return "expanded"
-	case NotExpanded:
+	case ExpandUnsupported:
 		return "not-expanded"
-	case InvalidShorthand:
+	case ExpandInvalid:
 		return "invalid"
-	case PendingSubstitution:
+	case ExpandPending:
 		return "pending-substitution"
 	}
 	return "not-shorthand"
@@ -124,13 +124,13 @@ type Longhand struct {
 // with a grammar here: the box-edge shorthands (margin, padding, inset,
 // border-color and the like), border and its sides, outline, column-rule,
 // text-decoration, list-style, font, background, transition, animation and
-// the two-longhand pairs; for the others the status is [NotExpanded].
+// the two-longhand pairs; for the others the status is [ExpandUnsupported].
 //
-// The longhands are nil unless the status is [Expanded]. Input over 16 MiB
-// is [InvalidShorthand].
+// The longhands are nil unless the status is [ExpandDone]. Input over 16 MiB
+// is [ExpandInvalid].
 func ExpandShorthand(property, value string) ([]Longhand, ExpandStatus) {
 	if checkSize(value) != nil {
-		return nil, InvalidShorthand
+		return nil, ExpandInvalid
 	}
 	status, lh := style.ExpandShorthand(property, value)
 	out := make([]Longhand, len(lh))
@@ -139,21 +139,23 @@ func ExpandShorthand(property, value string) ([]Longhand, ExpandStatus) {
 	}
 	switch status {
 	case "expanded":
-		return out, Expanded
+		return out, ExpandDone
 	case "not-expanded":
-		return nil, NotExpanded
+		return nil, ExpandUnsupported
 	case "invalid":
-		return nil, InvalidShorthand
+		return nil, ExpandInvalid
 	case "pending-substitution":
-		return nil, PendingSubstitution
+		return nil, ExpandPending
 	}
-	return nil, NotShorthand
+	return nil, ExpandNotShorthand
 }
 
 // ValidDeclaration reports whether "property: value" is a valid declaration
 // of a known property or a custom property, under the property's value
 // definition (CSS Syntax §5). A name that is not in the property table, and
-// is not a custom property, is not valid.
+// is not a custom property, is not valid. It is the check a style rule's
+// declaration gets; [DeclarationSupported] is the same grammar check as
+// "@supports (property: value)" evaluates it.
 func ValidDeclaration(property, value string) bool {
 	return checkSize(value) == nil && style.ValidDeclaration(property, value)
 }
@@ -162,7 +164,7 @@ func ValidDeclaration(property, value string) bool {
 // properties, a map from name ("--gap") to value text, following CSS
 // Variables 1: fallbacks, nested references, and cycles (a property in a
 // cycle is invalid, even where a fallback exists). It returns
-// [ErrInvalidValue] when the result is invalid at computed-value time. The
+// [ErrInvalid] when the result is invalid at computed-value time. The
 // substitution never recurses on nesting depth.
 func SubstituteVars(text string, custom map[string]string) (string, error) {
 	if err := checkSize(text); err != nil {
@@ -170,7 +172,7 @@ func SubstituteVars(text string, custom map[string]string) (string, error) {
 	}
 	out, ok, _ := style.SubstituteVar(text, custom)
 	if !ok {
-		return "", ErrInvalidValue
+		return "", ErrInvalid
 	}
 	return out, nil
 }

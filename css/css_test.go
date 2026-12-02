@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onehtml/css"
 )
 
@@ -12,7 +13,7 @@ func TestLimits(t *testing.T) {
 	big := strings.Repeat("a{}", 100)
 	_, err := css.ParseStylesheet(big, css.WithMaxInput(10))
 	var le *css.LimitError
-	if !errors.Is(err, css.ErrLimit) || !errors.As(err, &le) || le.What != "input size" {
+	if !errors.Is(err, css.ErrLimit) || !errors.As(err, &le) || le.Limit != css.LimitInputSize {
 		t.Fatalf("input limit: %v", err)
 	}
 	if _, err = css.ParseStylesheet(big, css.WithMaxTokens(10)); !errors.Is(err, css.ErrLimit) {
@@ -116,13 +117,13 @@ func FuzzParse(f *testing.F) {
 			_ = n.Name()
 			_ = n.PreludeText()
 			_ = n.ValueText()
-			_ = n.BlockRange()
+			_ = n.BlockSpan()
 			_, _ = n.Import()
 			_, _ = n.Layer()
 			_, _ = n.Namespace()
 			_, _ = n.Container()
 			_, _ = n.Charset()
-			if r := n.Range(); r.Start < 0 || r.End > len(s) || r.Start > r.End {
+			if r := n.Span(); r.Start < 0 || r.End > len(s) || r.Start > r.End {
 				t.Fatalf("range %v", r)
 			}
 			for c := range n.Children() {
@@ -152,4 +153,36 @@ func FuzzParse(f *testing.F) {
 		_, _ = css.ParseRule(s)
 		_, _ = css.ParseAnPlusB(s)
 	})
+}
+
+// Every limit error of the module matches the one sentinel.
+func TestLimitSentinelShared(t *testing.T) {
+	if css.ErrLimit != onehtml.ErrLimit {
+		t.Fatal("css.ErrLimit is not onehtml.ErrLimit")
+	}
+	_, err := css.ParseColor(strings.Repeat("1", 17<<20))
+	var le *css.LimitError
+	if !errors.Is(err, onehtml.ErrLimit) || !errors.As(err, &le) || le.Limit != css.LimitInputSize {
+		t.Fatalf("color: %v", err)
+	}
+}
+
+// A negative limit lifts it; the default nesting still holds without one.
+func TestNegativeLimitsLift(t *testing.T) {
+	src := strings.Repeat("(", 1000)
+	tree, err := css.ParseValues(src)
+	if err != nil || !tree.NestingLimitReached() {
+		t.Fatalf("default: err=%v reached=%v", err, tree.NestingLimitReached())
+	}
+	tree, err = css.ParseValues(src, css.WithMaxNesting(-1))
+	if err != nil || tree.NestingLimitReached() {
+		t.Fatalf("lifted: err=%v reached=%v", err, tree.NestingLimitReached())
+	}
+	big := strings.Repeat("a{}", 100)
+	if _, err = css.ParseStylesheet(big, css.WithMaxInput(-1), css.WithMaxTokens(-1)); err != nil {
+		t.Fatalf("lifted input/tokens: %v", err)
+	}
+	if _, err = css.ParseColor("red", nil); err != nil {
+		t.Fatalf("nil option: %v", err)
+	}
 }

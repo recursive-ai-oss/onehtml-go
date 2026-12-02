@@ -129,6 +129,9 @@ First release.
 
 ### Notes
 
+- One sentinel for limits: `onehtml.ErrLimit`, `css.ErrLimit` and `encoding.ErrLimit` are the
+  same value, so `errors.Is(err, onehtml.ErrLimit)` matches every limit error of the
+  module. Each package's `LimitError` has the same `{Limit, Max}` fields.
 - Pure Go, standard library only, no cgo, no `unsafe`; Go 1.24 or newer.
 - The library opens no files and makes no network requests, and it never
   runs script.

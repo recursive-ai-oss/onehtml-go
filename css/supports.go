@@ -93,7 +93,8 @@ func (c SupportsCondition) Evaluate(opts ...SupportsOption) bool {
 
 // DeclarationSupported reports whether the library knows the property and the
 // value matches its grammar, as "@supports (property: value)" asks. A value that
-// is beyond the input limit is not supported.
+// is beyond the input limit is not supported. [ValidDeclaration] asks the
+// question of a declaration in a style rule.
 func DeclarationSupported(property, value string) bool {
 	tk, err := icss.Tokenize(value, nil)
 	if err != nil {

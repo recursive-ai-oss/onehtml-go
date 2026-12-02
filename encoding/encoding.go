@@ -23,11 +23,11 @@
 package encoding
 
 import (
-	"errors"
 	"fmt"
 	"iter"
 
 	std "recursiveai.org/go/onehtml/internal/encoding"
+	"recursiveai.org/go/onehtml/internal/limit"
 )
 
 // Encoding is one of the encodings of the Encoding Standard. Values are
@@ -93,13 +93,20 @@ func (e Encoding) Name() string { return e.id.Name() }
 // String returns [Encoding.Name].
 func (e Encoding) String() string { return e.id.Name() }
 
-// ErrLimit is matched by errors.Is for every [LimitError].
-var ErrLimit = errors.New("encoding: limit exceeded")
+// ErrLimit is matched by errors.Is for every [LimitError]. It is the same
+// value as onehtml.ErrLimit and css.ErrLimit.
+var ErrLimit = limit.Err
+
+// The names a [LimitError.Limit] can hold.
+const (
+	// LimitOffsetRuns is the size of the offset map ([WithMaxOffsetRuns]).
+	LimitOffsetRuns = "offset map runs"
+)
 
 // LimitError reports that decoding would have needed more than a configured
 // bound allowed. It matches [ErrLimit].
 type LimitError struct {
-	// Limit names the bound, for example "offset runs".
+	// Limit names the bound: [LimitOffsetRuns].
 	Limit string
 	// Max is the bound that was exceeded.
 	Max int
@@ -135,13 +142,13 @@ func WithMaxOffsetRuns(n int) DecodeOption {
 	return func(c *decodeConfig) { c.maxRuns = n }
 }
 
-// IgnoreBOM makes the decoder take the encoding as given: a byte order mark
-// is not looked for, does not change the encoding and is decoded like any
-// other bytes (U+FEFF in the Unicode encodings). Without this option the
-// standard's "decode" runs: a UTF-8, UTF-16BE or UTF-16LE byte order mark
-// overrides the encoding and is removed.
-func IgnoreBOM() DecodeOption {
-	return func(c *decodeConfig) { c.noBOM = true }
+// WithBOMSniffing says whether a byte order mark is looked for. It is by
+// default: the standard's "decode" runs, and a UTF-8, UTF-16BE or UTF-16LE
+// byte order mark overrides the encoding and is removed. With false the
+// decoder takes the encoding as given and decodes a byte order mark like any
+// other bytes (U+FEFF in the Unicode encodings).
+func WithBOMSniffing(on bool) DecodeOption {
+	return func(c *decodeConfig) { c.noBOM = !on }
 }
 
 func newDecodeConfig(opts []DecodeOption) decodeConfig {
@@ -172,7 +179,7 @@ type Result struct {
 }
 
 // Decode converts b to text with the standard's "decode": a byte order mark
-// overrides e and is removed (see [IgnoreBOM]), and bytes that are not valid
+// overrides e and is removed (see [WithBOMSniffing]), and bytes that are not valid
 // in the encoding become U+FFFD. It returns the offset map with the text, so
 // a position found in the text can be pointed at in the original bytes.
 // Decode returns an error only for a *[LimitError]; the result is then the
@@ -190,7 +197,7 @@ func (e Encoding) Decode(b []byte, opts ...DecodeOption) (Result, error) {
 		r = std.DecodeFull(e.id, b, runs)
 	}
 	if r.Over {
-		return Result{}, &LimitError{Limit: "offset runs", Max: runs}
+		return Result{}, &LimitError{Limit: LimitOffsetRuns, Max: runs}
 	}
 	return Result{
 		Encoding:  Encoding{r.Encoding},

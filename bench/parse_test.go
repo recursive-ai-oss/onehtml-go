@@ -3,6 +3,7 @@ package bench
 import (
 	"bytes"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -11,8 +12,10 @@ import (
 )
 
 // Both trees are written in one canonical form, so that equal trees give equal
-// strings: elements with namespace, name and attributes in source order, text
-// with adjacent runs merged, comments, doctype names. Template contents are
+// strings: elements with namespace, name and attributes sorted by name (recent
+// x/net/html releases reorder the attributes of some elements, which says
+// nothing about tree shape), text with adjacent runs merged, comments,
+// doctype names. Template contents are
 // the template's children in x/net/html and a separate fragment in onehtml;
 // the form below puts them in the same place.
 
@@ -42,8 +45,13 @@ func dumpOurs(d *onehtml.Document) string {
 				fmt.Fprintf(&sb, "%s<!--%s-->\n", strings.Repeat(" ", depth), c.Data())
 			case onehtml.ElementNode:
 				fmt.Fprintf(&sb, "%s<%s %s", strings.Repeat(" ", depth), nsName(c.Namespace()), c.Name())
+				var attrs []string
 				for a := range c.Attrs() {
-					fmt.Fprintf(&sb, " %s=%q", a.Name(), a.Value())
+					attrs = append(attrs, fmt.Sprintf(" %s=%q", a.Name(), a.Value()))
+				}
+				sort.Strings(attrs)
+				for _, a := range attrs {
+					sb.WriteString(a)
 				}
 				sb.WriteString(">\n")
 				if c.Is("template") && c.Namespace() == onehtml.HTML {
@@ -98,12 +106,17 @@ func dumpTheirs(root *html.Node) string {
 					ns = "html"
 				}
 				fmt.Fprintf(&sb, "%s<%s %s", strings.Repeat(" ", depth), ns, c.Data)
+				var attrs []string
 				for _, a := range c.Attr {
 					key := a.Key
 					if a.Namespace != "" {
 						key = a.Namespace + ":" + key
 					}
-					fmt.Fprintf(&sb, " %s=%q", key, a.Val)
+					attrs = append(attrs, fmt.Sprintf(" %s=%q", key, a.Val))
+				}
+				sort.Strings(attrs)
+				for _, a := range attrs {
+					sb.WriteString(a)
 				}
 				sb.WriteString(">\n")
 				walk(c, depth+1)

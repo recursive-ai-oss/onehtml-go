@@ -13,7 +13,7 @@ func ExampleParseStylesheet() {
 		panic(err)
 	}
 	for n := range tree.Nodes() {
-		fmt.Println(n.Kind(), n.PreludeText(), n.Range())
+		fmt.Println(n.Kind(), n.PreludeText(), n.Span())
 		for c := range n.Children() {
 			fmt.Printf("  %v %q %q %v\n", c.Kind(), c.Name(), c.ValueText(), c.Important())
 		}
@@ -70,7 +70,7 @@ func ExampleParseValues() {
 func ExampleTree_Tokens() {
 	tree, _ := css.ParseValues("a /* c */ 12px")
 	for t := range tree.Tokens() {
-		fmt.Printf("%v %v %q %q\n", t.Kind, t.Range, t.Value, t.Unit)
+		fmt.Printf("%v %v %q %q\n", t.Kind, t.Span, t.Value, t.Unit)
 	}
 	for c := range tree.Comments() {
 		fmt.Println("comment", c)

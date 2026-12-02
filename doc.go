@@ -107,6 +107,8 @@
 // size, nesting depth, attributes per tag, node count and recorded errors;
 // they are checked before the work they guard, and exceeding one makes the
 // parse fail with a [*LimitError] (which matches [ErrLimit] with errors.Is).
+// The css and encoding packages return their own LimitError with the same
+// fields, and their ErrLimit is this one.
 // Nothing is fetched and no script is run: scripts are inert text.
 //
 // # Selectors

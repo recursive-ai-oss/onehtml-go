@@ -376,9 +376,10 @@ func (p Property) Default() (string, bool) {
 // [Role.Prohibited].
 func (p Property) Global() bool { return p.p != nil && p.p.Global }
 
-// Deprecated reports whether the specification deprecates the attribute as a
-// global one; roles that still support it are listed by [Role.Deprecated].
-func (p Property) Deprecated() bool { return p.p != nil && p.p.Deprecated }
+// GlobalDeprecated reports whether the specification deprecates the attribute
+// as a global one; roles that still support it are listed by
+// [Role.Deprecated].
+func (p Property) GlobalDeprecated() bool { return p.p != nil && p.p.Deprecated }
 
 // String returns the attribute's name.
 func (p Property) String() string { return p.Name() }
