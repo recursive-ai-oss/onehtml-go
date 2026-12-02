@@ -196,6 +196,7 @@ func (p *parser) insertRootHTML(fromToken bool) {
 		r := &p.doc.nodes[n]
 		r.ns, r.name = HTML, atom.Html
 		r.flags |= flagSynthetic
+		p.doc.noteOrigin(n, provImplied, int32(p.tokStart()), int32(p.tokStart()))
 	}
 	p.doc.appendChild(0, n)
 	p.push(n)
@@ -614,6 +615,7 @@ func (p *parser) mergeAttrs(n int32) {
 		r = &d.nodes[n]
 		r.attr = first
 		r.nattr++
+		d.noteOrigin(n, provAttrsMerged, -1, -1)
 	}
 }
 
@@ -1123,6 +1125,8 @@ func (p *parser) bodyEnd() bool {
 		p.kind = tokStart
 		p.tok.attrs = p.tok.attrs[:0]
 		p.tok.selfClosing = false
+		p.brFromEnd = true
+		defer func() { p.brFromEnd = false }()
 		return p.bodyStart()
 	}
 	p.anyOtherEnd()
@@ -1650,6 +1654,12 @@ func (p *parser) mAfterBody() bool {
 			if p.ctx >= 0 {
 				p.perr("unexpected-end-tag")
 				return false
+			}
+			// The element stays open until the end of the input, but the end
+			// tag is its end tag: record where it is.
+			if r := &p.doc.nodes[p.stack[0]]; r.end < 0 && r.start >= 0 {
+				r.closeStart, r.end = int32(p.tok.start), int32(p.tok.end)
+				r.flags |= flagHasEndTag
 			}
 			p.mode = imAfterAfterBody
 			return false
