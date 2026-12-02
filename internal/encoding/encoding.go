@@ -88,25 +88,72 @@ const (
 // then the transport layer's label (empty for none), then the <meta> prescan,
 // then windows-1252.
 func Sniff(b []byte, transport string) (Encoding, Confidence) {
+	e, c, _ := SniffWith(b, SniffOptions{Override: transport})
+	return e, c
+}
+
+// DefaultPrescanLimit is how many bytes the <meta> prescan reads, as the
+// standard says.
+const DefaultPrescanLimit = 1024
+
+// SniffOptions are the inputs of "determining the character encoding" other
+// than the bytes.
+type SniffOptions struct {
+	// Override is a label the caller insists on. Certain; below a byte order
+	// mark. An unknown label is ignored.
+	Override string
+	// ContentType is a transport Content-Type header; a charset parameter
+	// naming a known encoding is certain, below Override.
+	ContentType string
+	// Default is the label used when nothing decides (windows-1252 when empty
+	// or unknown).
+	Default string
+	// PrescanLimit is how many bytes the prescan reads; 0 means
+	// [DefaultPrescanLimit].
+	PrescanLimit int
+}
+
+// SniffWith determines the encoding as the standard does before parsing: a
+// byte order mark, then the override, then the content type's charset, then
+// the <meta> prescan, then the default. bom is the length of the byte order
+// mark found (0 for none).
+func SniffWith(b []byte, o SniffOptions) (enc Encoding, conf Confidence, bom int) {
 	if e, n := BOM(b); n > 0 {
-		return e, Certain
+		return e, Certain, n
 	}
-	if transport != "" {
-		if e, ok := ForLabel(transport); ok {
-			return e, Certain
+	if o.Override != "" {
+		if e, ok := ForLabel(o.Override); ok {
+			return e, Certain, 0
 		}
 	}
-	if e, ok := Prescan(b); ok {
-		return e, Tentative
+	if o.ContentType != "" {
+		if e, ok := ExtractFromContent(o.ContentType); ok {
+			return e, Certain, 0
+		}
 	}
-	return Windows1252, Tentative
+	limit := o.PrescanLimit
+	if limit <= 0 {
+		limit = DefaultPrescanLimit
+	}
+	if e, ok := PrescanN(b, limit); ok {
+		return e, Tentative, 0
+	}
+	if o.Default != "" {
+		if e, ok := ForLabel(o.Default); ok {
+			return e, Tentative, 0
+		}
+	}
+	return Windows1252, Tentative, 0
 }
 
 // Prescan runs the standard's prescan of the first 1024 bytes for a <meta>
 // that declares an encoding.
-func Prescan(b []byte) (Encoding, bool) {
-	if len(b) > 1024 {
-		b = b[:1024]
+func Prescan(b []byte) (Encoding, bool) { return PrescanN(b, DefaultPrescanLimit) }
+
+// PrescanN is [Prescan] reading at most limit bytes.
+func PrescanN(b []byte, limit int) (Encoding, bool) {
+	if len(b) > limit {
+		b = b[:limit]
 	}
 	i := 0
 	n := len(b)
@@ -394,14 +441,49 @@ func (m *OffsetMap) Source(t int) int {
 // (which also overrides enc, as the standard's decode does). The result
 // aliases b when b is already valid UTF-8 and the encoding is UTF-8.
 func Decode(enc Encoding, b []byte) (text []byte, m *OffsetMap) {
+	text, m, _ = DecodeLimit(enc, b, -1)
+	return text, m
+}
+
+// DecodeLimit is [Decode] with a bound on the number of runs of the offset
+// map (negative for none). When the map would need more, over is true and
+// the other results must not be used; the bound is checked as runs are made,
+// so a hostile input cannot make the map grow past it.
+func DecodeLimit(enc Encoding, b []byte, maxRuns int) (text []byte, m *OffsetMap, over bool) {
+	r := DecodeFull(enc, b, maxRuns)
+	return r.Text, r.Map, r.Over
+}
+
+// Result is the outcome of [DecodeFull].
+type Result struct {
+	Text []byte
+	Map  *OffsetMap
+	// Over is true when the offset map would need more runs than allowed;
+	// the other fields are then unusable.
+	Over bool
+	// Errors counts the U+FFFD characters the decoder substituted for bytes
+	// it could not decode; a U+FFFD that was in the input is not counted.
+	Errors int
+	// Encoding is the encoding used, which a byte order mark may have
+	// changed; BOM is the length of that mark.
+	Encoding Encoding
+	BOM      int
+}
+
+// DecodeFull is [DecodeLimit] with the details the standard's "decode"
+// produces: the encoding finally used, the length of the byte order mark
+// removed and the number of decoding errors.
+func DecodeFull(enc Encoding, b []byte, maxRuns int) Result {
 	skip := 0
 	if e, n := BOM(b); n > 0 {
 		enc, skip = e, n
 	}
+	res := Result{Encoding: enc, BOM: skip}
 	if enc == Utf8 {
-		return decodeUtf8(b, skip)
+		res.Text, res.Map, res.Over, res.Errors = decodeUtf8(b, skip, maxRuns)
+		return res
 	}
-	bl := builder{out: make([]byte, 0, len(b)+len(b)/4), skip: skip}
+	bl := builder{out: make([]byte, 0, len(b)+len(b)/4), skip: skip, maxSegs: maxRuns}
 	bl.begin(len(b))
 	in := b[skip:]
 	switch enc {
@@ -423,7 +505,7 @@ func Decode(enc Encoding, b []byte) (text []byte, m *OffsetMap) {
 		decodeEUCKR(&bl, in, skip)
 	case Replacement:
 		if len(in) > 0 {
-			bl.emit(0xFFFD, skip, len(b))
+			bl.bad(skip, len(b))
 		}
 	case XUserDefined:
 		for i, c := range in {
@@ -446,11 +528,17 @@ func Decode(enc Encoding, b []byte) (text []byte, m *OffsetMap) {
 				i = j
 				continue
 			}
-			bl.emit(rune(tbl[in[i]-0x80]), skip+i, skip+i+1)
+			if v := tbl[in[i]-0x80]; v == 0xFFFD {
+				bl.bad(skip+i, skip+i+1)
+			} else {
+				bl.emit(rune(v), skip+i, skip+i+1)
+			}
 			i++
 		}
 	}
-	return bl.finish(len(b))
+	res.Text, res.Map, res.Over = bl.finish(len(b))
+	res.Errors = bl.errs
+	return res
 }
 
 func singleTable(e Encoding) *[128]uint16 {
@@ -516,6 +604,11 @@ type builder struct {
 	out  []byte
 	segs []seg
 	skip int
+	// maxSegs bounds len(segs) (negative: unbounded); over records that the
+	// bound was reached, after which no segment is added.
+	maxSegs int
+	over    bool
+	errs    int // U+FFFD substitutions made by bad
 	// the open affine run
 	runText, runSrc uint32
 	runLen          uint32
@@ -524,11 +617,25 @@ type builder struct {
 
 func (b *builder) begin(srcLen int) {}
 
+func (b *builder) addSeg(s seg) {
+	if b.maxSegs >= 0 && len(b.segs) >= b.maxSegs {
+		b.over = true
+		return
+	}
+	b.segs = append(b.segs, s)
+}
+
 func (b *builder) closeRun() {
 	if b.open {
-		b.segs = append(b.segs, seg{text: b.runText, src: b.runSrc, affine: true})
+		b.addSeg(seg{text: b.runText, src: b.runSrc, affine: true})
 		b.open = false
 	}
+}
+
+// bad appends U+FFFD for the undecodable source bytes [s, e) and counts it.
+func (b *builder) bad(s, e int) {
+	b.errs++
+	b.emit(0xFFFD, s, e)
 }
 
 // emit appends code point r, decoded from source bytes [s, e).
@@ -546,7 +653,7 @@ func (b *builder) emit(r rune, s, e int) {
 		return
 	}
 	b.closeRun()
-	b.segs = append(b.segs, seg{text: uint32(before), src: uint32(s)})
+	b.addSeg(seg{text: uint32(before), src: uint32(s)})
 }
 
 // emitASCII appends the ASCII bytes p, which came from source offset s and
@@ -562,22 +669,25 @@ func (b *builder) emitASCII(p []byte, s int) {
 	b.runText, b.runSrc, b.runLen, b.open = uint32(before), uint32(s), uint32(len(p)), true
 }
 
-func (b *builder) finish(srcLen int) ([]byte, *OffsetMap) {
+func (b *builder) finish(srcLen int) ([]byte, *OffsetMap, bool) {
 	b.closeRun()
-	return b.out, &OffsetMap{segs: b.segs, textLen: uint32(len(b.out)), srcLen: uint32(srcLen)}
+	if b.over {
+		return nil, nil, true
+	}
+	return b.out, &OffsetMap{segs: b.segs, textLen: uint32(len(b.out)), srcLen: uint32(srcLen)}, false
 }
 
 // decodeUtf8 implements the UTF-8 decoder of the Encoding Standard: every
 // maximal invalid subpart becomes one U+FFFD.
-func decodeUtf8(b []byte, skip int) ([]byte, *OffsetMap) {
+func decodeUtf8(b []byte, skip, maxRuns int) ([]byte, *OffsetMap, bool, int) {
 	in := b[skip:]
 	if utf8.Valid(in) {
 		if skip == 0 {
-			return in, nil
+			return in, nil, false, 0
 		}
-		return in, &OffsetMap{segs: []seg{{0, uint32(skip), true}}, textLen: uint32(len(in)), srcLen: uint32(len(b))}
+		return in, &OffsetMap{segs: []seg{{0, uint32(skip), true}}, textLen: uint32(len(in)), srcLen: uint32(len(b))}, false, 0
 	}
-	bl := builder{out: make([]byte, 0, len(in)+16)}
+	bl := builder{out: make([]byte, 0, len(in)+16), maxSegs: maxRuns}
 	i := 0
 	for i < len(in) {
 		c := in[i]
@@ -607,7 +717,7 @@ func decodeUtf8(b []byte, skip int) ([]byte, *OffsetMap) {
 				hi = 0x8F
 			}
 		default:
-			bl.emit(0xFFFD, skip+i, skip+i+1)
+			bl.bad(skip+i, skip+i+1)
 			i++
 			continue
 		}
@@ -623,14 +733,15 @@ func decodeUtf8(b []byte, skip int) ([]byte, *OffsetMap) {
 			j++
 		}
 		if !ok {
-			bl.emit(0xFFFD, skip+i, skip+j)
+			bl.bad(skip+i, skip+j)
 			i = j
 			continue
 		}
 		bl.emit(cp, skip+i, skip+j)
 		i = j
 	}
-	return bl.finish(len(b))
+	text, m, over := bl.finish(len(b))
+	return text, m, over, bl.errs
 }
 
 func decodeUTF16(b *builder, in []byte, base int, be bool) {
@@ -652,23 +763,23 @@ func decodeUTF16(b *builder, in []byte, base int, be bool) {
 				lead = 0
 				continue
 			}
-			b.emit(0xFFFD, base+leadAt, base+leadAt+2)
+			b.bad(base+leadAt, base+leadAt+2)
 			lead = 0
 		}
 		switch {
 		case u >= 0xD800 && u <= 0xDBFF:
 			lead, leadAt = u, at
 		case u >= 0xDC00 && u <= 0xDFFF:
-			b.emit(0xFFFD, base+at, base+i)
+			b.bad(base+at, base+i)
 		default:
 			b.emit(u, base+at, base+i)
 		}
 	}
 	if lead != 0 {
-		b.emit(0xFFFD, base+leadAt, base+leadAt+2)
+		b.bad(base+leadAt, base+leadAt+2)
 	}
 	if i < len(in) {
-		b.emit(0xFFFD, base+i, base+len(in))
+		b.bad(base+i, base+len(in))
 	}
 }
 
@@ -687,24 +798,42 @@ func decodeGB18030(b *builder, in []byte, base int) {
 			i++
 		case c >= 0x81 && c <= 0xFE:
 			if i+1 >= len(in) {
-				b.emit(0xFFFD, base+i, base+i+1)
+				b.bad(base+i, base+i+1)
 				i++
 				continue
 			}
 			c2 := in[i+1]
 			if c2 >= 0x30 && c2 <= 0x39 {
-				if i+3 < len(in) && in[i+2] >= 0x81 && in[i+2] <= 0xFE && in[i+3] >= 0x30 && in[i+3] <= 0x39 {
-					p := (int(c)-0x81)*(10*126*10) + (int(c2)-0x30)*(126*10) + (int(in[i+2])-0x81)*10 + int(in[i+3]) - 0x30
-					if cp, ok := gb18030Range(p); ok {
-						b.emit(rune(cp), base+i, base+i+4)
-					} else {
-						b.emit(0xFFFD, base+i, base+i+4)
-					}
-					i += 4
+				// A four-byte sequence. Input that ends inside one is a single
+				// error; a byte that does not fit is an error for the lead
+				// alone, and the bytes after it are read again.
+				if i+2 >= len(in) {
+					b.bad(base+i, base+len(in))
+					i = len(in)
 					continue
 				}
-				b.emit(0xFFFD, base+i, base+i+1)
-				i++
+				if in[i+2] < 0x81 || in[i+2] > 0xFE {
+					b.bad(base+i, base+i+1)
+					i++
+					continue
+				}
+				if i+3 >= len(in) {
+					b.bad(base+i, base+len(in))
+					i = len(in)
+					continue
+				}
+				if in[i+3] < 0x30 || in[i+3] > 0x39 {
+					b.bad(base+i, base+i+1)
+					i++
+					continue
+				}
+				p := (int(c)-0x81)*(10*126*10) + (int(c2)-0x30)*(126*10) + (int(in[i+2])-0x81)*10 + int(in[i+3]) - 0x30
+				if cp, ok := gb18030Range(p); ok {
+					b.emit(rune(cp), base+i, base+i+4)
+				} else {
+					b.bad(base+i, base+i+4)
+				}
+				i += 4
 				continue
 			}
 			off := 0x41
@@ -720,14 +849,14 @@ func decodeGB18030(b *builder, in []byte, base int) {
 				}
 			}
 			if isASCII(c2) {
-				b.emit(0xFFFD, base+i, base+i+1)
+				b.bad(base+i, base+i+1)
 				i++
 			} else {
-				b.emit(0xFFFD, base+i, base+i+2)
+				b.bad(base+i, base+i+2)
 				i += 2
 			}
 		default:
-			b.emit(0xFFFD, base+i, base+i+1)
+			b.bad(base+i, base+i+1)
 			i++
 		}
 	}
@@ -763,12 +892,12 @@ func decodeBig5(b *builder, in []byte, base int) {
 			continue
 		}
 		if c < 0x81 || c > 0xFE {
-			b.emit(0xFFFD, base+i, base+i+1)
+			b.bad(base+i, base+i+1)
 			i++
 			continue
 		}
 		if i+1 >= len(in) {
-			b.emit(0xFFFD, base+i, base+i+1)
+			b.bad(base+i, base+i+1)
 			i++
 			continue
 		}
@@ -803,10 +932,10 @@ func decodeBig5(b *builder, in []byte, base int) {
 			}
 		}
 		if isASCII(c2) {
-			b.emit(0xFFFD, base+i, base+i+1)
+			b.bad(base+i, base+i+1)
 			i++
 		} else {
-			b.emit(0xFFFD, base+i, base+i+2)
+			b.bad(base+i, base+i+2)
 			i += 2
 		}
 	}
@@ -822,7 +951,7 @@ func decodeEUCKR(b *builder, in []byte, base int) {
 			continue
 		}
 		if c < 0x81 || c > 0xFE || i+1 >= len(in) {
-			b.emit(0xFFFD, base+i, base+i+1)
+			b.bad(base+i, base+i+1)
 			i++
 			continue
 		}
@@ -836,10 +965,10 @@ func decodeEUCKR(b *builder, in []byte, base int) {
 			}
 		}
 		if isASCII(c2) {
-			b.emit(0xFFFD, base+i, base+i+1)
+			b.bad(base+i, base+i+1)
 			i++
 		} else {
-			b.emit(0xFFFD, base+i, base+i+2)
+			b.bad(base+i, base+i+2)
 			i += 2
 		}
 	}
@@ -855,7 +984,7 @@ func decodeEUCJP(b *builder, in []byte, base int) {
 			continue
 		}
 		bad := func(n int) {
-			b.emit(0xFFFD, base+i, base+i+n)
+			b.bad(base+i, base+i+n)
 			i += n
 		}
 		switch {
@@ -940,7 +1069,7 @@ func decodeShiftJIS(b *builder, in []byte, base int) {
 			i++
 		case (c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC):
 			if i+1 >= len(in) {
-				b.emit(0xFFFD, base+i, base+i+1)
+				b.bad(base+i, base+i+1)
 				i++
 				continue
 			}
@@ -966,14 +1095,14 @@ func decodeShiftJIS(b *builder, in []byte, base int) {
 				}
 			}
 			if isASCII(c2) {
-				b.emit(0xFFFD, base+i, base+i+1)
+				b.bad(base+i, base+i+1)
 				i++
 			} else {
-				b.emit(0xFFFD, base+i, base+i+2)
+				b.bad(base+i, base+i+2)
 				i += 2
 			}
 		default:
-			b.emit(0xFFFD, base+i, base+i+1)
+			b.bad(base+i, base+i+1)
 			i++
 		}
 	}
@@ -993,11 +1122,25 @@ func decodeISO2022JP(b *builder, in []byte, base int) {
 	output := false
 	var lead byte
 	i := 0
-	for i < len(in) {
+	eofDone := false
+	for {
+		if i >= len(in) {
+			// End of input inside an escape sequence: the byte after ESC is
+			// read again as ordinary input, after one error.
+			if state == stEsc && !eofDone {
+				eofDone = true
+				i = len(in) - 1
+				state = outState
+				output = false
+				b.bad(base+len(in)-1, base+len(in)-1)
+				continue
+			}
+			break
+		}
 		c := in[i]
 		at := i
 		i++
-		fffd := func() { b.emit(0xFFFD, base+at, base+i) }
+		fffd := func() { b.bad(base+at, base+i) }
 		switch state {
 		case stASCII:
 			switch {
@@ -1033,7 +1176,9 @@ func decodeISO2022JP(b *builder, in []byte, base int) {
 				state = stEscStart
 			case c >= 0x21 && c <= 0x5F:
 				output = false
-				b.emit(rune(iso2022jpKatakana[c-0x21]), base+at, base+i)
+				// The decoder gives half-width katakana; only the encoder maps
+				// them to the full-width forms of the ISO-2022-JP index.
+				b.emit(0xFF61-0x21+rune(c), base+at, base+i)
 			default:
 				output = false
 				fffd()
@@ -1061,7 +1206,7 @@ func decodeISO2022JP(b *builder, in []byte, base int) {
 				if p < len(indexJis0208) && indexJis0208[p] != 0 {
 					b.emit(rune(indexJis0208[p]), base+at-1, base+i)
 				} else {
-					b.emit(0xFFFD, base+at-1, base+i)
+					b.bad(base+at-1, base+i)
 				}
 			default:
 				state = stLead
@@ -1076,7 +1221,7 @@ func decodeISO2022JP(b *builder, in []byte, base int) {
 			i--
 			output = false
 			state = outState
-			b.emit(0xFFFD, base+at, base+at)
+			b.bad(base+at, base+at)
 		case stEsc:
 			next := -1
 			switch {
@@ -1094,7 +1239,7 @@ func decodeISO2022JP(b *builder, in []byte, base int) {
 				was := output
 				output = true
 				if was {
-					b.emit(0xFFFD, base+at, base+i)
+					b.bad(base+at, base+i)
 				}
 				continue
 			}
@@ -1102,10 +1247,10 @@ func decodeISO2022JP(b *builder, in []byte, base int) {
 			output = false
 			state = outState
 			i = at - 1
-			b.emit(0xFFFD, base+at-1, base+at)
+			b.bad(base+at-1, base+at)
 		}
 	}
-	if state == stTrail || state == stEscStart || state == stEsc {
-		b.emit(0xFFFD, base+len(in), base+len(in))
+	if state == stTrail || state == stEscStart {
+		b.bad(base+len(in), base+len(in))
 	}
 }

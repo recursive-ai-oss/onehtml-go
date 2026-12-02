@@ -25,6 +25,7 @@ const (
 type tokAttr struct {
 	name, value              []byte
 	start, end, vstart, vend int
+	nend                     int // end of the name; start is its start
 	quote                    byte
 	hasVal                   bool
 	raw                      bool // value is src[vstart:vend]
@@ -46,8 +47,11 @@ type token struct {
 	hasName, hasPublic, hasSystem bool
 	public, system                []byte
 	forceQuirks                   bool
-	// start and end bound the token in the input.
-	start, end int
+	// start and end bound the token in the input; nstart and nend bound the
+	// name of a tag or doctype, or the target of a processing instruction,
+	// as written.
+	start, end   int
+	nstart, nend int
 }
 
 // tkState is a tokenizer state. The exported initial states of the standard
@@ -77,10 +81,12 @@ type errSink struct {
 	max   int
 }
 
-func (s *errSink) add(code string, off int) {
+func (s *errSink) add(code string, off int) { s.addErr(code, off, false) }
+
+func (s *errSink) addErr(code string, off int, tree bool) {
 	s.count++
 	if s.max < 0 || len(s.list) < s.max {
-		s.list = append(s.list, ParseError{Code: code, TextOffset: off})
+		s.list = append(s.list, ParseError{Code: code, TextOffset: off, TreeConstruction: tree})
 	}
 }
 
@@ -96,6 +102,7 @@ type tokenizer struct {
 	buf []byte // scratch for tokens whose text differs from the input
 	// scratch for doctype strings
 	dtName, dtPub, dtSys []byte
+	dtNS, dtNE           int
 	seen                 map[string]struct{} // duplicate detection for tags with many attributes
 	maxAttrs             int
 	limit                *LimitError
@@ -519,6 +526,7 @@ func (t *tokenizer) tag(lt int, end bool) bool {
 	}
 	t.resetTok(kind, lt)
 	t.tok.name = name
+	t.tok.nstart, t.tok.nend = ns, i
 	if i >= n {
 		t.err("eof-in-tag", n)
 		t.pos = n
@@ -601,7 +609,7 @@ func (t *tokenizer) tag(lt int, end bool) bool {
 			t.pos = n
 			return t.emitEOF()
 		}
-		t.tok.attrs = append(t.tok.attrs, tokAttr{name: an, start: as, end: ne, vstart: -1, vend: -1, dup: dup})
+		t.tok.attrs = append(t.tok.attrs, tokAttr{name: an, start: as, end: ne, nend: ne, vstart: -1, vend: -1, dup: dup})
 		ai := len(t.tok.attrs) - 1
 		for i < n && isWS(src[i]) {
 			i++
@@ -1223,6 +1231,7 @@ func (t *tokenizer) piOpen(lt int) bool {
 			if src[i+1] == '>' {
 				t.resetTok(tokPI, lt)
 				t.tok.name = target
+				t.tok.nstart, t.tok.nend = ts, ts+len(target)
 				t.tok.data = t.buf[base:]
 				t.pos = i + 2
 				t.tok.end = i + 2
@@ -1235,6 +1244,7 @@ func (t *tokenizer) piOpen(lt int) bool {
 		if c == '>' {
 			t.resetTok(tokPI, lt)
 			t.tok.name = target
+			t.tok.nstart, t.tok.nend = ts, ts+len(target)
 			t.tok.data = t.buf[base:]
 			t.pos = i + 1
 			t.tok.end = i + 1
@@ -1272,6 +1282,7 @@ func (t *tokenizer) doctype(lt int) bool {
 	src := t.src
 	i := t.pos
 	t.dtName, t.dtPub, t.dtSys = t.dtName[:0], t.dtPub[:0], t.dtSys[:0]
+	t.dtNS, t.dtNE = i, i
 	var hasName, hasPub, hasSys, fq bool
 	const (
 		before = iota
@@ -1330,11 +1341,13 @@ func (t *tokenizer) doctype(lt int) bool {
 				t.err("unexpected-null-character", i)
 				hasName = true
 				t.dtName = append(t.dtName, 0xEF, 0xBF, 0xBD)
+				t.dtNS, t.dtNE = i, i+1
 				st = name
 				i++
 			default:
 				hasName = true
 				t.dtName = append(t.dtName, lowerASCII(c))
+				t.dtNS, t.dtNE = i, i+1
 				st = name
 				i++
 			}
@@ -1349,9 +1362,11 @@ func (t *tokenizer) doctype(lt int) bool {
 				t.err("unexpected-null-character", i)
 				t.dtName = append(t.dtName, 0xEF, 0xBF, 0xBD)
 				i++
+				t.dtNE = i
 			default:
 				t.dtName = append(t.dtName, lowerASCII(c))
 				i++
+				t.dtNE = i
 			}
 		case after:
 			switch {
@@ -1506,6 +1521,7 @@ func (t *tokenizer) finishDoctype(lt, end int, hasName, hasPub, hasSys, fq, eof 
 	t.resetTok(tokDoctype, lt)
 	t.tok.hasName, t.tok.hasPublic, t.tok.hasSystem = hasName, hasPub, hasSys
 	t.tok.name, t.tok.public, t.tok.system = t.dtName, t.dtPub, t.dtSys
+	t.tok.nstart, t.tok.nend = t.dtNS, t.dtNE
 	t.tok.forceQuirks = fq
 	t.tok.end = end
 	t.pos = end
