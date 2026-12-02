@@ -437,6 +437,50 @@ func (m *OffsetMap) Source(t int) int {
 	return int(s.src)
 }
 
+// TextLen is the length of the decoded text the map belongs to.
+func (m *OffsetMap) TextLen() int { return int(m.textLen) }
+
+// SourceLen is the length of the original bytes the map belongs to.
+func (m *OffsetMap) SourceLen() int { return int(m.srcLen) }
+
+// Text is the inverse of Source: the decoded-text offset of the character
+// that original-byte offset s lies in. Bytes that produced no text (a byte
+// order mark, an escape sequence) map to the start of the next character; an
+// offset before the first segment maps to 0 and one past the end keeps its
+// distance from the end.
+func (m *OffsetMap) Text(s int) int {
+	if s >= int(m.srcLen) {
+		return int(m.textLen) + (s - int(m.srcLen))
+	}
+	if s < 0 || len(m.segs) == 0 || s < int(m.segs[0].src) {
+		if s < 0 {
+			return s
+		}
+		return 0
+	}
+	lo, hi := 0, len(m.segs)
+	for hi-lo > 1 {
+		mid := (lo + hi) / 2
+		if int(m.segs[mid].src) <= s {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	g := m.segs[lo]
+	end := int(m.textLen)
+	if lo+1 < len(m.segs) {
+		end = int(m.segs[lo+1].text)
+	}
+	if g.affine {
+		if t := int(g.text) + s - int(g.src); t < end {
+			return t
+		}
+		return end
+	}
+	return int(g.text)
+}
+
 // Decode decodes b with enc into UTF-8, first removing a byte order mark
 // (which also overrides enc, as the standard's decode does). The result
 // aliases b when b is already valid UTF-8 and the encoding is UTF-8.
@@ -478,6 +522,17 @@ func DecodeFull(enc Encoding, b []byte, maxRuns int) Result {
 	if e, n := BOM(b); n > 0 {
 		enc, skip = e, n
 	}
+	return decodeFrom(enc, b, skip, maxRuns)
+}
+
+// DecodeRaw decodes b with enc as it is: a byte order mark is not looked for,
+// so its bytes decode like any others. It is the decoder a stream runs on
+// every chunk after the first.
+func DecodeRaw(enc Encoding, b []byte, maxRuns int) Result {
+	return decodeFrom(enc, b, 0, maxRuns)
+}
+
+func decodeFrom(enc Encoding, b []byte, skip, maxRuns int) Result {
 	res := Result{Encoding: enc, BOM: skip}
 	if enc == Utf8 {
 		res.Text, res.Map, res.Over, res.Errors = decodeUtf8(b, skip, maxRuns)
