@@ -4,6 +4,27 @@ All notable changes to this library are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Editing: `WithMaxEdits`, `WithMaxInsertedLength` and `WithMaxVerifications`
+  for `Rewrite` (and, through `WithRewriteOptions`, `Replay`);
+  `RewriteResult.Verifications`, `Changes` and `SheetReports`;
+  `ReplayResult.Details` and `Rewrite`; `NewEditFile` to save in-memory edits
+  as an envelope; `Edit.WithMeta`; `SetStyleKeepImportant`;
+  `MarshalEditFile` takes `WithEditFileIndent`.
+- Locators: `LocatorIndex.Verify`, `Fingerprint.Compare`, `Fingerprint.PathText`,
+  `NormalizeText`, `IsGeneratedName`, and `accessibility.Node.Locator`.
+  Text and comment targets carry an anchor.
+
+### Fixed
+
+- `ReadEditFile` refuses an envelope that is not valid UTF-8.
+- A saved `setStyle` with no `important` member keeps the declaration's
+  `!important`.
+- Edits inside a synthesized `selectedcontent` clone are invalid.
+
 ## [1.0.0] - 2026-12-01
 
 First release.
