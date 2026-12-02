@@ -61,6 +61,11 @@ First release.
   `ResolveKeyframes` with `ResolvedKeyframes`, and `Styles.ChangedKeyframes` to tell which `@keyframes`
   rules an edit changed.
 - The `animation` shorthand sets its longhands.
+- `onehtml/css` values: `ParseQuantity` (numbers, percentages, dimensions and `calc()` and the other math
+  functions, with `LengthContext`, `WithPercentBase` and the `Accept` kinds), `ParseColor` (every Color 4 and 5
+  syntax; `Color` with `Convert`, gamut-mapped `NRGBA`, `String`; `NewColor`), `ExpandShorthand`,
+  `ValidDeclaration`, the property table (`LookupProperty`, `Properties`) and `var()` substitution
+  (`SubstituteVars`, `ResolveCustomProperties`).
 - DOM reads: `Node.ChildElements`, `ChildElementCount`, `FirstElementChild`, `LastElementChild`,
   `NextElementSibling`, `PrevElementSibling`, `DescendantElements`, `TagName`, `ID`, `ClassName`,
   `Classes`, `HasClass`, `Contains`, `IsConnected`, `RootNode`, `ComparePosition` with
