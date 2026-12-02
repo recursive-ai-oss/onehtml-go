@@ -1,6 +1,7 @@
 package onehtml
 
 import (
+	"bytes"
 	"io"
 
 	"recursiveai.org/go/onehtml/internal/atom"
@@ -207,8 +208,18 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, 
 func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *FragmentContext) (*Document, *parser) {
 	text, omap := encoding.Decode(enc, src)
 	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, lin: &lineage{}}
-	// Rough sizing: most documents have a node per few dozen bytes.
-	d.nodes = make([]node, 0, 16+len(text)/32)
+	// Size the arena from the number of tags: real markup has about 1.4 nodes
+	// per "<" (elements, and the text between them). Growing by doubling
+	// would copy the arena and allocate twice what it holds. The estimate is
+	// bounded by the input length and the node limit, so hostile input
+	// cannot make the up-front allocation larger than the work allows.
+	est := bytes.Count(text, []byte{'<'})
+	est += est / 2
+	est = min(est, len(text)/4)
+	if cfg.maxNodes >= 0 {
+		est = min(est, cfg.maxNodes)
+	}
+	d.nodes = make([]node, 0, 16+est)
 	d.newNode(DocumentNode)
 	p := &parser{doc: d, cfg: cfg, head: -1, form: -1, ctx: -1, framesetOK: true, curEnc: enc}
 	p.errs.max = cfg.maxErrors
