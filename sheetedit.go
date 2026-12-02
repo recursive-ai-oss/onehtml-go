@@ -71,13 +71,13 @@ func ReplaceRule(r Rule, css string) Edit { return Edit{op: opReplaceRule, rule:
 
 // editFail is why an edit cannot be planned.
 type editFail struct {
-	outcome Outcome
+	outcome EditOutcome
 	reason  string
 }
 
 func (e *editFail) Error() string { return e.reason }
 
-func invalidf(reason string) *editFail { return &editFail{OutcomeInvalid, reason} }
+func invalidf(reason string) *editFail { return &editFail{EditInvalid, reason} }
 
 // --- local format ---
 
@@ -861,7 +861,7 @@ func styleValue(old string, has bool, e *Edit) (string, *editFail) {
 	}
 	sh, err := css.ParseDeclarationList(old, nil)
 	if err != nil {
-		return "", &editFail{OutcomeFailed, "the style attribute is too large to edit"}
+		return "", &editFail{EditFailed, "the style attribute is too large to edit"}
 	}
 	s := &Stylesheet{text: old, sheet: sh, attr: true}
 	r := sheetRule{node: css.Root, parent: -1}

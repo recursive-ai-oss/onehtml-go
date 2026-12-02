@@ -128,18 +128,36 @@ type Editor struct {
 	dynCopy bool // work has its own dynamic-name table
 }
 
-// Edit returns an [Editor] that starts from d.
-func (d *Document) Edit() *Editor { return &Editor{base: d} }
+// Edit returns an [Editor] that starts from d. For a nil or zero Document the
+// editor has nothing to edit: every edit through it is refused.
+func (d *Document) Edit() *Editor {
+	if d.empty() {
+		return &Editor{}
+	}
+	return &Editor{base: d}
+}
+
+// usable reports whether e is an editor that has a document.
+func (e *Editor) usable() bool { return e != nil && e.base != nil }
 
 // Document returns the latest committed snapshot: the document the editor
-// started from until the first [Editor.Commit].
-func (e *Editor) Document() *Document { return e.base }
+// started from until the first [Editor.Commit]. It is nil for an editor that
+// has none.
+func (e *Editor) Document() *Document {
+	if e == nil {
+		return nil
+	}
+	return e.base
+}
 
 // Pending returns the document with the pending edits applied. It is the
 // snapshot the next commit publishes; do not read it while editing from
 // another goroutine, and do not keep reading it after further edits.
 // Without pending edits it is [Editor.Document].
 func (e *Editor) Pending() *Document {
+	if e == nil {
+		return nil
+	}
 	if e.work != nil {
 		return e.work
 	}
@@ -147,10 +165,13 @@ func (e *Editor) Pending() *Document {
 }
 
 // HasPending reports whether edits have been made since the last commit.
-func (e *Editor) HasPending() bool { return e.work != nil }
+func (e *Editor) HasPending() bool { return e != nil && e.work != nil }
 
 // Discard drops the pending edits.
 func (e *Editor) Discard() {
+	if e == nil {
+		return
+	}
 	if e.work != nil {
 		e.base.lin.release(nil)
 	}
@@ -188,6 +209,9 @@ func (e *Editor) mark(id int32, m uint8) {
 
 // resolve checks that n belongs to the editor and returns its index.
 func (e *Editor) resolve(op string, n Node) (int32, error) {
+	if !e.usable() {
+		return -1, editErr(op, "the editor has no document; make one with Document.Edit")
+	}
 	if n.doc == nil {
 		return -1, editErr(op, "invalid node")
 	}
@@ -203,7 +227,7 @@ func (e *Editor) resolve(op string, n Node) (int32, error) {
 func (e *Editor) pooled(op, s string) (strRef, error) {
 	w := e.begin()
 	if len(w.pool)+len(s) > editMaxPool {
-		return strRef{}, &EditError{Index: -1, Op: op, Reason: "text limit exceeded", Err: &LimitError{"text", editMaxPool}}
+		return strRef{}, &EditError{Index: -1, Op: op, Reason: "text limit exceeded", Err: &LimitError{LimitText, editMaxPool}}
 	}
 	s = validUTF8(s)
 	o := len(w.pool)
@@ -390,14 +414,14 @@ func subtreeSize(d *Document, id int32) int {
 
 func (e *Editor) checkRoom(op string, extra int) error {
 	if len(e.Pending().nodes)+extra > defaultMaxNodes {
-		return &EditError{Index: -1, Op: op, Reason: "too many nodes", Err: &LimitError{"nodes", defaultMaxNodes}}
+		return &EditError{Index: -1, Op: op, Reason: "too many nodes", Err: &LimitError{LimitNodes, defaultMaxNodes}}
 	}
 	return nil
 }
 
 func (e *Editor) checkDepth(op string, parent int32, h int) error {
 	if depthOf(e.Pending(), parent)+1+h > defaultMaxDepth+1 {
-		return &EditError{Index: -1, Op: op, Reason: "too deep", Err: &LimitError{"depth", defaultMaxDepth}}
+		return &EditError{Index: -1, Op: op, Reason: "too deep", Err: &LimitError{LimitDepth, defaultMaxDepth}}
 	}
 	return nil
 }
@@ -411,6 +435,9 @@ func (e *Editor) checkDepth(op string, parent int32, h int) error {
 // comes with an empty contents fragment.
 func (e *Editor) CreateElement(name string, ns Namespace) (Node, error) {
 	const op = "createElement"
+	if !e.usable() {
+		return Node{}, editErr(op, "the editor has no document; make one with Document.Edit")
+	}
 	if ns != HTML && ns != SVG && ns != MathML {
 		return Node{}, editErr(op, "namespace must be HTML, SVG or MathML")
 	}
@@ -445,6 +472,9 @@ func (e *Editor) CreateComment(data string) (Node, error) {
 }
 
 func (e *Editor) createData(op string, kind NodeKind, data string) (Node, error) {
+	if !e.usable() {
+		return Node{}, editErr(op, "the editor has no document; make one with Document.Edit")
+	}
 	if err := e.checkRoom(op, 1); err != nil {
 		return Node{}, err
 	}
@@ -466,6 +496,9 @@ func (e *Editor) createData(op string, kind NodeKind, data string) (Node, error)
 // own document only.
 func (e *Editor) Import(n Node, deep bool) (Node, error) {
 	const op = "import"
+	if !e.usable() {
+		return Node{}, editErr(op, "the editor has no document; make one with Document.Edit")
+	}
 	if n.doc == nil {
 		return Node{}, editErr(op, "invalid node")
 	}
@@ -789,7 +822,7 @@ func (e *Editor) SetAttribute(el Node, name, value string) error {
 			return nil
 		}
 	} else if int(r.nattr) >= defaultMaxAttrs {
-		return &EditError{Index: -1, Op: op, Reason: "too many attributes", Err: &LimitError{"attributes", defaultMaxAttrs}}
+		return &EditError{Index: -1, Op: op, Reason: "too many attributes", Err: &LimitError{LimitAttributes, defaultMaxAttrs}}
 	}
 	ref, err := e.pooled(op, value)
 	if err != nil {

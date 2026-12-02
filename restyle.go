@@ -44,7 +44,7 @@ const maxDirty = 4096
 // The receiver stays valid and keeps describing the old snapshot. Restyle
 // returns [ErrStaleChanges] when cs does not start at that snapshot.
 func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
-	if cs == nil || cs.Old != s.doc {
+	if !s.ok() || cs == nil || cs.Old != s.doc {
 		return nil, ErrStaleChanges
 	}
 	d := cs.New
@@ -56,7 +56,9 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 	if len(opts) > 0 {
 		cfg := &styleConfig{}
 		for _, f := range opts {
-			f(cfg)
+			if f != nil {
+				f(cfg)
+			}
 		}
 		return d.styleWith(ctx, cfg), nil
 	}

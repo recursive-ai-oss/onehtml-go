@@ -51,14 +51,14 @@ func BenchmarkCascadeGather(b *testing.B) {
 	d, opts, _ := benchStyleDoc(b)
 	b.ReportAllocs()
 	for b.Loop() {
-		d.Style(StyleContext{}, opts...)
+		d.Style(opts...)
 	}
 }
 
 // BenchmarkCascadeAll gathers the sources and computes the style of every element.
 func BenchmarkCascadeAll(b *testing.B) {
 	d, opts, n := benchStyleDoc(b)
-	check := d.Style(StyleContext{}, opts...)
+	check := d.Style(opts...)
 	if len(check.Diagnostics()) != 0 {
 		b.Fatalf("diagnostics: %v", check.Diagnostics())
 	}
@@ -67,7 +67,7 @@ func BenchmarkCascadeAll(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		st := d.Style(StyleContext{}, opts...)
+		st := d.Style(opts...)
 		for x := range d.Root().Descendants() {
 			if x.IsElement() {
 				st.ComputedStyle(x)
@@ -81,7 +81,7 @@ func BenchmarkCascadeAll(b *testing.B) {
 // of matching and computing, with a cold style table each time.
 func BenchmarkCascadeComputeOnly(b *testing.B) {
 	d, opts, n := benchStyleDoc(b)
-	base := d.Style(StyleContext{}, opts...)
+	base := d.Style(opts...)
 	b.ReportAllocs()
 	for b.Loop() {
 		st := newStyles(d, StyleContext{}, &engine{
@@ -102,7 +102,7 @@ func BenchmarkCascadeComputeOnly(b *testing.B) {
 // shared and elements are computed again.
 func BenchmarkCascadeHover(b *testing.B) {
 	d, opts, _ := benchStyleDoc(b)
-	base := d.Style(StyleContext{}, opts...)
+	base := d.Style(opts...)
 	target := d.Body()
 	b.ReportAllocs()
 	for b.Loop() {

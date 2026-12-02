@@ -151,12 +151,15 @@ type Info struct {
 }
 
 // BestPractice reports whether the rule checks no success criterion.
-func (i *Info) BestPractice() bool { return len(i.Criteria) == 0 }
+func (i *Info) BestPractice() bool { return i != nil && len(i.Criteria) == 0 }
 
 // AllTags returns Tags plus the derived WCAG labels, in a stable order:
 // axe-style version and level tags ("wcag2a", "wcag21aa"), criterion tags
 // ("wcag143"), "best-practice" and "ACT".
 func (i *Info) AllTags() []string {
+	if i == nil {
+		return nil
+	}
 	var out []string
 	seen := map[string]bool{}
 	add := func(t string) {
@@ -221,6 +224,9 @@ func (f *funcRule) Check(p *Page, r *Reporter) { f.fn(p, r) }
 
 // NewRule makes a [Rule] from a description and a function.
 func NewRule(info Info, check func(p *Page, r *Reporter)) Rule {
+	if check == nil {
+		check = func(*Page, *Reporter) {}
+	}
 	return &funcRule{info: info, fn: check}
 }
 
@@ -284,6 +290,9 @@ type Reporter struct {
 }
 
 func (r *Reporter) add(o Outcome, n onehtml.Node, msg string) *Result {
+	if r == nil || r.p == nil || r.info == nil {
+		return &Result{Outcome: o, Message: msg, Target: n} // not collected: no rule is running
+	}
 	r.count++
 	res := &Result{RuleID: r.info.ID, Rule: r.info, Outcome: o, Message: msg, Target: n, CSSOnly: r.p.cssOnly}
 	if o == Passed && !r.p.includePasses {
@@ -322,6 +331,9 @@ func (r *Reporter) NeedsRender(n onehtml.Node, msg string, missing ...string) *R
 
 // Suggest attaches a suggested fix to a failed result and returns the result.
 func (res *Result) Suggest(description string, e onehtml.Edit) *Result {
+	if res == nil {
+		return nil
+	}
 	res.Suggested = append(res.Suggested, Suggestion{Description: description, Edit: e})
 	return res
 }
@@ -329,6 +341,9 @@ func (res *Result) Suggest(description string, e onehtml.Edit) *Result {
 // InAspect labels the result with the aspect of the rule it judges and
 // returns it.
 func (res *Result) InAspect(a string) *Result {
+	if res == nil {
+		return nil
+	}
 	res.Aspect = a
 	return res
 }

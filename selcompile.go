@@ -22,7 +22,7 @@ const (
 
 type cComplex struct {
 	comps  []cCompound
-	spec   Specificity
+	spec   selector.Specificity
 	never  bool             // invalid forgiving item, "||", or a nesting that cannot match
 	pseudo *selector.Simple // the pseudo-element the selector ends in, kept out of comps
 	fast   uint8

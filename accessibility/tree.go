@@ -9,7 +9,7 @@
 //
 //	doc, _ := onehtml.Parse(r)
 //	tree, _ := accessibility.Tree(doc)
-//	for n := range tree.Walk() { fmt.Println(n.Role(), n.Name()) }
+//	for n := range tree.Nodes() { fmt.Println(n.Role(), n.Name()) }
 //
 // Nothing here runs script or fetches anything. Rendered facts from a
 // browser, when the caller has them, refine the choices that depend on layout
@@ -54,9 +54,9 @@ type Option func(*config)
 // default style context.
 func WithStyles(s *onehtml.Styles) Option { return func(c *config) { c.styles = s } }
 
-// WithContext sets the style context the default cascade is computed under
+// WithStyleContext sets the style context the default cascade is computed under
 // (for example the focused element). It is ignored when [WithStyles] is given.
-func WithContext(ctx onehtml.StyleContext) Option { return func(c *config) { c.ctx = ctx } }
+func WithStyleContext(ctx onehtml.StyleContext) Option { return func(c *config) { c.ctx = ctx } }
 
 // WithFacts supplies the layout facts of a browser capture of this document.
 // With facts the tree applies the choices a browser makes once layout is
@@ -147,7 +147,7 @@ type AXTree struct {
 	facts *factsView
 }
 
-// ErrNoDocument is returned by [Tree] for a nil document.
+// ErrNoDocument is returned by [Tree] for a nil or zero document.
 var ErrNoDocument = errors.New("accessibility: nil document")
 
 // radioKey names a radio button group: the form (or -1) and the name.
@@ -159,21 +159,23 @@ type radioKey struct {
 // Tree builds the accessibility tree of the document.
 //
 // It uses the document's cascade under the default style context unless
-// [WithStyles] or [WithContext] say otherwise. The tree keeps ignored nodes,
+// [WithStyles] or [WithStyleContext] say otherwise. The tree keeps ignored nodes,
 // each with its reasons, and their children stay their children; use
-// [AXTree.Walk] with [Node.Ignored] to prune. Tree returns an error only for
+// [AXTree.Nodes] with [Node.Ignored] to prune. Tree returns an error only for
 // rendered facts that do not match the document.
 func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
 	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20}
 	for _, o := range opts {
-		o(&cfg)
+		if o != nil {
+			o(&cfg)
+		}
 	}
-	if doc == nil {
+	if doc == nil || doc.Len() == 0 {
 		return nil, ErrNoDocument
 	}
 	t := &AXTree{doc: doc, cfg: cfg, styles: cfg.styles}
 	if t.styles == nil {
-		t.styles = doc.Style(cfg.ctx)
+		t.styles = doc.Style(onehtml.WithStyleContext(cfg.ctx))
 	}
 	if cfg.facts != nil {
 		fv, err := cfg.facts.bind(doc)
@@ -187,10 +189,18 @@ func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
 }
 
 // Document returns the document the tree describes.
-func (t *AXTree) Document() *onehtml.Document { return t.doc }
+func (t *AXTree) Document() *onehtml.Document {
+	if t == nil {
+		return nil
+	}
+	return t.doc
+}
+
+// ok reports whether t was built by [Tree]; a nil or zero AXTree is empty.
+func (t *AXTree) ok() bool { return t != nil && t.doc != nil }
 
 // LimitReached reports whether a work limit cut a name short.
-func (t *AXTree) LimitReached() bool { return t.limitHit }
+func (t *AXTree) LimitReached() bool { return t != nil && t.limitHit }
 
 func (t *AXTree) cstyle(n onehtml.Node) *onehtml.ComputedStyle {
 	i := n.Index()
@@ -460,10 +470,13 @@ func (t *AXTree) passRoles() {
 	t.work = 0
 }
 
-// Walk yields every node in tree order (pre-order), the document node first.
+// Nodes yields every node in tree order (pre-order), the document node first.
 // Ignored nodes are included; their children follow them.
-func (t *AXTree) Walk() iter.Seq[Node] {
+func (t *AXTree) Nodes() iter.Seq[Node] {
 	return func(yield func(Node) bool) {
+		if !t.ok() {
+			return
+		}
 		for i := range t.nodes {
 			if !yield(Node{t, int32(i)}) {
 				return
@@ -473,15 +486,25 @@ func (t *AXTree) Walk() iter.Seq[Node] {
 }
 
 // Root returns the node of the document.
-func (t *AXTree) Root() Node { return Node{t, 0} }
+func (t *AXTree) Root() Node {
+	if !t.ok() || len(t.nodes) == 0 {
+		return Node{}
+	}
+	return Node{t, 0}
+}
 
 // Len returns the number of nodes, ignored ones included.
-func (t *AXTree) Len() int { return len(t.nodes) }
+func (t *AXTree) Len() int {
+	if !t.ok() {
+		return 0
+	}
+	return len(t.nodes)
+}
 
 // NodeFor returns the tree node of a DOM node, and false when it has none (it
 // is not rendered, or the tree leaves it out).
 func (t *AXTree) NodeFor(n onehtml.Node) (Node, bool) {
-	if n.Document() != t.doc || n.Index() >= len(t.byDOM) {
+	if !t.ok() || n.Document() != t.doc || n.Index() >= len(t.byDOM) {
 		return Node{}, false
 	}
 	if id := t.byDOM[n.Index()]; id >= 0 {
@@ -494,7 +517,7 @@ func (t *AXTree) NodeFor(n onehtml.Node) (Node, bool) {
 // not it has a node in the tree: an element that is hidden or ignored still
 // has the name the algorithm gives it.
 func (t *AXTree) Name(n onehtml.Node) string {
-	if !n.IsElement() || n.Document() != t.doc {
+	if !t.ok() || !n.IsElement() || n.Document() != t.doc {
 		return ""
 	}
 	t.mu.Lock()
@@ -505,7 +528,7 @@ func (t *AXTree) Name(n onehtml.Node) string {
 
 // Description returns the accessible description of any element.
 func (t *AXTree) Description(n onehtml.Node) string {
-	if !n.IsElement() || n.Document() != t.doc {
+	if !t.ok() || !n.IsElement() || n.Document() != t.doc {
 		return ""
 	}
 	t.mu.Lock()
@@ -535,8 +558,8 @@ func (n Node) rec() *axNode {
 // the zero Node is safe and answers with an empty value.
 func (n Node) Valid() bool { return n.t != nil }
 
-// ID is the node's position in tree order, or -1 for the zero Node.
-func (n Node) ID() int {
+// Index is the node's position in tree order, or -1 for the zero Node.
+func (n Node) Index() int {
 	if n.t == nil {
 		return -1
 	}

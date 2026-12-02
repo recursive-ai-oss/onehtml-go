@@ -8,6 +8,7 @@ import (
 	"recursiveai.org/go/onehtml/internal/atom"
 	"recursiveai.org/go/onehtml/internal/cond"
 	"recursiveai.org/go/onehtml/internal/css"
+	"recursiveai.org/go/onehtml/internal/selector"
 	"recursiveai.org/go/onehtml/internal/style"
 )
 
@@ -124,7 +125,7 @@ type Styles struct {
 
 type matchedRule struct {
 	r    *rule
-	spec Specificity
+	spec selector.Specificity
 	prox int32 // hops from the scoping root of an @scope rule; noScope otherwise
 }
 
@@ -142,7 +143,7 @@ const maxScopeHops = 1024
 type skey struct {
 	group, layer int32
 	inline       bool
-	spec         Specificity
+	spec         selector.Specificity
 	prox         int32
 	order        int32
 }
@@ -185,16 +186,31 @@ type sentry struct {
 
 // Style builds the cascade for the document: the HTML standard's default
 // style sheet, the document's <style> elements, linked sheets the caller
-// supplies, @import from them, and the style attributes, under ctx. Nothing is
-// computed until an element is asked for. Sheets the caller does not supply
-// are reported by [Styles.Diagnostics] and otherwise ignored.
-func (d *Document) Style(ctx StyleContext, opts ...StyleOption) *Styles {
+// supplies, @import from them, and the style attributes, under the context
+// [WithStyleContext] gives (by default a 1280 x 720 light-scheme screen with no
+// interaction state). Nothing is computed until an element is asked for.
+// Sheets the caller does not supply are reported by [Styles.Diagnostics] and
+// otherwise ignored. On a nil or zero Document it returns the styles of an
+// empty document.
+func (d *Document) Style(opts ...StyleOption) *Styles {
 	cfg := &styleConfig{}
 	for _, f := range opts {
-		f(cfg)
+		if f != nil {
+			f(cfg)
+		}
 	}
-	return d.styleWith(ctx, cfg)
+	if d == nil || len(d.nodes) == 0 {
+		d = emptyDocument()
+	}
+	return d.styleWith(cfg.ctx, cfg)
 }
+
+var emptyDoc = sync.OnceValue(func() *Document {
+	d, _ := ParseBytes(nil)
+	return d
+})
+
+func emptyDocument() *Document { return emptyDoc() }
 
 func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 	env := ctx.env(d.scripting)
@@ -343,25 +359,47 @@ func (s *Styles) takesTextInput(n Node) bool {
 }
 
 // Context returns the context the styles were computed under.
-func (s *Styles) Context() StyleContext { return s.ctx }
+func (s *Styles) Context() StyleContext {
+	if s == nil {
+		return StyleContext{}
+	}
+	return s.ctx
+}
+
+// ok reports whether s was made by [Document.Style]; a nil or zero Styles
+// answers every question with nothing.
+func (s *Styles) ok() bool { return s != nil && s.eng != nil && s.doc != nil }
 
 // Sheets lists the style sheets that took part, in order of appearance. Index
 // 0 stands for the user agent sheet.
-func (s *Styles) Sheets() []SheetInfo { return slices.Clone(s.eng.sheets) }
+func (s *Styles) Sheets() []SheetInfo {
+	if !s.ok() {
+		return nil
+	}
+	return slices.Clone(s.eng.sheets)
+}
 
 // Diagnostics lists what could not be read: sheets the caller did not supply,
 // import cycles and limits.
-func (s *Styles) Diagnostics() []StyleDiagnostic { return slices.Clone(s.eng.diags) }
+func (s *Styles) Diagnostics() []StyleDiagnostic {
+	if !s.ok() {
+		return nil
+	}
+	return slices.Clone(s.eng.diags)
+}
 
 // WithContext returns the styles under another context. When only the
 // interaction state differs (hover, focus, active, target) the rules and
 // shared styles are reused and elements are computed again on demand; a change
 // of media features gathers the style sources again, using opts.
 func (s *Styles) WithContext(ctx StyleContext, opts ...StyleOption) *Styles {
+	if !s.ok() {
+		return nil
+	}
 	if ctx.env(s.doc.scripting) == s.eng.env {
 		return newStyles(s.doc, ctx, s.eng)
 	}
-	return s.doc.Style(ctx, opts...)
+	return s.doc.Style(append(opts[:len(opts):len(opts)], WithStyleContext(ctx))...)
 }
 
 // ComputedStyle is the computed style of one element: the values
@@ -376,7 +414,7 @@ type ComputedStyle struct {
 // specified. A custom property that is unset or invalid, and an unknown
 // property, give "".
 func (c *ComputedStyle) Get(name string) string {
-	if c == nil {
+	if c == nil || c.st == nil {
 		return ""
 	}
 	return c.st.Get(name)
@@ -385,7 +423,7 @@ func (c *ComputedStyle) Get(name string) string {
 // CustomNames returns the names of the custom properties that have a value,
 // sorted.
 func (c *ComputedStyle) CustomNames() []string {
-	if c == nil {
+	if c == nil || c.st == nil {
 		return nil
 	}
 	return c.st.CustomNames()
@@ -395,7 +433,7 @@ func (c *ComputedStyle) CustomNames() []string {
 // for this element, in the property table's order. Inherited and initial
 // values are not listed; [ComputedStyle.Get] reads them all.
 func (c *ComputedStyle) DeclaredProperties() []string {
-	if c == nil {
+	if c == nil || c.st == nil {
 		return nil
 	}
 	ps := c.st.DeclaredProps()
@@ -410,7 +448,7 @@ func (c *ComputedStyle) DeclaredProperties() []string {
 // ancestors on first use. It is nil for a node that is not an element of the
 // document.
 func (s *Styles) ComputedStyle(n Node) *ComputedStyle {
-	if n.doc != s.doc || n.Kind() != ElementNode {
+	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
 		return nil
 	}
 	s.mu.Lock()
@@ -637,7 +675,7 @@ func (e *engine) inlineEntries(n Node, out []sentry) []sentry {
 	}
 	e.mu.Unlock()
 	for _, d := range ds {
-		out = append(out, sentry{d, skey{d.Group, d.Layer, true, Specificity{}, noScope, 0}})
+		out = append(out, sentry{d, skey{d.Group, d.Layer, true, selector.Specificity{}, noScope, 0}})
 	}
 	return out
 }
@@ -665,7 +703,7 @@ func (e *engine) hintEntries(n Node, out []sentry) []sentry {
 		}
 		e.mu.Unlock()
 		if d != nil {
-			out = append(out, sentry{d, skey{d.Group, d.Layer, false, Specificity{}, noScope, -1}})
+			out = append(out, sentry{d, skey{d.Group, d.Layer, false, selector.Specificity{}, noScope, -1}})
 		}
 	})
 	return out
@@ -707,7 +745,7 @@ type MatchedRule struct {
 // (!important declarations reorder origins and layers, which this does not
 // show). It leaves out the style attribute and presentational hints.
 func (s *Styles) MatchedRules(n Node) []MatchedRule {
-	if n.doc != s.doc || n.Kind() != ElementNode {
+	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
 		return nil
 	}
 	s.mu.Lock()
@@ -723,7 +761,7 @@ func (s *Styles) MatchedRules(n Node) []MatchedRule {
 	for i, m := range ms {
 		r := m.r
 		mr := MatchedRule{
-			Origin: r.set.origin, Sheet: int(r.sheet), Selector: r.text, Specificity: m.spec,
+			Origin: r.set.origin, Sheet: int(r.sheet), Selector: r.text, Specificity: Specificity(m.spec),
 			Layer: r.layer.path(), Nested: r.nested, Span: Span{r.span.Start, r.span.End},
 		}
 		for _, d := range r.decls {

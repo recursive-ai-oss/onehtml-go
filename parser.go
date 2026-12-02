@@ -146,7 +146,7 @@ func (p *parser) adjustedCurrent() int32 {
 func (p *parser) newNode(kind NodeKind) int32 {
 	d := p.doc
 	if p.cfg.maxNodes >= 0 && len(d.nodes) >= p.cfg.maxNodes && p.limit == nil {
-		p.limit = &LimitError{"nodes", p.cfg.maxNodes}
+		p.limit = &LimitError{LimitNodes, p.cfg.maxNodes}
 		p.stopped = true
 	}
 	return d.newNode(kind)
@@ -429,7 +429,7 @@ func (p *parser) cloneElement(old int32) int32 {
 
 func (p *parser) push(n int32) {
 	if p.cfg.maxDepth >= 0 && len(p.stack) >= p.cfg.maxDepth && p.limit == nil {
-		p.limit = &LimitError{"depth", p.cfg.maxDepth}
+		p.limit = &LimitError{LimitDepth, p.cfg.maxDepth}
 		p.stopped = true
 	}
 	p.stack = append(p.stack, n)
@@ -787,7 +787,7 @@ func (p *parser) afePush(n int32) {
 	if p.cfg.maxDepth >= 0 && len(p.afe) >= p.cfg.maxDepth && p.limit == nil {
 		// A list this long is far past what real markup needs; bounding it
 		// bounds the work of every scan of the list.
-		p.limit = &LimitError{"formatting elements", p.cfg.maxDepth}
+		p.limit = &LimitError{LimitFormatting, p.cfg.maxDepth}
 		p.stopped = true
 	}
 	p.afe = append(p.afe, afeEntry{n, h})

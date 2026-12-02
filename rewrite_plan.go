@@ -91,7 +91,7 @@ func (p *planner) pieces(container int32, html string) (frag *Document, pieces [
 	}
 	frag, err := ParseFragmentBytes([]byte(html), ctx, WithScripting(p.d.scripting))
 	if err != nil {
-		return nil, nil, &editFail{OutcomeFailed, "markup rejected: " + err.Error()}
+		return nil, nil, &editFail{EditFailed, "markup rejected: " + err.Error()}
 	}
 	for c := frag.nodes[0].first; c >= 0; c = frag.nodes[c].next {
 		w := p.writer()

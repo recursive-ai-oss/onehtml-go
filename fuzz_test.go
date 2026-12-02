@@ -53,7 +53,7 @@ func FuzzTokenizer(f *testing.F) {
 func FuzzParse(f *testing.F) {
 	addSeeds(f)
 	f.Fuzz(func(t *testing.T, b []byte, mode byte) {
-		opts := []Option{WithScripting(mode&1 != 0), WithLimits(Limits{MaxDepth: 64, MaxNodes: 1 << 16, MaxAttributes: 32})}
+		opts := []ParseOption{WithScripting(mode&1 != 0), WithLimits(Limits{MaxDepth: 64, MaxNodes: 1 << 16, MaxAttributes: 32})}
 		if mode&2 != 0 {
 			opts = append(opts, WithEncoding("utf-8"))
 		}

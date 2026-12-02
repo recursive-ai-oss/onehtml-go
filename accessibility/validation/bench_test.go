@@ -73,7 +73,7 @@ func BenchmarkExportSARIF(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		var sb strings.Builder
-		if err := rep.WriteSARIF(&sb, validation.ExportOptions{}); err != nil {
+		if err := rep.WriteSARIF(&sb); err != nil {
 			b.Fatal(err)
 		}
 	}

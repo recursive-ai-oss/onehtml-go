@@ -58,7 +58,7 @@ func checkRewrite(t testing.TB, d *Document, edits []Edit) (*RewriteResult, bool
 	return res, true
 }
 
-func parse(t testing.TB, s string, opts ...Option) *Document {
+func parse(t testing.TB, s string, opts ...ParseOption) *Document {
 	t.Helper()
 	d, err := ParseBytes([]byte(s), opts...)
 	if err != nil {
@@ -170,7 +170,7 @@ func TestRewriteInvalidEditsApplyNothing(t *testing.T) {
 		AppendHTML(byID(t, d, "b"), "<i></i>"), // a void element has no content
 		SetAttribute(byID(t, d, "c"), "bad name", "1"),
 	})
-	want := []Outcome{OutcomeNotAttempted, OutcomeInvalid, OutcomeInvalid}
+	want := []EditOutcome{EditNotAttempted, EditInvalid, EditInvalid}
 	for i := range want {
 		if res.Outcomes[i] != want[i] {
 			t.Errorf("edit %d: %s (%s), want %s", i, res.Outcomes[i], res.Reasons[i], want[i])
@@ -191,7 +191,7 @@ func TestRewriteUnencodableCharacter(t *testing.T) {
 		t.Fatalf("%q %v", res.Document, res.Reasons)
 	}
 	res = Rewrite(d, []Edit{ReplaceText(byID(t, d, "s"), "\u4e2d")})
-	if res.Outcomes[0] != OutcomeInvalid || res.Document != nil {
+	if res.Outcomes[0] != EditInvalid || res.Document != nil {
 		t.Fatalf("%v %v", res.Outcomes, res.Reasons)
 	}
 	// A character the encoding has is written in its bytes, and the rest of
@@ -223,7 +223,7 @@ func TestRewriteWidensWhenAnEditCannotBeSplicedExactly(t *testing.T) {
 	// is written: a paragraph cannot contain a paragraph.
 	d = parse(t, `<p id=t>a</p>`)
 	res = Rewrite(d, []Edit{AppendHTML(byID(t, d, "t"), "<p>b</p>")})
-	if res.Outcomes[0] != OutcomeFailed || res.Document != nil || res.Reasons[0] == "" {
+	if res.Outcomes[0] != EditFailed || res.Document != nil || res.Reasons[0] == "" {
 		t.Errorf("%v %v", res.Outcomes, res.Reasons)
 	}
 }
@@ -295,7 +295,7 @@ func TestReadEditFile(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	e := f.Edits[0]
-	if e.Op != "setAttribute" || !e.Has(HasName) || !e.Has(HasValue) || e.Has(HasText) || e.Value != "" {
+	if e.Op != "setAttribute" || !e.Has(MemberName) || !e.Has(MemberValue) || e.Has(MemberText) || e.Value != "" {
 		t.Errorf("edit 0: %+v", e)
 	}
 	if string(e.Meta) != `{"k":[1]}` {
@@ -341,10 +341,10 @@ func TestReadEditFileRefusals(t *testing.T) {
 	if _, err := ReadEditFile([]byte(deep)); !errors.Is(err, ErrLimit) {
 		t.Errorf("deep nesting: %v", err)
 	}
-	if _, err := ReadEditFile([]byte(`{"format":"onehtml-edits","version":1,"edits":[{},{}]}`), EditLimits{MaxEdits: 1}); !errors.Is(err, ErrLimit) {
+	if _, err := ReadEditFile([]byte(`{"format":"onehtml-edits","version":1,"edits":[{},{}]}`), WithEditLimits(EditLimits{MaxEdits: 1})); !errors.Is(err, ErrLimit) {
 		t.Errorf("edit count: %v", err)
 	}
-	if _, err := ReadEditFile([]byte(`{"format":"onehtml-edits","version":1}`), EditLimits{MaxBytes: 5}); !errors.Is(err, ErrLimit) {
+	if _, err := ReadEditFile([]byte(`{"format":"onehtml-edits","version":1}`), WithEditLimits(EditLimits{MaxBytes: 5})); !errors.Is(err, ErrLimit) {
 		t.Errorf("size: %v", err)
 	}
 }
@@ -378,16 +378,16 @@ func TestReplayOutcomes(t *testing.T) {
 	good := `{"op":"setAttribute","target":` + tgJSON + `,"name":"t","value":"1"}`
 	cases := []struct {
 		name, edit string
-		want       Outcome
+		want       EditOutcome
 	}{
-		{"applied", good, OutcomeApplied},
-		{"stale: no match", `{"op":"remove","target":{"locator":"#nothing"}}`, OutcomeStale},
-		{"ambiguous", `{"op":"remove","target":{"locator":".k"}}`, OutcomeAmbiguous},
-		{"stale fingerprint", `{"op":"remove","target":{"locator":"#a","fingerprint":{"tag":"span"}}}`, OutcomeStale},
-		{"unknown op", `{"op":"explode","target":{"locator":"#a"}}`, OutcomeInvalid},
-		{"missing op", `{"target":{"locator":"#a"}}`, OutcomeInvalid},
-		{"missing member", `{"op":"setAttribute","target":{"locator":"#a"},"value":"1"}`, OutcomeInvalid},
-		{"bad locator", `{"op":"remove","target":{"locator":"p["}}`, OutcomeInvalid},
+		{"applied", good, EditApplied},
+		{"stale: no match", `{"op":"remove","target":{"locator":"#nothing"}}`, EditStale},
+		{"ambiguous", `{"op":"remove","target":{"locator":".k"}}`, EditAmbiguous},
+		{"stale fingerprint", `{"op":"remove","target":{"locator":"#a","fingerprint":{"tag":"span"}}}`, EditStale},
+		{"unknown op", `{"op":"explode","target":{"locator":"#a"}}`, EditInvalid},
+		{"missing op", `{"target":{"locator":"#a"}}`, EditInvalid},
+		{"missing member", `{"op":"setAttribute","target":{"locator":"#a"},"value":"1"}`, EditInvalid},
+		{"bad locator", `{"op":"remove","target":{"locator":"p["}}`, EditInvalid},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -396,7 +396,7 @@ func TestReplayOutcomes(t *testing.T) {
 			if res.Outcomes[0] != c.want {
 				t.Fatalf("%s (%s), want %s", res.Outcomes[0], res.Reasons[0], c.want)
 			}
-			if c.want == OutcomeApplied {
+			if c.want == EditApplied {
 				if !strings.Contains(string(res.Document), `<p id=a class=k t="1">`) {
 					t.Errorf("output %q", res.Document)
 				}
@@ -407,7 +407,7 @@ func TestReplayOutcomes(t *testing.T) {
 	}
 	// One bad edit leaves the good ones notAttempted.
 	res := Replay(d, replayFile(t, envelope(good+`,{"op":"remove","target":{"locator":"#nothing"}}`)))
-	if res.Outcomes[0] != OutcomeNotAttempted || res.Outcomes[1] != OutcomeStale {
+	if res.Outcomes[0] != EditNotAttempted || res.Outcomes[1] != EditStale {
 		t.Errorf("%v", res.Outcomes)
 	}
 }
@@ -432,7 +432,7 @@ func TestReplayAnchorAndLocator(t *testing.T) {
 		t.Errorf("moved: %v %v %q", res.Outcomes, res.Reasons, res.Document)
 	}
 	changed := parse(t, `<p id=a>different</p><p id=b>two</p>`)
-	if res := Replay(changed, f); res.Outcomes[0] != OutcomeStale {
+	if res := Replay(changed, f); res.Outcomes[0] != EditStale {
 		t.Errorf("changed: %v %v", res.Outcomes, res.Reasons)
 	}
 }
@@ -449,8 +449,8 @@ func TestReplayStylesheets(t *testing.T) {
 	}
 	tg := first.Target()
 	f := &EditFile{Edits: []SavedEdit{{Op: "setDeclaration", Target: tg, Property: "color", Value: "blue"}}}
-	f.Edits[0].Set(HasProperty | HasValue)
-	res := Replay(nil, f, ss)
+	f.Edits[0].Set(MemberProperty | MemberValue)
+	res := Replay(nil, f, WithSheets(ss))
 	if !res.Applied() {
 		t.Fatalf("%v %v", res.Outcomes, res.Reasons)
 	}
@@ -459,11 +459,11 @@ func TestReplayStylesheets(t *testing.T) {
 	}
 	// A rule whose declarations changed since the envelope was saved is stale.
 	ss2, _ := ParseStylesheet([]byte("a{color:green}\nb{x:y}\n"), WithSheetName("site.css"))
-	if res := Replay(nil, f, ss2); res.Outcomes[0] != OutcomeStale {
+	if res := Replay(nil, f, WithSheets(ss2)); res.Outcomes[0] != EditStale {
 		t.Errorf("%v %v", res.Outcomes, res.Reasons)
 	}
 	// A sheet that was not supplied is stale too.
-	if res := Replay(nil, f); res.Outcomes[0] == OutcomeApplied {
+	if res := Replay(nil, f); res.Outcomes[0] == EditApplied {
 		t.Errorf("missing sheet applied")
 	}
 }
@@ -488,7 +488,7 @@ func TestStylesheetCharset(t *testing.T) {
 	}
 	// Text the encoding cannot hold fails the edit.
 	res = Rewrite(nil, []Edit{SetDeclaration(r, "content", "\"\u4e2d\"", false)})
-	if res.Outcomes[0] != OutcomeFailed || res.Sheets != nil && res.Sheets[ss] != nil {
+	if res.Outcomes[0] != EditFailed || res.Sheets != nil && res.Sheets[ss] != nil {
 		t.Errorf("%v %v", res.Outcomes, res.Reasons)
 	}
 }
@@ -507,7 +507,7 @@ func TestRewritePrependIntoPreAndTextarea(t *testing.T) {
 func TestReadEditFileNoLimits(t *testing.T) {
 	// A negative limit removes the bound; it must not overflow.
 	in := `{"format":"onehtml-edits","version":1,"edits":[{"op":"remove","target":{"locator":"p"}}]}`
-	if _, err := ReadEditFile([]byte(in), EditLimits{MaxEdits: -1, MaxString: -1, MaxMeta: -1, MaxDepth: -1, MaxBytes: -1}); err != nil {
+	if _, err := ReadEditFile([]byte(in), WithEditLimits(EditLimits{MaxEdits: -1, MaxString: -1, MaxMeta: -1, MaxDepth: -1, MaxBytes: -1})); err != nil {
 		t.Fatal(err)
 	}
 }

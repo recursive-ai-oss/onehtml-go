@@ -2,6 +2,7 @@ package onehtml
 
 import (
 	"bytes"
+	"errors"
 	"io"
 
 	"recursiveai.org/go/onehtml/internal/atom"
@@ -50,30 +51,30 @@ type config struct {
 	maxErrors int
 }
 
-// Option configures a parse.
-type Option func(*config)
+// ParseOption configures a parse.
+type ParseOption func(*config)
 
 // WithScripting sets the parser's scripting flag, which decides how noscript
 // content parses: as markup (the default, false) or as raw text (true, as in
 // a browser that runs script). The library never runs script either way.
-func WithScripting(enabled bool) Option { return func(c *config) { c.scripting = enabled } }
+func WithScripting(enabled bool) ParseOption { return func(c *config) { c.scripting = enabled } }
 
 // WithEncoding names the encoding the transport layer declared (the charset
 // of a Content-Type header), by any label of the Encoding Standard. It is
 // certain: a <meta> cannot change it, though a byte order mark still wins.
 // An unknown label is ignored. Fragment parsing always reads UTF-8 and
 // ignores this option.
-func WithEncoding(label string) Option { return func(c *config) { c.transport = label } }
+func WithEncoding(label string) ParseOption { return func(c *config) { c.transport = label } }
 
 // WithLimits replaces the limits; see [Limits] for the defaults.
-func WithLimits(l Limits) Option {
+func WithLimits(l Limits) ParseOption {
 	return func(c *config) {
 		c.maxInput, c.maxDepth, c.maxAttrs, c.maxNodes, c.maxErrors =
 			l.MaxInputBytes, l.MaxDepth, l.MaxAttributes, l.MaxNodes, l.MaxErrors
 	}
 }
 
-func newConfig(opts []Option) *config {
+func newConfig(opts []ParseOption) *config {
 	c := &config{}
 	for _, o := range opts {
 		if o != nil {
@@ -108,13 +109,18 @@ type FragmentContext struct {
 	Name string
 }
 
+var errNilReader = errors.New("onehtml: nil reader")
+
 // Parse reads all of r and parses it as an HTML document, as a browser
 // does: the encoding is found from a byte order mark, the options or a
 // <meta> declaration, and the tree is built by the HTML standard's parsing
 // algorithm, whose error recovery accepts any input. Parse errors are
 // recorded in [Document.Errors] and never fail the parse. Parse fails only
-// when reading r fails or the input exceeds a [Limits] limit.
-func Parse(r io.Reader, opts ...Option) (*Document, error) {
+// when r is nil, reading r fails or the input exceeds a [Limits] limit.
+func Parse(r io.Reader, opts ...ParseOption) (*Document, error) {
+	if r == nil {
+		return nil, errNilReader
+	}
 	cfg := newConfig(opts)
 	src, err := readAll(r, cfg.maxInput)
 	if err != nil {
@@ -125,10 +131,10 @@ func Parse(r io.Reader, opts ...Option) (*Document, error) {
 
 // ParseBytes is like [Parse] for input already in memory. The document keeps
 // b; the caller must not modify it afterwards.
-func ParseBytes(b []byte, opts ...Option) (*Document, error) {
+func ParseBytes(b []byte, opts ...ParseOption) (*Document, error) {
 	cfg := newConfig(opts)
 	if cfg.maxInput >= 0 && len(b) > cfg.maxInput {
-		return nil, &LimitError{"input size", cfg.maxInput}
+		return nil, &LimitError{LimitInputSize, cfg.maxInput}
 	}
 	return parseBytes(b, cfg, nil)
 }
@@ -137,7 +143,10 @@ func ParseBytes(b []byte, opts ...Option) (*Document, error) {
 // fragment parsing algorithm does for the given context element. The
 // returned document's root is a fragment node whose children are the parsed
 // nodes.
-func ParseFragment(r io.Reader, ctx FragmentContext, opts ...Option) (*Document, error) {
+func ParseFragment(r io.Reader, ctx FragmentContext, opts ...ParseOption) (*Document, error) {
+	if r == nil {
+		return nil, errNilReader
+	}
 	cfg := newConfig(opts)
 	src, err := readAll(r, cfg.maxInput)
 	if err != nil {
@@ -147,10 +156,10 @@ func ParseFragment(r io.Reader, ctx FragmentContext, opts ...Option) (*Document,
 }
 
 // ParseFragmentBytes is like [ParseFragment] for input already in memory.
-func ParseFragmentBytes(b []byte, ctx FragmentContext, opts ...Option) (*Document, error) {
+func ParseFragmentBytes(b []byte, ctx FragmentContext, opts ...ParseOption) (*Document, error) {
 	cfg := newConfig(opts)
 	if cfg.maxInput >= 0 && len(b) > cfg.maxInput {
-		return nil, &LimitError{"input size", cfg.maxInput}
+		return nil, &LimitError{LimitInputSize, cfg.maxInput}
 	}
 	return parseBytes(b, cfg, &ctx)
 }
@@ -164,7 +173,7 @@ func readAll(r io.Reader, max int) ([]byte, error) {
 		return nil, err
 	}
 	if len(b) > max {
-		return nil, &LimitError{"input size", max}
+		return nil, &LimitError{LimitInputSize, max}
 	}
 	return b, nil
 }
@@ -324,7 +333,7 @@ func (p *parser) run() {
 			p.feed()
 		}
 		if p.cfg.maxNodes >= 0 && len(p.doc.nodes) > p.cfg.maxNodes && p.limit == nil {
-			p.limit = &LimitError{"nodes", p.cfg.maxNodes}
+			p.limit = &LimitError{LimitNodes, p.cfg.maxNodes}
 			p.stopped = true
 		}
 	}
@@ -525,8 +534,18 @@ func inputStreamErrors(text []byte, max int) []ParseError {
 
 // Errors returns the parse errors recorded, in input order, up to the
 // [Limits.MaxErrors] limit.
-func (d *Document) Errors() []ParseError { return d.errors }
+func (d *Document) Errors() []ParseError {
+	if d == nil {
+		return nil
+	}
+	return d.errors
+}
 
 // ErrorCount returns the number of parse errors found, including those past
 // the limit that were not kept.
-func (d *Document) ErrorCount() int { return d.errCount }
+func (d *Document) ErrorCount() int {
+	if d == nil {
+		return 0
+	}
+	return d.errCount
+}

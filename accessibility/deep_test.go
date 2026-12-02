@@ -43,7 +43,7 @@ func everything(t *testing.T, name, html string) *accessibility.AXTree {
 	}
 	tr.NavigationLists()
 	n := 0
-	for range tr.Walk() {
+	for range tr.Nodes() {
 		n++
 	}
 	if d := time.Since(start); d > 10*raceScale*time.Second {

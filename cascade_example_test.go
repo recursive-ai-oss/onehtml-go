@@ -20,7 +20,7 @@ const exampleStyled = `<!DOCTYPE html>
 // getComputedStyle gives them.
 func ExampleDocument_Style() {
 	doc, _ := onehtml.Parse(strings.NewReader(exampleStyled))
-	styles := doc.Style(onehtml.StyleContext{})
+	styles := doc.Style()
 	title, _ := doc.SelectFirst("#title")
 	note, _ := doc.SelectFirst("#n")
 	fmt.Println(styles.ComputedStyle(title).Get("color"), styles.ComputedStyle(title).Get("font-weight"))
@@ -35,7 +35,7 @@ func ExampleStyleContext() {
 	doc, _ := onehtml.Parse(strings.NewReader(exampleStyled))
 	note, _ := doc.SelectFirst("#n")
 	for _, width := range []float64{500, 1000} {
-		styles := doc.Style(onehtml.StyleContext{ViewportWidth: width})
+		styles := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{ViewportWidth: width}))
 		fmt.Println(width, styles.ComputedStyle(note).Get("color"))
 	}
 	// Output:
@@ -47,8 +47,7 @@ func ExampleStyleContext() {
 // fetches; a sheet the caller lacks is a diagnostic.
 func ExampleWithStylesheets() {
 	doc, _ := onehtml.Parse(strings.NewReader(`<link rel=stylesheet href=site.css><link rel=stylesheet href=gone.css><p id=p>`))
-	styles := doc.Style(onehtml.StyleContext{},
-		onehtml.WithBaseURL("https://example.com/docs/page.html"),
+	styles := doc.Style(onehtml.WithBaseURL("https://example.com/docs/page.html"),
 		onehtml.WithStylesheets(map[string]string{"https://example.com/docs/site.css": "p { color: green }"}))
 	p, _ := doc.SelectFirst("#p")
 	fmt.Println(styles.ComputedStyle(p).Get("color"))
@@ -63,7 +62,7 @@ func ExampleWithStylesheets() {
 // Interaction state is part of the context; changing it keeps the parsed rules.
 func ExampleStyles_WithContext() {
 	doc, _ := onehtml.Parse(strings.NewReader(`<style>a { color: blue } a:hover { color: red }</style><a id=a href=x>x</a>`))
-	styles := doc.Style(onehtml.StyleContext{})
+	styles := doc.Style()
 	a, _ := doc.SelectFirst("#a")
 	fmt.Println(styles.ComputedStyle(a).Get("color"))
 	hovered := styles.WithContext(onehtml.StyleContext{Hover: a})
@@ -77,7 +76,7 @@ func ExampleStyles_WithContext() {
 // layer, specificity and declarations.
 func ExampleStyles_MatchedRules() {
 	doc, _ := onehtml.Parse(strings.NewReader(`<!DOCTYPE html><style>@layer base { p { color: red } } p.k { color: blue; margin: 0 !important }</style><p class=k id=p>`))
-	styles := doc.Style(onehtml.StyleContext{})
+	styles := doc.Style()
 	p, _ := doc.SelectFirst("#p")
 	for _, r := range styles.MatchedRules(p) {
 		if r.Origin != onehtml.OriginAuthor {

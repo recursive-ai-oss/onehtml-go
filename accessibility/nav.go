@@ -71,6 +71,9 @@ type TableEntry struct {
 // NavigationLists builds the navigation lists of the tree.
 func (t *AXTree) NavigationLists() *NavigationLists {
 	nl := &NavigationLists{}
+	if !t.ok() {
+		return nl
+	}
 	b := &rvBuilder{t: t}
 	b.prepare()
 	var landmarkStack []int32 // ids of listed landmarks that are ancestors of the current node

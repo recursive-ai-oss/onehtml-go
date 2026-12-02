@@ -147,6 +147,9 @@ func (x Edit) Apply(e *Editor) error {
 // nodes of d; edits that build on nodes an earlier edit made go through an
 // [Editor]. With no net change the new document is d itself.
 func (d *Document) Apply(edits ...Edit) (*Document, *ChangeSet, error) {
+	if d.empty() {
+		return nil, nil, &EditError{Index: -1, Op: "apply", Reason: "the document is nil or zero; make one with Parse"}
+	}
 	ed := d.Edit()
 	for i, x := range edits {
 		if err := x.Apply(ed); err != nil {
@@ -167,7 +170,7 @@ func (d *Document) Apply(edits ...Edit) (*Document, *ChangeSet, error) {
 // when there is none. It finds a node again in a later snapshot, since a
 // surviving node keeps its index across commits.
 func (d *Document) NodeAt(index int) Node {
-	if index < 0 || index >= len(d.nodes) {
+	if d.empty() || index < 0 || index >= len(d.nodes) {
 		return Node{}
 	}
 	return Node{d, int32(index)}
@@ -175,7 +178,12 @@ func (d *Document) NodeAt(index int) Node {
 
 // Generation returns the number of commits behind this snapshot: 0 for a
 // parsed document.
-func (d *Document) Generation() int { return d.gen }
+func (d *Document) Generation() int {
+	if d == nil {
+		return 0
+	}
+	return d.gen
+}
 
 // Edited reports whether an edit changed the node's own attributes or
 // character data since the parse. Source ranges of an edited node still

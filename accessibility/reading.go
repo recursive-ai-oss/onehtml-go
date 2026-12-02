@@ -51,6 +51,9 @@ type ReadingView struct {
 // Items iterates the steps in reading order.
 func (r *ReadingView) Items() iter.Seq[ReadingItem] {
 	return func(yield func(ReadingItem) bool) {
+		if r == nil {
+			return
+		}
 		for _, it := range r.items {
 			if !yield(it) {
 				return
@@ -60,13 +63,21 @@ func (r *ReadingView) Items() iter.Seq[ReadingItem] {
 }
 
 // Len returns the number of steps.
-func (r *ReadingView) Len() int { return len(r.items) }
+func (r *ReadingView) Len() int {
+	if r == nil {
+		return 0
+	}
+	return len(r.items)
+}
 
 // String prints one step per line: two spaces of indent per depth, then "T ",
 // "E ", "> " or "< " for text, element, start and end, then the wording, then
 // "  [lang]" when the language is known. Lines are separated by newlines, with
 // none at the end.
 func (r *ReadingView) String() string {
+	if r == nil {
+		return ""
+	}
 	var b strings.Builder
 	for i, it := range r.items {
 		if i > 0 {
@@ -95,6 +106,9 @@ func (r *ReadingView) String() string {
 // content is not read; ignored nodes produce no step, but their children are
 // visited.
 func (t *AXTree) ReadingView() *ReadingView {
+	if !t.ok() {
+		return &ReadingView{}
+	}
 	b := &rvBuilder{t: t}
 	b.prepare()
 	b.walk()

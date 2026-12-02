@@ -15,7 +15,7 @@ func Example() {
 <nav aria-label="Main"><a href="/cart">Cart</a></nav>
 <main><h1>Welcome</h1><label>Email <input type=email required></label><button>Sign up</button></main>`))
 	tree, _ := accessibility.Tree(doc)
-	for n := range tree.Walk() {
+	for n := range tree.Nodes() {
 		if n.Ignored() || n.IsText() || n.Role() == "" {
 			continue
 		}
@@ -109,7 +109,7 @@ func FuzzTree(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for n := range tr.Walk() {
+		for n := range tr.Nodes() {
 			if len(n.Name()) > 4*len(s)+4096 {
 				t.Fatalf("name of %d bytes from %d bytes of input", len(n.Name()), len(s))
 			}

@@ -62,9 +62,10 @@ func WithOnlyRules(rules ...Rule) Option {
 	return func(c *Checker) { c.only, c.hasOnly = append([]Rule(nil), rules...), true }
 }
 
-// WithoutPasses drops passed results from reports. A rule that judged only
-// passing targets is still not inapplicable.
-func WithoutPasses() Option { return func(c *Checker) { c.passes = false } }
+// WithPasses says whether passed results are kept in reports (default true).
+// WithPasses(false) drops them; a rule that judged only passing targets is
+// still not inapplicable.
+func WithPasses(on bool) Option { return func(c *Checker) { c.passes = on } }
 
 // WithMaxResultsPerRule bounds the results one rule keeps (default
 // [DefaultMaxResultsPerRule]); [Report.LimitReached] says a rule hit it.
@@ -90,7 +91,9 @@ func WithStyles(s *onehtml.Styles) Option { return func(c *Checker) { c.styles =
 func New(opts ...Option) (*Checker, error) {
 	c := &Checker{passes: true, max: DefaultMaxResultsPerRule}
 	for _, o := range opts {
-		o(c)
+		if o != nil {
+			o(c)
+		}
 	}
 	all := c.only
 	if !c.hasOnly {
@@ -98,20 +101,23 @@ func New(opts ...Option) (*Checker, error) {
 	}
 	seen := map[string]bool{}
 	for _, r := range all {
+		if r == nil || r.Info() == nil {
+			return nil, ErrNilRule
+		}
 		id := r.Info().ID
 		if id == "" || seen[id] {
-			return nil, fmt.Errorf("validation: duplicate or empty rule id %q", id)
+			return nil, fmt.Errorf("%w: %q", ErrDuplicateRule, id)
 		}
 		seen[id] = true
 	}
 	for _, id := range c.ids {
 		if !seen[id] {
-			return nil, fmt.Errorf("validation: unknown rule %q", id)
+			return nil, fmt.Errorf("%w: %q", ErrUnknownRule, id)
 		}
 	}
 	for _, n := range c.crit {
 		if _, ok := LookupCriterion(n); !ok {
-			return nil, fmt.Errorf("validation: unknown criterion %q", n)
+			return nil, fmt.Errorf("%w: %q", ErrUnknownCriterion, n)
 		}
 	}
 	var sel []Rule
@@ -175,6 +181,9 @@ func (e *RuleError) Error() string {
 
 // Rules returns the descriptions of the rules this checker runs, in id order.
 func (c *Checker) Rules() []*Info {
+	if c == nil {
+		return nil
+	}
 	out := make([]*Info, len(c.rules))
 	for i, r := range c.rules {
 		out[i] = r.Info()
@@ -182,20 +191,41 @@ func (c *Checker) Rules() []*Info {
 	return out
 }
 
+// Errors of the checker, matched with [errors.Is]. The error text after the
+// sentinel's own words names the rule or criterion.
+var (
+	// ErrNoDocument is returned by Check for a nil document.
+	ErrNoDocument = errors.New("validation: nil document")
+	// ErrNilRule is returned by New for a nil rule, or one whose Info is nil.
+	ErrNilRule = errors.New("validation: nil rule")
+	// ErrUnknownRule is returned by New for a rule id that no rule has
+	// ([WithRuleIDs]).
+	ErrUnknownRule = errors.New("validation: unknown rule")
+	// ErrDuplicateRule is returned by New for two rules with the same id, or
+	// a rule with an empty id ([WithExtraRules], [WithOnlyRules]).
+	ErrDuplicateRule = errors.New("validation: duplicate or empty rule id")
+	// ErrUnknownCriterion is returned by New for a success criterion number
+	// that WCAG does not have ([WithCriteria]).
+	ErrUnknownCriterion = errors.New("validation: unknown criterion")
+)
+
 // Check runs every selected rule over the document and returns the labelled
 // results. The cascade is built under the checker's style context unless
 // [WithStyles] supplied one. Cancelling ctx stops the check between rules and
 // returns ctx's error. Nothing is fetched and no script runs.
 func (c *Checker) Check(ctx context.Context, doc *onehtml.Document) (*Report, error) {
-	if doc == nil {
-		return nil, errors.New("validation: nil document")
+	if doc == nil || doc.Len() == 0 {
+		return nil, ErrNoDocument
+	}
+	if c == nil {
+		c = &Checker{}
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	styles := c.styles
 	if styles == nil {
-		styles = doc.Style(c.sctx, c.sopts...)
+		styles = doc.Style(append([]onehtml.StyleOption{onehtml.WithStyleContext(c.sctx)}, c.sopts...)...)
 	}
 	sc := styles.Context()
 	p := &Page{Doc: doc, Styles: styles, ctx: ctx, includePasses: c.passes, styleOpts: c.sopts,

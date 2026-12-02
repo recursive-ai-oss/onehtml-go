@@ -31,10 +31,41 @@ func (e ParseError) Error() string { return e.String() }
 // ErrLimit is matched by [errors.Is] for every [LimitError].
 var ErrLimit = errors.New("onehtml: limit exceeded")
 
+// The names a [LimitError.Limit] or [SelectorLimitError.Limit] can hold.
+const (
+	// LimitInputSize is the size of the input in bytes ([Limits.MaxInputBytes],
+	// [SelectorLimits.MaxInput]).
+	LimitInputSize = "input size"
+	// LimitDepth is the nesting depth of open elements ([Limits.MaxDepth]).
+	LimitDepth = "depth"
+	// LimitFormatting is the length of the list of active formatting
+	// elements, which [Limits.MaxDepth] also bounds.
+	LimitFormatting = "formatting elements"
+	// LimitAttributes is the number of attributes of one tag
+	// ([Limits.MaxAttributes]).
+	LimitAttributes = "attributes"
+	// LimitNodes is the number of nodes of a document ([Limits.MaxNodes]).
+	LimitNodes = "nodes"
+	// LimitText is the size of the text an editor holds.
+	LimitText = "text"
+	// LimitSelectorNesting is how deep a selector nests
+	// ([SelectorLimits.MaxNesting]).
+	LimitSelectorNesting = "selector nesting"
+	// LimitSelectorList is the number of complex selectors in a list
+	// ([SelectorLimits.MaxSelectors]).
+	LimitSelectorList = "selectors in a list"
+	// LimitSelectorCompounds is the number of compound selectors in one
+	// complex selector ([SelectorLimits.MaxCompounds]).
+	LimitSelectorCompounds = "compounds in a selector"
+	// LimitSelectorSimples is the number of simple selectors in one selector
+	// ([SelectorLimits.MaxSimples]).
+	LimitSelectorSimples = "simple selectors"
+)
+
 // LimitError reports that the input exceeded one of the [Limits]. No
 // document is returned.
 type LimitError struct {
-	// Limit names the limit: "input size", "depth", "attributes" or "nodes".
+	// Limit names the limit: one of the Limit constants.
 	Limit string
 	// Max is the value that was exceeded.
 	Max int

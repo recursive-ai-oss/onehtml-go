@@ -11,6 +11,9 @@ import (
 // cascade the check runs under. A nil result means the tree could not be
 // built; rules that need it then report nothing.
 func (p *Page) Tree() *accessibility.AXTree {
+	if p == nil {
+		return nil
+	}
 	if !p.haveTree {
 		p.haveTree = true
 		p.tree, _ = accessibility.Tree(p.Doc, accessibility.WithStyles(p.Styles))

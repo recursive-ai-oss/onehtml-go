@@ -10,26 +10,26 @@ import (
 	"recursiveai.org/go/onehtml/internal/encoding"
 )
 
-// Outcome is what happened to one edit of a transaction.
-type Outcome string
+// EditOutcome is what happened to one edit of a transaction.
+type EditOutcome string
 
 // The outcomes of an edit. A transaction applies all of its edits or none: unless
-// every outcome is OutcomeApplied, nothing was written.
+// every outcome is EditApplied, nothing was written.
 const (
-	// OutcomeApplied: the edit was made.
-	OutcomeApplied Outcome = "applied"
-	// OutcomeStale: a saved target is gone or no longer looks like it did.
-	OutcomeStale Outcome = "stale"
-	// OutcomeAmbiguous: a saved target matches several places.
-	OutcomeAmbiguous Outcome = "ambiguous"
-	// OutcomeInvalid: the operation does not fit the target, the operation is
+	// EditApplied: the edit was made.
+	EditApplied EditOutcome = "applied"
+	// EditStale: a saved target is gone or no longer looks like it did.
+	EditStale EditOutcome = "stale"
+	// EditAmbiguous: a saved target matches several places.
+	EditAmbiguous EditOutcome = "ambiguous"
+	// EditInvalid: the operation does not fit the target, the operation is
 	// unknown, or a member it needs is missing.
-	OutcomeInvalid Outcome = "invalid"
-	// OutcomeFailed: the result cannot be written losslessly.
-	OutcomeFailed Outcome = "failed"
-	// OutcomeNotAttempted: this edit was fine, but another edit was not, so
+	EditInvalid EditOutcome = "invalid"
+	// EditFailed: the result cannot be written losslessly.
+	EditFailed EditOutcome = "failed"
+	// EditNotAttempted: this edit was fine, but another edit was not, so
 	// nothing was applied.
-	OutcomeNotAttempted Outcome = "notAttempted"
+	EditNotAttempted EditOutcome = "notAttempted"
 )
 
 // Limits of one rewrite, checked before the work they guard.
@@ -53,11 +53,17 @@ type EditedRange struct {
 	Level int
 }
 
+// RewriteOption configures [Rewrite]. There are no options yet; the parameter
+// is there so that options can be added without breaking callers.
+type RewriteOption func(*rewriteConfig)
+
+type rewriteConfig struct{}
+
 // RewriteResult is what [Rewrite] did.
 type RewriteResult struct {
 	// Outcomes and Reasons have one entry per edit. Reason is empty for an
 	// applied edit.
-	Outcomes []Outcome
+	Outcomes []EditOutcome
 	Reasons  []string
 	// Document holds the document's bytes after the edits: the input bytes
 	// when no edit changed it. It is nil when a document was not given or
@@ -71,8 +77,11 @@ type RewriteResult struct {
 
 // Applied reports whether every edit was applied.
 func (r *RewriteResult) Applied() bool {
+	if r == nil {
+		return false
+	}
 	for _, o := range r.Outcomes {
-		if o != OutcomeApplied {
+		if o != EditApplied {
 			return false
 		}
 	}
@@ -101,12 +110,19 @@ type rewriter struct {
 // the edits should have made; a splice that does not is widened to the nearest
 // enclosing element that has bytes of its own and rewritten from the expected
 // tree ([EditedRange.Level]), as the edit format describes, and an edit that
-// no enclosing element can express is [OutcomeFailed]. The input of Rewrite is
+// no enclosing element can express is [EditFailed]. The input of Rewrite is
 // never modified. For edits saved as JSON see [Replay].
-func Rewrite(d *Document, edits []Edit) *RewriteResult {
-	res := &RewriteResult{Outcomes: make([]Outcome, len(edits)), Reasons: make([]string, len(edits))}
+func Rewrite(d *Document, edits []Edit, opts ...RewriteOption) *RewriteResult {
+	var cfg rewriteConfig
+	for _, f := range opts {
+		if f != nil {
+			f(&cfg)
+		}
+	}
+	_ = cfg
+	res := &RewriteResult{Outcomes: make([]EditOutcome, len(edits)), Reasons: make([]string, len(edits))}
 	for i := range res.Outcomes {
-		res.Outcomes[i] = OutcomeApplied
+		res.Outcomes[i] = EditApplied
 	}
 	if len(edits) == 0 {
 		if d != nil {
@@ -115,7 +131,7 @@ func Rewrite(d *Document, edits []Edit) *RewriteResult {
 		return res
 	}
 	if len(edits) > maxRewriteEdits {
-		res.fail(0, OutcomeFailed, "too many edits")
+		res.fail(0, EditFailed, "too many edits")
 		return res
 	}
 	rw := &rewriter{d: d, edits: edits, plans: make([]plan, len(edits)), fails: make([]*editFail, len(edits)),
@@ -128,17 +144,17 @@ func Rewrite(d *Document, edits []Edit) *RewriteResult {
 		inserted += len(edits[i].text)
 	}
 	if inserted > maxInsertedLength {
-		res.fail(0, OutcomeFailed, "too much inserted text")
+		res.fail(0, EditFailed, "too much inserted text")
 		return res
 	}
 	rw.run(res)
 	return res
 }
 
-func (r *RewriteResult) fail(i int, o Outcome, reason string) {
+func (r *RewriteResult) fail(i int, o EditOutcome, reason string) {
 	for j := range r.Outcomes {
 		if j != i {
-			r.Outcomes[j] = OutcomeNotAttempted
+			r.Outcomes[j] = EditNotAttempted
 		}
 	}
 	r.Outcomes[i], r.Reasons[i] = o, reason
@@ -161,7 +177,7 @@ func (rw *rewriter) finishFailures(res *RewriteResult) bool {
 	}
 	for i, f := range rw.fails {
 		if f == nil {
-			res.Outcomes[i] = OutcomeNotAttempted
+			res.Outcomes[i] = EditNotAttempted
 		}
 	}
 	res.Document, res.Sheets, res.Ranges = nil, nil, nil
@@ -274,11 +290,11 @@ func (rw *rewriter) applyW(ed *Editor, i int) *editFail {
 func errToFail(err error) *editFail {
 	if ee, ok := err.(*EditError); ok {
 		if ee.Err != nil {
-			return &editFail{OutcomeFailed, ee.Error()}
+			return &editFail{EditFailed, ee.Error()}
 		}
 		return invalidf(ee.Reason)
 	}
-	return &editFail{OutcomeFailed, err.Error()}
+	return &editFail{EditFailed, err.Error()}
 }
 
 // --- linked sheets ---
@@ -306,15 +322,15 @@ func (rw *rewriter) rewriteLinked(s *Stylesheet, idx []int) ([]byte, *editFail, 
 	}
 	want, ok := s.expectedSigs(es)
 	if !ok {
-		return nil, &editFail{OutcomeFailed, "the new rules cannot be checked"}, idx[0]
+		return nil, &editFail{EditFailed, "the new rules cannot be checked"}, idx[0]
 	}
 	ns, err := reparseSheet(out, s)
 	if err != nil {
-		return nil, &editFail{OutcomeFailed, err.Error()}, idx[0]
+		return nil, &editFail{EditFailed, err.Error()}, idx[0]
 	}
 	got := ns.ruleSigs()
 	if !equalStrings(got, want) {
-		return nil, &editFail{OutcomeFailed, "the edited stylesheet does not parse to the expected rules"}, idx[0]
+		return nil, &editFail{EditFailed, "the edited stylesheet does not parse to the expected rules"}, idx[0]
 	}
 	return out, nil, 0
 }
@@ -345,12 +361,12 @@ func (s *Stylesheet) applyBytes(m []splice) ([]byte, *editFail, int) {
 	for _, x := range m {
 		a, b := s.omap.Source(x.start), s.omap.Source(x.end)
 		if a < pos || b > len(s.src) {
-			return nil, &editFail{OutcomeFailed, "a splice lies outside the stylesheet"}, x.edit
+			return nil, &editFail{EditFailed, "a splice lies outside the stylesheet"}, x.edit
 		}
 		out = append(out, s.src[pos:a]...)
 		enc, ok := encodeText(s.enc, []byte(x.text))
 		if !ok {
-			return nil, &editFail{OutcomeFailed, "the text cannot be written in the stylesheet's encoding"}, x.edit
+			return nil, &editFail{EditFailed, "the text cannot be written in the stylesheet's encoding"}, x.edit
 		}
 		out = append(out, enc...)
 		pos = b
@@ -501,7 +517,7 @@ func (rw *rewriter) build(include []bool, levels []int) (out []byte, ranges []Ed
 		}
 		a := rw.ancestorAt(home, lv)
 		if a < 0 {
-			return nil, nil, nil, &editFail{OutcomeFailed, "no enclosing element has source text to rewrite"}, i
+			return nil, nil, nil, &editFail{EditFailed, "no enclosing element has source text to rewrite"}, i
 		}
 		r := regs[a]
 		if r == nil {
@@ -571,7 +587,7 @@ func (rw *rewriter) build(include []bool, levels []int) (out []byte, ranges []Ed
 			return nil, nil, nil, wr.err, r.edits[0]
 		}
 		if !rw.p.encodable(string(wr.out)) {
-			return nil, nil, nil, &editFail{OutcomeFailed, "the rewritten text cannot be written in the document's encoding"}, r.edits[0]
+			return nil, nil, nil, &editFail{EditFailed, "the rewritten text cannot be written in the document's encoding"}, r.edits[0]
 		}
 		final = append(final, splice{start: int(an.openEnd), end: int(childrenEnd(an)), text: string(wr.out), edit: r.edits[0]})
 	}
@@ -581,14 +597,14 @@ func (rw *rewriter) build(include []bool, levels []int) (out []byte, ranges []Ed
 		if len(final) > 0 {
 			first = final[0].edit
 		}
-		return nil, nil, nil, &editFail{OutcomeFailed, "two edits change the same text"}, first
+		return nil, nil, nil, &editFail{EditFailed, "two edits change the same text"}, first
 	}
 	out = make([]byte, 0, len(d.source)+256)
 	pos := 0
 	for _, x := range m {
 		a, b := d.omap.Source(x.start), d.omap.Source(x.end)
 		if a < pos || b > len(d.source) {
-			return nil, nil, nil, &editFail{OutcomeFailed, "a splice lies outside the document"}, x.edit
+			return nil, nil, nil, &editFail{EditFailed, "a splice lies outside the document"}, x.edit
 		}
 		out = append(out, d.source[pos:a]...)
 		enc, ok := encodeText(d.enc, []byte(x.text))
@@ -641,7 +657,7 @@ func (rw *rewriter) rewriteDocument() ([]byte, []EditedRange, *editFail, int) {
 		return append([]byte(nil), rw.d.source...), nil, nil, 0
 	}
 	out, ranges, w, f, at := rw.build(include, levels)
-	if f != nil && f.outcome != OutcomeFailed {
+	if f != nil && f.outcome != EditFailed {
 		return nil, nil, f, at
 	}
 	if f == nil && rw.verify(out, w) && rw.checkInline(out) {
@@ -663,12 +679,12 @@ func (rw *rewriter) rewriteDocument() ([]byte, []EditedRange, *editFail, int) {
 				break
 			}
 			if rw.verifs >= maxRewriteVerifies {
-				return nil, nil, &editFail{OutcomeFailed, "the output was re-parsed " + strconv.Itoa(rw.verifs) + " times without matching"}, k
+				return nil, nil, &editFail{EditFailed, "the output was re-parsed " + strconv.Itoa(rw.verifs) + " times without matching"}, k
 			}
 			if levels[k] >= maxWidenLevels {
-				return nil, nil, &editFail{OutcomeFailed, "no enclosing element can be rewritten to give the expected tree"}, k
+				return nil, nil, &editFail{EditFailed, "no enclosing element can be rewritten to give the expected tree"}, k
 			}
-			if f != nil && f.outcome == OutcomeInvalid {
+			if f != nil && f.outcome == EditInvalid {
 				return nil, nil, f, at
 			}
 			levels[k]++
@@ -680,7 +696,7 @@ func (rw *rewriter) rewriteDocument() ([]byte, []EditedRange, *editFail, int) {
 		return nil, nil, f, at
 	}
 	if !rw.verify(out, w) || !rw.checkInline(out) {
-		return nil, nil, &editFail{OutcomeFailed, "the edits together do not give the expected tree"}, 0
+		return nil, nil, &editFail{EditFailed, "the edits together do not give the expected tree"}, 0
 	}
 	return out, ranges, nil, 0
 }

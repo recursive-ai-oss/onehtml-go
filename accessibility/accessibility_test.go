@@ -371,7 +371,7 @@ func TestZeroNode(t *testing.T) {
 	}
 	if z.Role() != "" || z.ChromeRole() != "" || z.Name() != "" || z.Description() != "" ||
 		z.Ignored() || z.IgnoredReasons() != nil || z.IsText() || z.IsGenerated() ||
-		z.Depth() != 0 || z.ID() != -1 || z.Parent().Valid() || z.DOM().Valid() {
+		z.Depth() != 0 || z.Index() != -1 || z.Parent().Valid() || z.DOM().Valid() {
 		t.Error("zero Node answered a non-empty value")
 	}
 	if v, has := z.Value(); v != "" || has {

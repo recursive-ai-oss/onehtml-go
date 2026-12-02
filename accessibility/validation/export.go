@@ -14,37 +14,68 @@ import (
 )
 
 // ToolVersion is the version of the validation package reported in exports.
-const ToolVersion = "0.1.0-dev"
+// It must match the release.
+const ToolVersion = "1.0.0"
 
-// ExportOptions tune the exports. The zero value gives compact output with
-// failed and needs-review results only.
-type ExportOptions struct {
-	// URL is the address of the checked document, written where an export
-	// names the artifact. Without one the exports use a urn made from the
-	// SHA-256 of the bytes.
-	URL string
-	// Indented writes indented JSON.
-	Indented bool
-	// MaxHTMLLength is the longest snippet of source an export quotes, in
-	// bytes (default 300).
-	MaxHTMLLength int
-	// IncludePassed also writes passed results to SARIF (kind pass).
-	IncludePassed bool
-	// IncludeInapplicable also writes one notApplicable SARIF result for each
-	// rule that found nothing to check.
-	IncludeInapplicable bool
+// ExportOption configures one of the Report.Write exports. An option an export
+// has no use for is ignored; each option's doc says which exports it affects.
+type ExportOption func(*exportConfig)
+
+// exportConfig holds what the export options set. The zero value gives
+// compact output with failed and needs-review results only.
+type exportConfig struct {
+	url           string
+	indented      bool
+	maxHTMLLength int
+	passed        bool
+	inapplicable  bool
 }
 
-func (o ExportOptions) maxHTML() int {
-	if o.MaxHTMLLength <= 0 {
+func newExportConfig(opts []ExportOption) exportConfig {
+	var c exportConfig
+	for _, f := range opts {
+		if f != nil {
+			f(&c)
+		}
+	}
+	return c
+}
+
+// WithExportURL gives the address of the checked document, written where an
+// export names the artifact. Without one the exports use a urn made from the
+// SHA-256 of the bytes.
+func WithExportURL(u string) ExportOption { return func(c *exportConfig) { c.url = u } }
+
+// WithIndent says whether the JSON is indented (default false: compact). It
+// affects every export.
+func WithIndent(on bool) ExportOption { return func(c *exportConfig) { c.indented = on } }
+
+// WithMaxHTMLLength sets the longest snippet of source an export quotes, in
+// bytes (default 300; n <= 0 selects the default). It affects the axe-style
+// JSON and SARIF.
+func WithMaxHTMLLength(n int) ExportOption { return func(c *exportConfig) { c.maxHTMLLength = n } }
+
+// WithPassedResults says whether SARIF also writes passed results (kind pass;
+// default false). It is ignored by the other exports.
+func WithPassedResults(on bool) ExportOption { return func(c *exportConfig) { c.passed = on } }
+
+// WithInapplicableResults says whether SARIF also writes one notApplicable
+// result for each rule that found nothing to check (default false). It is
+// ignored by the other exports.
+func WithInapplicableResults(on bool) ExportOption {
+	return func(c *exportConfig) { c.inapplicable = on }
+}
+
+func (o exportConfig) maxHTML() int {
+	if o.maxHTMLLength <= 0 {
 		return 300
 	}
-	return o.MaxHTMLLength
+	return o.maxHTMLLength
 }
 
-func (o ExportOptions) uri(r *Report) string {
-	if o.URL != "" {
-		return o.URL
+func (o exportConfig) uri(r *Report) string {
+	if o.url != "" {
+		return o.url
 	}
 	return "urn:onehtml:document:sha256:" + r.sha()
 }
@@ -225,7 +256,11 @@ func outcomeName(res *Result) string {
 // "onehtml-results", version 1. Strings are UTF-8 with <, >, & and ' left
 // unescaped (the output is not meant to be embedded in HTML). Suggested edits
 // are written as the byte range of the original document each one replaces.
-func (r *Report) WriteJSON(w io.Writer, opts ExportOptions) error {
+func (r *Report) WriteJSON(w io.Writer, options ...ExportOption) error {
+	if r == nil || r.Document == nil {
+		return ErrNoDocument
+	}
+	opts := newExportConfig(options)
 	sc := r.StyleContext
 	media := "screen"
 	if sc.Print {
@@ -243,8 +278,8 @@ func (r *Report) WriteJSON(w io.Writer, opts ExportOptions) error {
 		vh = 720
 	}
 	doc := map[string]any{"sha256": r.sha()}
-	if opts.URL != "" {
-		doc["url"] = opts.URL
+	if opts.url != "" {
+		doc["url"] = opts.url
 	}
 	var profile any
 	if r.Profile != nil {
@@ -307,7 +342,7 @@ func (r *Report) WriteJSON(w io.Writer, opts ExportOptions) error {
 		Rules        []jsonRule     `json:"rules"`
 		Results      []jsonResult   `json:"results"`
 	}{"onehtml-results", 1, doc, styleCtx{vw, vh, media, scheme, sc.ReducedMotion, string(sc.Contrast), sc.ForcedColors, cssOnly},
-		profile, r.LimitReached, rules, results}, opts.Indented)
+		profile, r.LimitReached, rules, results}, opts.indented)
 }
 
 // --- axe-compatible JSON ---
@@ -354,7 +389,11 @@ func axeHelpURL(i *Info) string {
 // incomplete (the node's onehtml.outcome says which), a node's target is its
 // locator, html is the start tag as written, and the one check in any carries
 // the rule's own message since these rules are not built from axe's checks.
-func (r *Report) WriteAxeJSON(w io.Writer, opts ExportOptions) error {
+func (r *Report) WriteAxeJSON(w io.Writer, options ...ExportOption) error {
+	if r == nil || r.Document == nil {
+		return ErrNoDocument
+	}
+	opts := newExportConfig(options)
 	groups := map[string]map[string]*axeRule{"violations": {}, "passes": {}, "incomplete": {}, "inapplicable": {}}
 	for _, res := range r.Results {
 		g := "inapplicable"
@@ -423,8 +462,8 @@ func (r *Report) WriteAxeJSON(w io.Writer, opts ExportOptions) error {
 		Incomplete      []*axeRule        `json:"incomplete"`
 		Inapplicable    []*axeRule        `json:"inapplicable"`
 	}{map[string]string{"name": "onehtml-validation", "version": ToolVersion}, map[string]string{"name": "onehtml-validation"},
-		map[string]any{}, map[string]any{}, opts.URL, list("violations"), list("passes"), list("incomplete"), list("inapplicable")}
-	return writeJSON(w, doc, opts.Indented)
+		map[string]any{}, map[string]any{}, opts.url, list("violations"), list("passes"), list("incomplete"), list("inapplicable")}
+	return writeJSON(w, doc, opts.indented)
 }
 
 func nonNil(s []string) []string {

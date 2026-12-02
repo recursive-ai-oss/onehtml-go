@@ -51,7 +51,7 @@ for _, a := range links {
 	fmt.Println(a.TextContent(), href)
 }
 
-styles := doc.Style(onehtml.StyleContext{})
+styles := doc.Style()
 fmt.Println(styles.ComputedStyle(links[0]).Get("color"))
 ```
 
@@ -77,7 +77,7 @@ if res.Applied() {
 import "recursiveai.org/go/onehtml/accessibility"
 
 tree, err := accessibility.Tree(doc)
-for n := range tree.Walk() {
+for n := range tree.Nodes() {
 	if !n.Ignored() && n.Role() != "" {
 		fmt.Printf("%s %q\n", n.Role(), n.Name())
 	}

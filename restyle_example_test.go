@@ -14,7 +14,7 @@ import (
 // only as far as some selector of the page looks.
 func ExampleStyles_Restyle() {
 	doc, _ := onehtml.Parse(strings.NewReader(exampleStyled))
-	styles := doc.Style(onehtml.StyleContext{})
+	styles := doc.Style()
 	note, _ := doc.SelectFirst("#n")
 	fmt.Println(styles.ComputedStyle(note).Get("color"))
 

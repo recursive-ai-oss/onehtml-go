@@ -71,7 +71,7 @@ func BenchmarkReplay(b *testing.B) {
 				b.Fatal("no target")
 			}
 			e := SavedEdit{Op: "setAttribute", Target: tg, Name: "title", Value: "x"}
-			e.Set(HasName | HasValue)
+			e.Set(MemberName | MemberValue)
 			f.Edits = append(f.Edits, e)
 		}
 		if res := Replay(d, f); !res.Applied() {

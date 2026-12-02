@@ -1,6 +1,8 @@
 package onehtml
 
 import (
+	"errors"
+	"fmt"
 	"iter"
 
 	"recursiveai.org/go/onehtml/internal/selector"
@@ -8,22 +10,68 @@ import (
 
 // ErrSelectorSyntax is matched by [errors.Is] for every selector that is not
 // valid Selectors Level 4 text (see [SelectorSyntaxError]).
-var ErrSelectorSyntax = selector.ErrSyntax
+var ErrSelectorSyntax = errors.New("onehtml: selector syntax error")
 
 // ErrSelectorLimit is matched by [errors.Is] for a selector that exceeds one
 // of the [SelectorLimits] (see [SelectorLimitError]).
-var ErrSelectorLimit = selector.ErrLimit
+var ErrSelectorLimit = errors.New("onehtml: selector limit exceeded")
 
-// SelectorSyntaxError reports selector text that does not parse. Pos is the
-// byte offset of the problem. It matches [ErrSelectorSyntax].
-type SelectorSyntaxError = selector.SyntaxError
+// SelectorSyntaxError reports selector text that does not parse. It matches
+// [ErrSelectorSyntax].
+type SelectorSyntaxError struct {
+	// Pos is the byte offset in the selector text of the problem.
+	Pos int
+	// Msg says what is wrong.
+	Msg string
+}
+
+// Error describes the problem and where it is.
+func (e *SelectorSyntaxError) Error() string {
+	return fmt.Sprintf("onehtml: selector: %s at offset %d", e.Msg, e.Pos)
+}
+
+// Is reports a match with [ErrSelectorSyntax].
+func (e *SelectorSyntaxError) Is(target error) bool { return target == ErrSelectorSyntax }
 
 // SelectorLimitError reports a selector that is larger or deeper than a
-// limit allows. It matches [ErrSelectorLimit].
-type SelectorLimitError = selector.LimitError
+// limit allows. It matches [ErrSelectorLimit] and [ErrLimit].
+type SelectorLimitError struct {
+	// Limit names the limit, one of the LimitSelector… constants or
+	// [LimitInputSize].
+	Limit string
+	// Max is the value that was exceeded.
+	Max int
+}
+
+// Error describes the limit that was exceeded.
+func (e *SelectorLimitError) Error() string {
+	return fmt.Sprintf("onehtml: selector: %s exceeds the limit of %d", e.Limit, e.Max)
+}
+
+// Is reports a match with [ErrSelectorLimit] and [ErrLimit].
+func (e *SelectorLimitError) Is(target error) bool {
+	return target == ErrSelectorLimit || target == ErrLimit
+}
+
+// publicSelectorError converts an error of the selector parser to the
+// package's own error types.
+func publicSelectorError(err error) error {
+	switch e := err.(type) {
+	case *selector.SyntaxError:
+		return &SelectorSyntaxError{Pos: e.Pos, Msg: e.Msg}
+	case *selector.LimitError:
+		return &SelectorLimitError{Limit: e.What, Max: e.Limit}
+	}
+	return err
+}
 
 // Specificity is the (A, B, C) triple of Selectors Level 4, section 17.
-type Specificity = selector.Specificity
+type Specificity struct{ A, B, C uint32 }
+
+// Compare returns -1, 0 or 1 as s is less than, equal to or greater than o.
+func (s Specificity) Compare(o Specificity) int {
+	return selector.Specificity(s).Compare(selector.Specificity(o))
+}
 
 // SelectorLimits bound the size of a selector. A zero field selects its
 // default; each limit is checked before the work it guards.
@@ -43,7 +91,9 @@ type SelectorLimits struct {
 }
 
 // SelectorOption configures [CompileSelector].
-type SelectorOption func(*selector.Options)
+type SelectorOption func(*selectorConfig)
+
+type selectorConfig = selector.Options
 
 // WithNamespaces declares the namespace prefixes a selector may use. The
 // empty prefix names the default namespace for type selectors that have no
@@ -51,12 +101,12 @@ type SelectorOption func(*selector.Options)
 // match in any namespace. Namespaces are compared by URI; the URIs of HTML,
 // SVG and MathML are those in [Namespace.URI].
 func WithNamespaces(prefixes map[string]string) SelectorOption {
-	return func(o *selector.Options) { o.Namespaces = prefixes }
+	return func(o *selectorConfig) { o.Namespaces = prefixes }
 }
 
 // WithSelectorLimits replaces the default selector limits.
 func WithSelectorLimits(l SelectorLimits) SelectorOption {
-	return func(o *selector.Options) {
+	return func(o *selectorConfig) {
 		o.MaxInput, o.MaxNesting, o.MaxCompounds = l.MaxInput, l.MaxNesting, l.MaxCompounds
 		o.MaxSelectors, o.MaxSimples = l.MaxSelectors, l.MaxSimples
 	}
@@ -80,11 +130,13 @@ type Selector struct {
 func CompileSelector(src string, opts ...SelectorOption) (*Selector, error) {
 	var o selector.Options
 	for _, f := range opts {
-		f(&o)
+		if f != nil {
+			f(&o)
+		}
 	}
 	l, err := selector.Parse(src, &o)
 	if err != nil {
-		return nil, err
+		return nil, publicSelectorError(err)
 	}
 	s := &Selector{text: src, list: l}
 	c := compiler{}
@@ -104,17 +156,35 @@ func MustCompileSelector(src string, opts ...SelectorOption) *Selector {
 
 // String returns the selector list as CSSOM serializes selectorText: spacing
 // and escapes are normalised, so "a>b" becomes "a > b".
-func (s *Selector) String() string { return s.list.String() }
+func (s *Selector) String() string {
+	if s == nil || s.list == nil {
+		return ""
+	}
+	return s.list.String()
+}
 
 // Len returns the number of complex selectors in the list.
-func (s *Selector) Len() int { return len(s.items) }
+func (s *Selector) Len() int {
+	if s == nil {
+		return 0
+	}
+	return len(s.items)
+}
 
 // Specificity returns the specificity of the i-th complex selector.
-func (s *Selector) Specificity(i int) Specificity { return s.items[i].spec }
+func (s *Selector) Specificity(i int) Specificity {
+	if i < 0 || i >= s.Len() {
+		return Specificity{}
+	}
+	return Specificity(s.items[i].spec)
+}
 
 // PseudoElement returns the lower-case name of the pseudo-element the i-th
 // complex selector ends in (for example "before"), or "" when it has none.
 func (s *Selector) PseudoElement(i int) string {
+	if i < 0 || i >= s.Len() {
+		return ""
+	}
 	if p := s.items[i].pseudo; p != nil {
 		return p.Name
 	}
@@ -171,7 +241,9 @@ func WithState(f func(n Node, s InteractionState) bool) QueryOption {
 func newQuery(opts []QueryOption) *queryConfig {
 	var c queryConfig
 	for _, f := range opts {
-		f(&c)
+		if f != nil {
+			f(&c)
+		}
 	}
 	return &c
 }
@@ -193,7 +265,7 @@ func NewMatcher(opts ...QueryOption) *Matcher {
 // Matches reports whether n is an element that any complex selector of s
 // matches. Complex selectors ending in a pseudo-element never match.
 func (mt *Matcher) Matches(s *Selector, n Node) bool {
-	if !mt.prepare(n) {
+	if mt == nil || s == nil || !mt.prepare(n) {
 		return false
 	}
 	for _, c := range s.items {
@@ -208,7 +280,7 @@ func (mt *Matcher) Matches(s *Selector, n Node) bool {
 // ignoring a trailing pseudo-element: it asks whether n is the element the
 // pseudo-element would be attached to.
 func (mt *Matcher) MatchesItem(s *Selector, i int, n Node) bool {
-	return mt.prepare(n) && mt.m.top(s.items[i], n.id)
+	return mt != nil && i >= 0 && i < s.Len() && mt.prepare(n) && mt.m.top(s.items[i], n.id)
 }
 
 // prepare binds the matcher to n's document and reports whether n is an element.
@@ -225,7 +297,7 @@ func (mt *Matcher) prepare(n Node) bool {
 // element, and the document element when root is a document.
 func (s *Selector) All(root Node, opts ...QueryOption) iter.Seq[Node] {
 	return func(yield func(Node) bool) {
-		if root.doc == nil {
+		if s == nil || root.doc == nil {
 			return
 		}
 		cfg := newQuery(opts)
@@ -281,7 +353,7 @@ func (s *Selector) First(root Node, opts ...QueryOption) Node {
 // Matches reports whether n matches s: Element.matches. :scope is n unless
 // [WithScope] says otherwise.
 func (s *Selector) Matches(n Node, opts ...QueryOption) bool {
-	if n.Kind() != ElementNode {
+	if s == nil || n.Kind() != ElementNode {
 		return false
 	}
 	cfg := newQuery(opts)
@@ -296,7 +368,7 @@ func (s *Selector) Matches(n Node, opts ...QueryOption) bool {
 // Closest returns n or its nearest ancestor that matches s, or the zero Node:
 // Element.closest. :scope is n unless [WithScope] says otherwise.
 func (s *Selector) Closest(n Node, opts ...QueryOption) Node {
-	if n.Kind() != ElementNode {
+	if s == nil || n.Kind() != ElementNode {
 		return Node{}
 	}
 	cfg := newQuery(opts)
@@ -378,7 +450,7 @@ func (d *Document) SelectFirst(sel string, opts ...QueryOption) (Node, error) {
 // matchItemScoped is MatchesItem with :scope standing for the element with
 // the given id instead of the matcher's scope.
 func (mt *Matcher) matchItemScoped(s *Selector, i int, n Node, scope int32) bool {
-	if !mt.prepare(n) {
+	if i < 0 || i >= s.Len() || !mt.prepare(n) {
 		return false
 	}
 	old := mt.m.scope
