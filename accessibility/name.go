@@ -20,6 +20,23 @@ type nameResult struct {
 	text         string
 	fromTitle    bool
 	fromContents bool // the name is the element's own contents (step 2F)
+	src          nameSource
+}
+
+// nameSourceKind says which step of the name computation supplied the name.
+type nameSourceKind uint8
+
+const (
+	srcNone        nameSourceKind = iota
+	srcContents                   // the element's own contents
+	srcAttribute                  // an attribute of the element
+	srcRelated                    // another element: aria-labelledby, a label, a caption
+	srcPlaceholder                // a placeholder
+)
+
+type nameSource struct {
+	kind nameSourceKind
+	attr string
 }
 
 type nameFlags struct {

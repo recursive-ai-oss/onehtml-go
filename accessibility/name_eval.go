@@ -74,6 +74,7 @@ type nameRun struct {
 	gen     uint32         // the run's mark in AXTree.actStamp: marked nodes are active
 	title   bool           // the name came from title
 	content bool           // the name is the root's own contents
+	src     nameSource     // which step gave the root its name
 	stack   []nframe
 	hi      int // most frames used, to clear on release
 }
@@ -120,13 +121,22 @@ func (r *nameRun) markUsed(i int32) {
 	r.used[i] = true
 }
 
+// from records where the root's name came from and returns it as the result
+// of the frame.
+func (r *nameRun) from(f *nframe, kind nameSourceKind, attr, s string) step {
+	if f.idx == r.root {
+		r.src = nameSource{kind: kind, attr: attr}
+	}
+	return finish(s)
+}
+
 // computeName gives the accessible name of an element, whether or not it has
 // a node in the tree.
 func (t *AXTree) computeName(el onehtml.Node) nameResult {
 	r := t.newNameRun(el)
 	s := r.eval(el, nameFlags{direct: true}, t.hid[el.Index()])
 	r.release()
-	return nameResult{text: collapse(s), fromTitle: r.title, fromContents: r.content}
+	return nameResult{text: collapse(s), fromTitle: r.title, fromContents: r.content, src: r.src}
 }
 
 // computeDescription gives the accessible description (section 4.3.3 of
@@ -328,7 +338,7 @@ func (r *nameRun) stepNode(f *nframe, ret string) step {
 		// 2F: contents.
 		if f.embedded && trimSpace(ret) == "" {
 			if s := trimSpace(attrOr(f.n, "aria-label")); s != "" {
-				return finish(s) // see afterContents
+				return r.from(f, srcAttribute, "aria-label", s) // see afterContents
 			}
 		}
 		// Contents that are blank fall through to the tooltip (2I); a traversed
@@ -337,6 +347,7 @@ func (r *nameRun) stepNode(f *nframe, ret string) step {
 		if trimSpace(ret) != "" || fl.traversed && trimSpace(attrOr(f.n, "title")) == "" {
 			if f.idx == r.root {
 				r.content = true
+				r.src = nameSource{kind: srcContents}
 			}
 			return finish(ret)
 		}
@@ -375,7 +386,7 @@ func (r *nameRun) stepRefs(f *nframe, ret string) step {
 		return call(r.nodeFrame(t.doc.NodeAt(int(ref)), nameFlags{lb: true, direct: true, traversed: true}, t.hid[ref]))
 	}
 	if s := strings.Join(nonEmpty(f.parts), " "); s != "" {
-		return finish(s)
+		return r.from(f, srcRelated, "", s)
 	}
 	return r.afterRefs(f)
 }
@@ -386,7 +397,7 @@ func (r *nameRun) afterRefs(f *nframe) step {
 	n := f.n
 	if !f.embedded {
 		if s := trimSpace(attrOr(n, "aria-label")); s != "" {
-			return finish(s)
+			return r.from(f, srcAttribute, "aria-label", s)
 		}
 	} else if s := r.t.embeddedValue(n, f.role); s != "" {
 		return finish(s)
@@ -404,7 +415,7 @@ func (r *nameRun) nativeStart(f *nframe) step {
 		for ch := range n.Children() {
 			if ch.Namespace() == onehtml.SVG && ch.Name() == "title" {
 				if s := collapse(ch.TextContent()); s != "" {
-					return finish(s)
+					return r.from(f, srcRelated, "", s)
 				}
 				break
 			}
@@ -443,7 +454,7 @@ func (r *nameRun) nativeStart(f *nframe) step {
 		}
 		if alt, ok := n.Get("alt"); ok {
 			if a := trimSpace(alt); a != "" {
-				return finish(a)
+				return r.from(f, srcAttribute, "alt", a)
 			}
 			// An empty alt text is the name; neither title nor contents follow.
 			return finish("")
@@ -469,7 +480,7 @@ func (r *nameRun) nativeStart(f *nframe) step {
 		}
 	case "optgroup", "option", "track":
 		if l := trimSpace(attrOr(n, "label")); l != "" {
-			return finish(l)
+			return r.from(f, srcAttribute, "label", l)
 		}
 	}
 	return r.afterNative(f)
@@ -505,7 +516,7 @@ func (r *nameRun) stepNative(f *nframe, ret string) step {
 		s = strings.Join(nonEmpty(f.parts), " ")
 	}
 	if s != "" {
-		return finish(s)
+		return r.from(f, srcRelated, "", s)
 	}
 	if f.single {
 		return r.afterNative(f)
@@ -520,11 +531,11 @@ func (r *nameRun) nativeValues(f *nframe) step {
 		switch asciiLower(trimSpace(attrOr(n, "type"))) {
 		case "button", "submit", "reset":
 			if v := trimSpace(attrOr(n, "value")); v != "" {
-				return finish(v)
+				return r.from(f, srcAttribute, "value", v)
 			}
 		case "image":
 			if v := trimSpace(attrOr(n, "alt")); v != "" {
-				return finish(v)
+				return r.from(f, srcAttribute, "alt", v)
 			}
 		}
 	}
@@ -555,7 +566,7 @@ func (r *nameRun) afterContents(f *nframe) step {
 	if title := trimSpace(attrOr(n, "title")); title != "" && !(f.role == "generic" && !fl.traversed) {
 		if n.Has("title") {
 			r.title = f.idx == r.root
-			return finish(title)
+			return r.from(f, srcAttribute, "title", title)
 		}
 	}
 	// An img with no alt that fills its figure is named by the figcaption.
@@ -579,20 +590,20 @@ func (r *nameRun) placeholders(f *nframe) step {
 	n := f.n
 	if n.Is("input") || n.Is("textarea") {
 		if p := trimSpace(attrOr(n, "placeholder")); p != "" {
-			return finish(p)
+			return r.from(f, srcPlaceholder, "placeholder", p)
 		}
 		if p := trimSpace(attrOr(n, "aria-placeholder")); p != "" {
-			return finish(p)
+			return r.from(f, srcPlaceholder, "aria-placeholder", p)
 		}
 	}
 	if n.Is("input") {
 		switch asciiLower(trimSpace(attrOr(n, "type"))) {
 		case "submit":
-			return finish("Submit")
+			return r.from(f, srcAttribute, "", "Submit")
 		case "reset":
-			return finish("Reset")
+			return r.from(f, srcAttribute, "", "Reset")
 		case "image":
-			return finish("Submit")
+			return r.from(f, srcAttribute, "", "Submit")
 		}
 	}
 	return finish("")
