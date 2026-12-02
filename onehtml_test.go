@@ -133,7 +133,7 @@ func TestLimitDepth(t *testing.T) {
 	deep := strings.Repeat("<div>", 5000)
 	_, err := ParseBytes([]byte(deep))
 	var le *LimitError
-	if !errors.Is(err, ErrLimit) || !errors.As(err, &le) || le.Limit != "depth" || le.Max != 1024 {
+	if !errors.Is(err, ErrLimit) || !errors.As(err, &le) || le.Limit != "depth" || le.Max != 4096 {
 		t.Fatalf("default depth: %v", err)
 	}
 	if _, err := ParseBytes([]byte(deep), WithLimits(Limits{MaxDepth: -1})); err != nil {
