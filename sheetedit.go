@@ -587,9 +587,17 @@ func (s *Stylesheet) planInsertRule(e *Edit) ([]splice, *editFail) {
 		}
 		nl := s.newline()
 		a, b := int(s.sheet.Toks[blk].End), s.blockEnd(rn)
-		if strings.TrimLeft(s.text[a:b], " \t\r\n\f") != "" {
-			// content that is not a rule or white space: insert after it
-			return []splice{{start: b, end: b, text: nl + indent + t, prio: prio}}, nil
+		if body := strings.TrimLeft(s.text[a:b], " \t\r\n\f"); body != "" {
+			// Content that is not a rule or white space: insert after it. A
+			// declaration with no closing semicolon needs one, or the rule that
+			// follows would be read as part of its value (CSS Syntax, parse a
+			// block's contents).
+			at := a + len(strings.TrimRight(s.text[a:b], " \t\r\n\f"))
+			sep := ""
+			if last := strings.TrimRight(body, " \t\r\n\f"); !strings.HasSuffix(last, ";") && !strings.HasSuffix(last, "}") {
+				sep = ";"
+			}
+			return []splice{{start: at, end: at, text: sep + nl + indent + t, prio: prio}}, nil
 		}
 		return []splice{{start: a, end: b, text: nl + indent + t + nl + outer, prio: prio}}, nil
 	}

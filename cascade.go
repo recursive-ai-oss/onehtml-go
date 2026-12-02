@@ -132,6 +132,9 @@ type engine struct {
 	inline map[string][]*style.Declaration
 	hints  map[string]*style.Declaration
 
+	kfOnce sync.Once
+	kf     map[string]*kfRule // winning @keyframes rule of each name, built on first use
+
 	sensOnce sync.Once
 	sens     *sensitivity // what the rules read; built by the first restyle
 }
