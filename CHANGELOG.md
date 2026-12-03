@@ -16,9 +16,21 @@ follows [Semantic Versioning](https://semver.org/).
   `ResolveAnimations` reports a registered custom property that a keyframe sets,
   so a caller can interpolate it by its syntax.
 - `font` takes the system font keywords (`caption`, `icon`, `menu`,
-  `message-box`, `small-caption`, `status-bar`), as a 13.333px `system-ui` font.
+  `message-box`, `small-caption`, `status-bar`), as Chrome reports them on Linux:
+  a 16px Arial in the normal style and weight.
 - The `table` element's `border` attribute sets the four border widths (1px when
   the value does not parse).
+- `WithFontMetrics`, `FontQuery`, `FontMetrics` and `FontMetricsFunc`: the caller
+  measures the primary font, and the `ex`, `ch`, `cap` and `ic` units (and the
+  root-relative `rex`, `rch`, `rcap` and `ric`) take its x-height, zero advance,
+  cap height and ideograph advance. Without it, or for a measurement the
+  function leaves at zero, the estimates stay (half an em, 0.7 em, one em).
+  `font-size` in `ex` is relative to the parent's font.
+- `ComputedStyle.InvalidDeclarations` and `Styles.InvalidDeclarations`, with
+  `InvalidDeclaration`: the declarations that won the cascade but are invalid at
+  computed-value time (a `var()` that does not fit the property, a shorthand
+  that does not expand after substitution, a custom property that refers to
+  nothing or does not fit its registered syntax), with their source.
 
 ### Fixed
 
@@ -53,6 +65,45 @@ follows [Semantic Versioning](https://semver.org/).
 - In `ResolveAnimations`, `box-shadow` is one animated property (not its
   `box-shadow-*` longhands) and `font-stretch` keeps that name (not `font-width`).
 - The default style sheet is regenerated from the current HTML Standard text.
+- `word-spacing` takes a percentage and keeps it in the computed value.
+- `border-*-width: inherit` takes the width the parent specified, not the 0 the
+  parent reads when it has no border style (the child's own style still decides
+  whether the width applies); with nothing specified above it is `medium`, 3px.
+- `align-items` and `justify-items` refuse `anchor-center` (`align-self` and
+  `justify-self` keep it); `page` takes an identifier and refuses a string;
+  `text-transform` takes `none`, `capitalize`, `uppercase` and `lowercase`
+  alone, so `full-width` and `full-size-kana` are invalid, as in Chrome 156.
+- An unquoted `font-family` name of several words that starts with a generic
+  family or a CSS-wide keyword (`serif x`) is invalid, and the declaration is
+  dropped; `x serif` is still a family name.
+- Easing functions serialize as browsers do: `steps(4, end)` is `steps(4)`,
+  `step-start` is `steps(1, start)`, `step-end` is `steps(1)`, and `linear()`
+  lists every stop with its input (`linear(0 0%, 0.5 50%, 1 100%)`; a stop with
+  two inputs becomes two stops).
+- `object-position` computes as a position: keywords become percentages, an
+  offset from the right or bottom edge becomes `calc(100% - 10px)`, lengths are
+  in px, and a `calc()` sum puts the percentage first.
+- `text-align` takes `-webkit-left`, `-webkit-center` and `-webkit-right`; the
+  default sheet makes `center` and `caption` `-webkit-center`, and `th` centred
+  unless its parent aligns text some other way. The engine keyword
+  `-internal-center` stands for that last rule and is accepted from any source.
+- `text-indent` takes `hanging` and `each-line`, in either order, and computes
+  them after the length.
+- The color scheme of an element decides its system colors and `light-dark()`:
+  `color-scheme` is read (`normal` is light; `dark` is dark; `light dark` follows
+  the host's preference; `only` is kept and serialized last). An element without
+  `color-scheme` stays light under a dark host, as Chrome does. The initial
+  `color` follows the scheme of the root element.
+- The system colors have Chrome's values (`ButtonBorder` black, `Highlight`
+  `rgba(0, 65, 198, 0.8)`, `SelectedItem` `#1967d2`, `GrayText` gray), and the
+  deprecated system colors compute as CSS Color 4 section 6.3 maps them
+  (`Menu`, `Window`, `InfoBackground`, `Background` are `Canvas`; `ThreeDFace`
+  and `ButtonHighlight` are `ButtonFace`; `ActiveBorder` and `WindowFrame` are
+  `ButtonBorder`; `WindowText` is `CanvasText`), in the light and dark scheme.
+- The default style sheet's `table[border]` rules read the attribute as an
+  integer: `border=05` is a border of 5, `border=" 0"` and `border=0px` are
+  none. Their specificity is that of `table[border]`, so `table[frame]` rules
+  after them win again.
 
 ## [1.0.0] - 2026-12-02
 

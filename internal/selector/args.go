@@ -20,7 +20,7 @@ func (p *parser) parsePseudo(i, hi int, c ctx, pe PseudoElement) (Simple, int, e
 	alo, ahi := t.Inner(j)
 
 	if !double {
-		if cls, ok := classByName[name]; ok {
+		if cls, ok := classByName[name]; ok && (p.internal || classInfo[cls].flags&flagInternal == 0) {
 			return p.parsePseudoClass(j, cls, function, alo, ahi, c, pe, next)
 		}
 		// The four level 2 pseudo-elements may be written with one colon.

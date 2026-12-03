@@ -343,8 +343,8 @@ func expandFontSynthesis(p Prop, v value) ([]longval, bool) {
 
 // systemFontKeywords are the values font takes to mean the platform's own
 // font for a kind of text (CSS Fonts 4, section 3.7). The library has no
-// platform: they all stand for a 13.333px system-ui font, the form-control
-// size browsers use when the platform gives nothing else.
+// platform: they all stand for what Chrome 156 reports on Linux, a 16px
+// Arial in the normal style and weight.
 var systemFontKeywords = "caption icon menu message-box small-caption status-bar"
 
 func expandSystemFont(p Prop, v value) ([]longval, bool) {
@@ -353,7 +353,7 @@ func expandSystemFont(p Prop, v value) ([]longval, bool) {
 	}
 	set := map[string]string{
 		"font-style": "normal", "font-weight": "normal", "font-stretch": "normal",
-		"font-size": "13.333333px", "line-height": "normal", "font-family": "system-ui",
+		"font-size": "16px", "line-height": "normal", "font-family": "Arial",
 	}
 	var out []longval
 	for _, l := range p.leaves(nil) {

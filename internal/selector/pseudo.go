@@ -84,6 +84,9 @@ const (
 	PseudoHostContext
 	PseudoState
 	PseudoHeading
+	// PseudoBorderAttr is the one pseudo-class that only the user agent sheet
+	// may use: a border attribute that is not equivalent to zero.
+	PseudoBorderAttr
 	pseudoClassCount
 )
 
@@ -161,6 +164,7 @@ const (
 	flagTree                     // a pseudo-element that may follow ::part() or ::slotted()
 	flagLegacy                   // a pseudo-element that may be written with one colon
 	flagOptional                 // the arguments may be left out
+	flagInternal                 // only Options.Internal parses it
 )
 
 type pseudoInfo struct {
@@ -240,6 +244,7 @@ var classInfo = [pseudoClassCount]pseudoInfo{
 	PseudoHostContext:      {"host-context", argCompound, flagNotAfterPart},
 	PseudoState:            {"state", argIdent, 0},
 	PseudoHeading:          {"heading", argInts, flagOptional | flagNotAfterPart},
+	PseudoBorderAttr:       {"-onehtml-border", argNone, flagInternal},
 }
 
 var elementInfo = [elementCount]pseudoInfo{

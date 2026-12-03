@@ -320,7 +320,7 @@ table[rules=cols i], table[rules=all i] {
   border-style: hidden;
   border-collapse: collapse;
 }
-table[border]:not([border^="0"]):not([border^="+0"]) { border-style: outset; } /* only if border is not equivalent to zero */
+table:-onehtml-border { border-style: outset; } /* only if border is not equivalent to zero */
 table[frame=void i] { border-style: hidden; }
 table[frame=above i] { border-style: outset hidden hidden hidden; }
 table[frame=below i] { border-style: hidden hidden outset hidden; }
@@ -330,10 +330,10 @@ table[frame=rhs i] { border-style: hidden outset hidden hidden; }
 table[frame=vsides i] { border-style: hidden outset; }
 table[frame=box i], table[frame=border i] { border-style: outset; }
 
-table[border]:not([border^="0"]):not([border^="+0"]) > tr > td, table[border]:not([border^="0"]):not([border^="+0"]) > tr > th,
-table[border]:not([border^="0"]):not([border^="+0"]) > thead > tr > td, table[border]:not([border^="0"]):not([border^="+0"]) > thead > tr > th,
-table[border]:not([border^="0"]):not([border^="+0"]) > tbody > tr > td, table[border]:not([border^="0"]):not([border^="+0"]) > tbody > tr > th,
-table[border]:not([border^="0"]):not([border^="+0"]) > tfoot > tr > td, table[border]:not([border^="0"]):not([border^="+0"]) > tfoot > tr > th {
+table:-onehtml-border > tr > td, table:-onehtml-border > tr > th,
+table:-onehtml-border > thead > tr > td, table:-onehtml-border > thead > tr > th,
+table:-onehtml-border > tbody > tr > td, table:-onehtml-border > tbody > tr > th,
+table:-onehtml-border > tfoot > tr > td, table:-onehtml-border > tfoot > tr > th {
   /* only if border is not equivalent to zero */
   border-width: 1px;
   border-style: inset;

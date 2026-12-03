@@ -27,25 +27,31 @@ sienna a0522d silver c0c0c0 skyblue 87ceeb slateblue 6a5acd slategray 708090 sla
 springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347 turquoise 40e0d0
 violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00 yellowgreen 9acd32`
 
-// systemColorData lists the system colors of CSS Color 4 §6.2 with the values
-// of the default light scheme and, after a slash, the dark scheme. The
-// deprecated system colors map onto them (Color 4 §6.3).
+// systemColorData lists the system colors of CSS Color 4 section 6.2 with the
+// values of the light scheme and, after a slash, the dark scheme: six hex
+// digits, or eight when the color has an alpha. The values are the ones Chrome
+// reports on Linux. A value Chrome does not report differently under the dark
+// scheme repeats the light one, except where the dark counterpart is the
+// scheme's usual palette.
 const systemColorData = `accentcolor 0075ff/0075ff accentcolortext ffffff/ffffff activetext ff0000/ff0000
-buttonborder 767676/6b6b6b buttonface efefef/6b6b6b buttontext 000000/ffffff canvas ffffff/121212
-canvastext 000000/ffffff field ffffff/3b3b3b fieldtext 000000/ffffff graytext 6d6d6d/a9a9a9
-highlight 3584e4/3584e4 highlighttext ffffff/ffffff linktext 0000ee/9e9eff mark ffff00/ffff00 marktext 000000/000000
-selecteditem 3584e4/3584e4 selecteditemtext ffffff/ffffff visitedtext 551a8b/d0adf0
-activeborder 767676/6b6b6b activecaption ccc/6b6b6b appworkspace ababab/6b6b6b background ffffff/121212
-buttonhighlight ffffff/6b6b6b buttonshadow 767676/6b6b6b captiontext 000000/ffffff inactiveborder 767676/6b6b6b
-inactivecaption ffffff/121212 inactivecaptiontext 6d6d6d/a9a9a9 infobackground ffffc7/3b3b3b infotext 000000/ffffff
-menu efefef/6b6b6b menutext 000000/ffffff scrollbar ffffff/121212 threeddarkshadow 767676/6b6b6b
-threedface efefef/6b6b6b threedhighlight ffffff/6b6b6b threedlightshadow efefef/6b6b6b threedshadow 767676/6b6b6b
-window ffffff/121212 windowframe 767676/6b6b6b windowtext 000000/ffffff`
+buttonborder 000000/6b6b6b buttonface efefef/6b6b6b buttontext 000000/ffffff canvas ffffff/121212
+canvastext 000000/ffffff field ffffff/3b3b3b fieldtext 000000/ffffff graytext 808080/808080
+highlight 0041c6cc/0041c6cc highlighttext ffffff/ffffff linktext 0000ee/9e9eff mark ffff00/ffff00 marktext 000000/000000
+selecteditem 1967d2/1967d2 selecteditemtext ffffff/ffffff visitedtext 551a8b/d0adf0`
+
+// deprecatedSystemColors maps each deprecated system color onto the one that
+// stands for it (CSS Color 4, section 6.3).
+const deprecatedSystemColors = `activeborder buttonborder activecaption canvas appworkspace canvas background canvas
+buttonhighlight buttonface buttonshadow buttonface captiontext canvastext inactiveborder buttonborder
+inactivecaption canvas inactivecaptiontext graytext infobackground canvas infotext canvastext
+menu canvas menutext canvastext scrollbar canvas threeddarkshadow buttonborder threedface buttonface
+threedhighlight buttonborder threedlightshadow buttonborder threedshadow buttonborder window canvas
+windowframe buttonborder windowtext canvastext`
 
 var (
 	namedColors = map[string][3]uint8{}
-	systemLight = map[string][3]uint8{}
-	systemDark  = map[string][3]uint8{}
+	systemLight = map[string][4]uint8{}
+	systemDark  = map[string][4]uint8{}
 )
 
 func hex2rgb(h string) [3]uint8 {
@@ -57,6 +63,16 @@ func hex2rgb(h string) [3]uint8 {
 		v[i] = hexNib(h[2*i])<<4 | hexNib(h[2*i+1])
 	}
 	return v
+}
+
+// hex2rgba reads six or eight hex digits; the alpha defaults to opaque.
+func hex2rgba(h string) [4]uint8 {
+	v := hex2rgb(h[:6])
+	a := uint8(255)
+	if len(h) >= 8 {
+		a = hexNib(h[6])<<4 | hexNib(h[7])
+	}
+	return [4]uint8{v[0], v[1], v[2], a}
 }
 
 func hexNib(c byte) uint8 {
@@ -81,9 +97,13 @@ func init() {
 		v := f[i+1]
 		for j := 0; j < len(v); j++ {
 			if v[j] == '/' {
-				systemLight[f[i]], systemDark[f[i]] = hex2rgb(v[:j]), hex2rgb(v[j+1:])
+				systemLight[f[i]], systemDark[f[i]] = hex2rgba(v[:j]), hex2rgba(v[j+1:])
 			}
 		}
+	}
+	f = splitSpace(replaceNewlines(deprecatedSystemColors))
+	for i := 0; i+1 < len(f); i += 2 {
+		systemLight[f[i]], systemDark[f[i]] = systemLight[f[i+1]], systemDark[f[i+1]]
 	}
 }
 

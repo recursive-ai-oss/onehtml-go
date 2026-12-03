@@ -91,6 +91,7 @@ func ParseTokens(t *css.Tokens, lo, hi int, o *Options, relative bool) (*List, e
 	}
 	if o != nil {
 		p.ns = o.Namespaces
+		p.internal = o.Internal
 	}
 	return p.parseList(lo, hi, ctx{}, false, relative)
 }
@@ -102,6 +103,7 @@ type parser struct {
 	maxCompounds int
 	maxSelectors int
 	maxSimples   int
+	internal     bool // Options.Internal
 	simples      int
 	buf          []Simple // scratch stack of simple selectors being collected
 }

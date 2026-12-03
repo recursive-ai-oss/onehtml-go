@@ -269,3 +269,53 @@ func sccs(nodes []customNode) [][]int {
 	}
 	return out
 }
+
+// InvalidDeclarations returns the declarations that won the cascade for the
+// element and are invalid at computed-value time (Variables 1 section 3.1,
+// Properties and Values 1 section 2.3): a var() whose value does not fit the
+// property, a shorthand that does not expand once substituted, a custom
+// property that refers to nothing or whose value does not fit its registered
+// syntax. Each declaration is listed once, in the order of the property table,
+// then of custom property names. The property then behaves as unset.
+func (s *Style) InvalidDeclarations() []*Declaration {
+	var out []*Declaration
+	seen := map[*Declaration]bool{}
+	add := func(d *Declaration) {
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	for _, p := range s.DeclaredProps() {
+		r := s.resolve(p)
+		if r.kind != resValue {
+			continue
+		}
+		if _, ok := s.finalString(p, r.e); !ok {
+			add(r.e.d)
+		}
+	}
+	names := make([]string, 0, len(s.lastCustom))
+	for n := range s.lastCustom {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		r := s.resolveHist(s.lastCustom[n], true, false)
+		if r.kind != resValue {
+			continue
+		}
+		valid := true
+		if s.badCustom[n] {
+			valid = false
+		} else if s.customs == nil {
+			valid = false
+		} else if _, ok := s.customs.vals[n]; !ok {
+			valid = false
+		}
+		if !valid {
+			add(r.e.d)
+		}
+	}
+	return out
+}

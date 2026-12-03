@@ -357,7 +357,7 @@ func (g *gather) buildSheet(set *ruleSet, sh *css.Sheet, sheetID int32, layer *l
 }
 
 func (b *builder) selOptions() *selector.Options {
-	return &selector.Options{Namespaces: b.ns}
+	return &selector.Options{Namespaces: b.ns, Internal: b.set.origin == OriginUserAgent}
 }
 
 func (b *builder) namespaceRule(n int) {

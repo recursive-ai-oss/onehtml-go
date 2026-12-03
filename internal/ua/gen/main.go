@@ -20,10 +20,11 @@ import (
 	"strings"
 )
 
-// nonZeroBorder narrows table[border] to a border attribute that is not
-// zero-valued. A value such as "05" is still read as zero here; the attribute
-// selector grammar cannot parse integers.
-const nonZeroBorder = `:not([border^="0"]):not([border^="+0"])`
+// borderPseudo stands for table[border] when the rendering section says "only
+// if border is not equivalent to zero": the attribute parses as a number
+// that is not zero, which no attribute selector can say. The sheet's own
+// selector parser knows it, and no page can use it.
+const borderPseudo = "table:-onehtml-border"
 
 func main() {
 	in := flag.String("in", "rendering.html", "the saved page")
@@ -57,8 +58,8 @@ func main() {
 		}
 		// "Only if border is not equivalent to zero": the border attribute
 		// parses as a non-negative integer, and a value that reads as zero
-		// ("0", "00", "+0", "0px") turns the rules off.
-		text = strings.ReplaceAll(text, "table[border]", "table[border]"+nonZeroBorder)
+		// ("0", "00", "+0", "0px", " 0") turns the rules off.
+		text = strings.ReplaceAll(text, "table[border]", borderPseudo)
 		if strings.Contains(lead, "quirks-mode") && strings.Contains(lead, "the following rules are also") {
 			quirks.WriteString(text + "\n\n")
 			nq++

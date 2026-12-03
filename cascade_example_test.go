@@ -117,3 +117,38 @@ func ExampleStyles_Registrations() {
 	// a 4px 4px
 	// b 18px 18px
 }
+
+func ExampleWithFontMetrics() {
+	doc, _ := onehtml.Parse(strings.NewReader(`<!DOCTYPE html>
+<p id=a style="font: 20px Inter; margin-left: 2ex; padding-left: 3ch">`))
+	// The library has no fonts: the caller says how big the x-height and the
+	// zero are in the face it will draw the text with.
+	inter := func(q onehtml.FontQuery) onehtml.FontMetrics {
+		if q.Families[0] == "Inter" {
+			return onehtml.FontMetrics{XHeight: 0.55, ZeroAdvance: 0.62}
+		}
+		return onehtml.FontMetrics{}
+	}
+	for _, styles := range []*onehtml.Styles{doc.Style(), doc.Style(onehtml.WithFontMetrics(inter))} {
+		cs := styles.ComputedStyle(doc.ElementByID("a"))
+		fmt.Println(cs.Get("margin-left"), cs.Get("padding-left"))
+	}
+	// Output:
+	// 20px 30px
+	// 22px 37.2px
+}
+
+func ExampleStyles_InvalidDeclarations() {
+	doc, _ := onehtml.Parse(strings.NewReader(`<!DOCTYPE html>
+<style>
+  p { --pad: 4px; padding: var(--pad) var(--missing); width: var(--pad) var(--pad) }
+</style>
+<p id=a>`))
+	for n, d := range doc.Style().InvalidDeclarations() {
+		id, _ := n.Get("id")
+		fmt.Printf("%s %s: %s (%s)\n", id, d.Property, d.Value, d.Source.Selector)
+	}
+	// Output:
+	// a padding: var(--pad) var(--missing) (p)
+	// a width: var(--pad) var(--pad) (p)
+}

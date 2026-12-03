@@ -191,6 +191,8 @@ func (a *analyzer) pseudo(sp *selector.Simple, run chain, inHas bool) {
 	case selector.PseudoEnabled, selector.PseudoDisabled:
 		s.usesFieldse = true
 		a.implicit("disabled", run, inHas, true, false)
+	case selector.PseudoBorderAttr:
+		a.implicit("border", run, inHas, false, false)
 	case selector.PseudoLang:
 		a.implicit("lang", run, inHas, true, false)
 	case selector.PseudoDir:

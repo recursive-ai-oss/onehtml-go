@@ -128,16 +128,30 @@ func TestColorConversions(t *testing.T) {
 }
 
 func TestSchemeAndSystemColors(t *testing.T) {
+	// A page that lists dark among its schemes follows a dark host (Color
+	// Adjust 1, section 2).
 	ctx := &Context{DarkScheme: true}
-	s := Compute(ctx, nil, ParseInline("color: light-dark(red, blue); background-color: Canvas"))
+	s := Compute(ctx, nil, ParseInline("color-scheme: light dark; color: light-dark(red, blue); background-color: Canvas"))
 	if got := s.Get("color"); got != "rgb(0, 0, 255)" {
 		t.Errorf("dark light-dark() = %q", got)
 	}
 	if got := s.Get("background-color"); got != "rgb(18, 18, 18)" {
 		t.Errorf("dark Canvas = %q", got)
 	}
-	if got := Compute(ctx, nil, nil).Get("color"); got != "rgb(255, 255, 255)" {
-		t.Errorf("dark initial color = %q", got)
+	// One that does not opt in stays light, whatever the host prefers.
+	plain := Compute(ctx, nil, ParseInline("color: light-dark(red, blue); background-color: Canvas"))
+	if got := plain.Get("color"); got != "rgb(255, 0, 0)" {
+		t.Errorf("light-dark() without color-scheme = %q", got)
+	}
+	if got := plain.Get("background-color"); got != "rgb(255, 255, 255)" {
+		t.Errorf("Canvas without color-scheme = %q", got)
+	}
+	if got := Compute(ctx, nil, nil).Get("color"); got != "rgb(0, 0, 0)" {
+		t.Errorf("initial color = %q", got)
+	}
+	darkRoot := Compute(&Context{}, nil, ParseInline("color-scheme: dark"))
+	if got := darkRoot.Get("color"); got != "rgb(255, 255, 255)" {
+		t.Errorf("initial color of a dark root = %q", got)
 	}
 }
 

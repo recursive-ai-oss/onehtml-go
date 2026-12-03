@@ -1,5 +1,7 @@
 package onehtml
 
+import "recursiveai.org/go/onehtml/internal/style"
+
 // SourceKind says what kind of declaration supplied a computed value.
 type SourceKind uint8
 
@@ -72,16 +74,21 @@ func (c *ComputedStyle) Source(name string) (Source, bool) {
 	if d == nil {
 		return Source{Inherited: inherited, Initial: initial}, true
 	}
+	return sourceOf(d), true
+}
+
+// sourceOf describes where a declaration came from.
+func sourceOf(d *style.Declaration) Source {
 	switch {
 	case d.Inline:
-		return Source{Kind: SourceInline, Origin: OriginAuthor, Important: d.Important}, true
+		return Source{Kind: SourceInline, Origin: OriginAuthor, Important: d.Important}
 	case d.Hint:
-		return Source{Kind: SourceHint, Origin: OriginAuthor, Important: d.Important}, true
+		return Source{Kind: SourceHint, Origin: OriginAuthor, Important: d.Important}
 	}
 	out := Source{Kind: SourceSheet, Important: d.Important, Origin: OriginAuthor}
 	if r, ok := d.Owner.(*rule); ok {
 		out.Origin, out.Selector, out.Layer, out.Sheet = r.set.origin, r.text, r.layer.path(), int(r.sheet)
 		out.SheetURL = r.url
 	}
-	return out, true
+	return out
 }

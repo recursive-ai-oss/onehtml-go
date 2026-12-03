@@ -42,6 +42,7 @@ func (s *Style) listValue(v value, k itemKind, kws string) (string, bool) {
 	n := 0
 	ok := true
 	hasNone := false
+	var canon []string
 	v.t.SplitComma(v.lo, v.hi, func(lo, hi int) bool {
 		n++
 		c := &cur{t: v.t, i: lo, hi: hi}
@@ -62,6 +63,9 @@ func (s *Style) listValue(v value, k itemKind, kws string) (string, bool) {
 			}
 		case itemEasing:
 			good = s.easing(c) && c.done()
+			if good {
+				canon = append(canon, s.canonEasing(v.t, lo, hi))
+			}
 		case itemCount:
 			good = s.countItem(c) && c.done()
 		case itemTimeline:
@@ -78,6 +82,9 @@ func (s *Style) listValue(v value, k itemKind, kws string) (string, bool) {
 	}
 	if k == itemProp && hasNone && n > 1 {
 		return "", false
+	}
+	if k == itemEasing {
+		return strings.Join(canon, ", "), true
 	}
 	return serializeTokens(v.t, v.lo, v.hi), true
 }
@@ -960,4 +967,127 @@ func coveredBy(out []longval) map[Prop]bool {
 		}
 	}
 	return covered
+}
+
+// canonEasing serializes an easing function already found valid in tokens
+// [lo, hi) the way browsers do (Easing Functions 1 and 2, serialization):
+// step-start and step-end are steps(1, start) and steps(1), a steps() with
+// the default jump leaves it out and "end" and "start" are the jump terms'
+// short forms, and linear() lists every stop with its input.
+func (s *Style) canonEasing(t *css.Tokens, lo, hi int) string {
+	c := &cur{t: t, i: lo, hi: hi}
+	c.ws()
+	if c.kind() == css.Ident {
+		id := asciiLower(t.Value(c.i))
+		switch id {
+		case "step-start":
+			return "steps(1, start)"
+		case "step-end":
+			return "steps(1)"
+		}
+		return id
+	}
+	name := asciiLower(t.Value(c.i))
+	ilo, ihi := t.Inner(c.i)
+	if !t.Closed(c.i) {
+		ihi = int(t.Toks[c.i].B)
+	}
+	in := &cur{t: t, i: ilo, hi: ihi}
+	switch name {
+	case "cubic-bezier":
+		var parts [4]string
+		for i := range parts {
+			if i > 0 {
+				in.comma()
+			}
+			x, _ := s.number(in)
+			parts[i] = fmtNum(x)
+		}
+		return "cubic-bezier(" + strings.Join(parts[:], ", ") + ")"
+	case "steps":
+		in.ws()
+		n := fmtNum(t.Number(in.i))
+		in.i++
+		if in.comma() {
+			id, _ := in.ident()
+			switch asciiLower(id) {
+			case "start", "jump-start":
+				return "steps(" + n + ", start)"
+			case "jump-none", "jump-both":
+				return "steps(" + n + ", " + asciiLower(id) + ")"
+			}
+		}
+		return "steps(" + n + ")"
+	case "linear":
+		return s.canonLinear(in)
+	}
+	return serializeTokens(t, lo, hi)
+}
+
+// canonLinear writes the stops of a linear() function with their inputs
+// filled in (Easing Functions 2, linear() parsing): the first input is 0% and
+// the last 100% unless given, an input never goes below an earlier one, a stop
+// with two inputs becomes two stops, and the stops between given inputs are
+// spaced evenly.
+func (s *Style) canonLinear(c *cur) string {
+	type stop struct {
+		out, in float64
+		has     bool
+	}
+	var stops []stop
+	for {
+		c.ws()
+		out, _ := s.number(c)
+		n := 0
+		for k := 0; k < 2; k++ {
+			c.ws()
+			if c.kind() != css.Percentage {
+				break
+			}
+			stops = append(stops, stop{out, c.t.Number(c.i), true})
+			c.i++
+			n++
+		}
+		if n == 0 {
+			stops = append(stops, stop{out: out})
+		}
+		if c.done() || !c.comma() {
+			break
+		}
+	}
+	if len(stops) > 0 {
+		if !stops[0].has {
+			stops[0].in, stops[0].has = 0, true
+		}
+		if last := &stops[len(stops)-1]; !last.has {
+			last.in, last.has = 100, true
+		}
+	}
+	high := math.Inf(-1)
+	for i := range stops {
+		if stops[i].has {
+			stops[i].in = math.Max(stops[i].in, high)
+			high = stops[i].in
+		}
+	}
+	for i := 0; i < len(stops); i++ {
+		if stops[i].has {
+			continue
+		}
+		j := i
+		for !stops[j].has {
+			j++
+		}
+		from, to := stops[i-1].in, stops[j].in
+		for k := i; k < j; k++ {
+			stops[k].in = from + (to-from)*float64(k-i+1)/float64(j-i+1)
+			stops[k].has = true
+		}
+		i = j
+	}
+	parts := make([]string, len(stops))
+	for i, st := range stops {
+		parts[i] = fmtNum(st.out) + " " + fmtNum(st.in) + "%"
+	}
+	return "linear(" + strings.Join(parts, ", ") + ")"
 }

@@ -2,6 +2,7 @@ package style
 
 import (
 	"math"
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/onehtml/internal/css"
@@ -40,6 +41,11 @@ const (
 	hClipPath
 	hSpeakAs
 	hContent
+	hReject   // generic, except that the idents in kws make the value invalid
+	hIdent    // a single identifier
+	hScheme   // color-scheme
+	hPosition // <position>, as object-position takes it
+	hTextIndent
 )
 
 const (
@@ -60,8 +66,8 @@ type handler struct {
 var (
 	handlers [len(propTable) + 1]handler
 
-	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll Prop
-	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                   Prop
+	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme Prop
+	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                 Prop
 )
 
 func init() {
@@ -86,8 +92,11 @@ func init() {
 	set("width height min-width min-height", handler{kind: hLength, flags: fAuto | fNonNeg, kws: "min-content max-content fit-content stretch"})
 	set("max-width max-height", handler{kind: hLength, flags: fNone | fNonNeg, kws: "min-content max-content fit-content stretch"})
 	set("outline-offset", handler{kind: hLength, flags: fNoPct, kws: "inset"})
-	set("text-indent", handler{kind: hLength})
-	set("letter-spacing word-spacing", handler{kind: hLength, flags: fNormal | fNoPct})
+	set("text-indent", handler{kind: hTextIndent})
+	set("letter-spacing", handler{kind: hLength, flags: fNormal | fNoPct})
+	// Text 4, word-spacing: a percentage is of the width of a space, so it
+	// stays a percentage in the computed value; letter-spacing takes lengths only.
+	set("word-spacing", handler{kind: hLength, flags: fNormal})
 	set("row-gap column-gap", handler{kind: hLength, flags: fNormal | fNonNeg})
 	set("outline-width border-top-width border-right-width border-bottom-width border-left-width column-rule-width", handler{kind: hBorderWidth})
 	set("text-shadow", handler{kind: hTextShadow})
@@ -123,13 +132,22 @@ func init() {
 	set("pointer-events", handler{kind: hKeyword, kws: "auto none visiblepainted visiblefill visiblestroke visible painted fill stroke all bounding-box"})
 	set("outline-style border-top-style border-right-style border-bottom-style border-left-style column-rule-style", handler{kind: hKeyword, kws: "none hidden dotted dashed solid double groove ridge inset outset"})
 	handlers[mustProp("outline-style")].kws = strings.Replace(handlers[mustProp("outline-style")].kws, " hidden", "", 1) + " auto"
-	set("text-transform", handler{kind: hGeneric})
+	// Chrome 156 takes the three case keywords alone: full-width and
+	// full-size-kana, alone or combined, are invalid there.
+	set("text-transform", handler{kind: hKeyword, kws: "none capitalize uppercase lowercase"})
+	// anchor-center is a value of align-self and justify-self only in Chrome 156.
+	set("align-items justify-items", handler{kind: hReject, kws: "anchor-center"})
+	// Page 3: auto or a custom identifier; a string is not one.
+	set("page", handler{kind: hIdent})
+	set("color-scheme", handler{kind: hScheme})
+	set("object-position", handler{kind: hPosition})
 	pColor, pFontSize, pFontWeight, pDisplay = mustProp("color"), mustProp("font-size"), mustProp("font-weight"), mustProp("display")
 	pFontFamily = mustProp("font-family")
 	pAnimationDelay, pAnimationDelayStart = mustProp("animation-delay"), mustProp("animation-delay-start")
 	pPosition, pFloat = mustProp("position"), mustProp("float")
 	pOverflowX, pOverflowY = mustProp("overflow-x"), mustProp("overflow-y")
 	pAll = mustProp("all")
+	pColorScheme = mustProp("color-scheme")
 	pOutlineColor, pOutlineStyle, pOutlineWidth = mustProp("outline-color"), mustProp("outline-style"), mustProp("outline-width")
 }
 
@@ -144,11 +162,109 @@ func (s *Style) lenCtx() *lenCtx {
 	if fs == 0 {
 		fs = s.ctx.defaultFS()
 	}
-	return &lenCtx{fontSize: fs, rootFontSize: rfs, viewW: s.ctx.viewW(), viewH: s.ctx.viewH()}
+	lc := &lenCtx{fontSize: fs, rootFontSize: rfs, viewW: s.ctx.viewW(), viewH: s.ctx.viewH()}
+	if s.ctx != nil && s.ctx.Metrics != nil {
+		st := s
+		if s.id == 0 {
+			st = s.parent // a font view measures the parent's font
+		}
+		ctx := s.ctx
+		lc.fm = func(root bool) [4]float64 { return measureFont(ctx, st, root) }
+	}
+	return lc
+}
+
+// measure asks the context's metrics hook for the font of the style, or of
+// its root element; a style that does not exist (the parent of the root) has
+// the initial font. Answers are kept per font, since many elements share one.
+func measureFont(c *Context, s *Style, root bool) [4]float64 {
+	families, weight, style, stretch := []string{"serif"}, 400.0, "normal", 100.0
+	st := s
+	if root && st != nil {
+		st = st.root
+	}
+	if st != nil {
+		families = splitFamilies(st.GetProp(pFontFamily))
+		weight = parseFloatPrefix(st.GetProp(pFontWeight), weight)
+		style = st.Get("font-style")
+		stretch = parseFloatPrefix(st.Get("font-stretch"), stretch)
+	}
+	key := strings.Join(families, "\x00") + "\x01" + fmtNum(weight) + "\x01" + style + "\x01" + fmtNum(stretch)
+	c.metricsMu.Lock()
+	if v, ok := c.metricsCache[key]; ok {
+		c.metricsMu.Unlock()
+		return v
+	}
+	c.metricsMu.Unlock()
+	v := c.Metrics(families, weight, style, stretch)
+	for i := range v {
+		if !(v[i] > 0) || math.IsInf(v[i], 0) {
+			v[i] = 0
+		}
+	}
+	c.metricsMu.Lock()
+	if c.metricsCache == nil {
+		c.metricsCache = map[string][4]float64{}
+	}
+	if len(c.metricsCache) < 1024 {
+		c.metricsCache[key] = v
+	}
+	c.metricsMu.Unlock()
+	return v
+}
+
+// splitFamilies lists the names of a computed font-family value, unquoted.
+func splitFamilies(v string) []string {
+	var out []string
+	for _, part := range splitTopLevelCommas(v) {
+		part = strings.TrimSpace(part)
+		if n := len(part); n >= 2 && (part[0] == '"' || part[0] == '\'') && part[n-1] == part[0] {
+			part = strings.NewReplacer("\\\"", "\"", "\\'", "'", "\\\\", "\\").Replace(part[1 : n-1])
+		}
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// splitTopLevelCommas splits at commas outside quotes.
+func splitTopLevelCommas(v string) []string {
+	var out []string
+	start, quote := 0, byte(0)
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == ',':
+			out = append(out, v[start:i])
+			start = i + 1
+		}
+	}
+	return append(out, v[start:])
+}
+
+// parseFloatPrefix reads the number at the start of s (a computed weight or a
+// stretch percentage), or returns def.
+func parseFloatPrefix(s string, def float64) float64 {
+	end := 0
+	for end < len(s) && (s[end] >= '0' && s[end] <= '9' || s[end] == '.' || s[end] == '-') {
+		end++
+	}
+	if f, err := strconv.ParseFloat(s[:end], 64); err == nil {
+		return f
+	}
+	return def
 }
 
 func (s *Style) colorCtx() *colorCtx {
-	return &colorCtx{math: mathCtx{len: s.lenCtx()}, dark: s.ctx.dark()}
+	return &colorCtx{math: mathCtx{len: s.lenCtx()}, dark: s.dark}
 }
 
 // computeValue turns a value (after substitution) into the serialized computed
@@ -164,7 +280,19 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 	}
 	switch h.kind {
 	case hKeyword:
-		return keywordValue(v, h.kws)
+		out, ok := keywordValue(v, h.kws)
+		if ok && out == "-internal-center" {
+			// An engine-internal keyword (browsers hide it from pages, this
+			// library takes it from any source): centred unless the parent
+			// aligns text some other way, as th is in the HTML rendering rules.
+			out = "center"
+			if s.parent != nil {
+				if pa := s.parent.GetProp(p); pa != "start" {
+					out = pa
+				}
+			}
+		}
+		return out, ok
 	case hColor:
 		c := v.cursor()
 		if h.flags&fAuto != 0 {
@@ -225,6 +353,24 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return speakAsValue(v)
 	case hContent:
 		return s.contentValue(v)
+	case hTextIndent:
+		return s.textIndentValue(v)
+	case hPosition:
+		return s.positionValue(v)
+	case hScheme:
+		str, _, ok := s.parseScheme(v)
+		return str, ok
+	case hReject:
+		if rejectsIdent(v, h.kws) {
+			return "", false
+		}
+	case hIdent:
+		c := v.cursor()
+		id, ok := c.ident()
+		if !ok || !c.done() {
+			return "", false
+		}
+		return css.SerializeIdent(id), true
 	case hInteger, hIntegerAuto:
 		return s.integerValue(v, h.kind == hIntegerAuto)
 	case hShadow, hTextShadow:
@@ -273,6 +419,16 @@ func peekIdent(c *cur) (string, bool) {
 	id, ok := c.ident()
 	c.i = save
 	return id, ok
+}
+
+// rejectsIdent reports whether a top-level identifier of the value is one of kws.
+func rejectsIdent(v value, kws string) bool {
+	for i := v.lo; i < v.hi; i++ {
+		if v.t.Kind(i) == css.Ident && identWord(kws, asciiLower(v.t.Value(i))) {
+			return true
+		}
+	}
+	return false
 }
 
 func keywordValue(v value, kws string) (string, bool) {
@@ -407,7 +563,9 @@ func (s *Style) lengthValue(v value, h handler) (string, bool) {
 	return lengthString(r), true
 }
 
-func (s *Style) borderWidth(p Prop, v value) (string, bool) {
+// borderWidthPx computes a border width as the cascade holds it: snapped to
+// whole pixels, before the width of a border without a style is dropped.
+func (s *Style) borderWidthPx(p Prop, v value) (float64, bool) {
 	c := v.cursor()
 	var px float64
 	if id, ok := peekIdent(c); ok {
@@ -420,15 +578,15 @@ func (s *Style) borderWidth(p Prop, v value) (string, bool) {
 		case "thick":
 			px = 5
 		default:
-			return "", false
+			return 0, false
 		}
 		if !c.done() {
-			return "", false
+			return 0, false
 		}
 	} else {
 		str, ok := s.lengthValue(v, handler{kind: hLength, flags: fNoPct | fNonNeg})
 		if !ok {
-			return "", false
+			return 0, false
 		}
 		px = parsePx(str)
 	}
@@ -437,17 +595,56 @@ func (s *Style) borderWidth(p Prop, v value) (string, bool) {
 	if px > 0 {
 		px = math.Max(1, math.Floor(px))
 	}
-	// A border with no style has no width (Backgrounds 3 §4.2). An outline's
-	// width does not depend on its style (UI 4, outline-width).
+	return px, true
+}
+
+// borderDrawn reports whether the border width property p has a style that
+// draws: a border with no style has no width (Backgrounds 3 §4.2). An
+// outline's width does not depend on its style (UI 4, outline-width).
+func (s *Style) borderDrawn(p Prop) bool {
 	name := p.Name()
 	if strings.HasSuffix(name, "-width") && p != pOutlineWidth {
 		if sp, ok := Lookup(name[:len(name)-5] + "style"); ok {
 			if st := s.GetProp(sp); st == "none" || st == "hidden" {
-				px = 0
+				return false
 			}
 		}
 	}
+	return true
+}
+
+func (s *Style) borderWidth(p Prop, v value) (string, bool) {
+	px, ok := s.borderWidthPx(p, v)
+	if !ok {
+		return "", false
+	}
+	if !s.borderDrawn(p) {
+		px = 0
+	}
 	return pxString(px), true
+}
+
+// inheritedBorderWidth is the width border-*-width: inherit takes. Browsers
+// pass on the width the parent specified, not the 0 that getComputedStyle
+// shows for a border without a style (Backgrounds 3 section 4.2 makes the
+// computed value 0 there, but inheritance copies the specified width). With
+// nothing specified up the tree it is medium.
+func (s *Style) inheritedBorderWidth(p Prop) string {
+	for st := s; st != nil; st = st.parent {
+		r := st.resolve(p)
+		if r.kind == resInherit {
+			continue
+		}
+		if r.kind == resValue {
+			if v, ok := st.effective(p, r.e); ok {
+				if px, ok := st.borderWidthPx(p, v); ok {
+					return pxString(px)
+				}
+			}
+		}
+		break
+	}
+	return "3px"
 }
 
 func parsePx(s string) float64 {
@@ -589,7 +786,7 @@ func (s *Style) fontSizeValue(v value) (float64, bool) {
 		}
 		return 0, false
 	}
-	m := mathCtx{len: s.lenCtx()}
+	m := mathCtx{len: s.fontView().lenCtx()}
 	m.len.fontSize = pfs
 	if c.kind() == css.Number && c.t.Number(c.i) == 0 {
 		c.i++
@@ -727,6 +924,8 @@ func (s *Style) fontStyleValue(v value) (string, bool) {
 	return "", false
 }
 
+const reservedFamilyStarts = "serif sans-serif cursive fantasy monospace system-ui ui-serif ui-sans-serif ui-monospace ui-rounded math emoji fangsong inherit initial unset revert revert-layer default"
+
 // fontFamilyValue validates a comma-separated family list and reports it with
 // unquoted names where they are valid identifier sequences and quoted
 // otherwise (CSSOM serialization of a font-family value).
@@ -756,6 +955,13 @@ func fontFamilyValue(v value) (string, bool) {
 				ok = false
 				return false
 			}
+		}
+		// Browsers refuse an unquoted name of several words that starts with
+		// a generic family or a CSS-wide keyword ("serif x"), though Fonts 4
+		// would read it as a family name.
+		if len(names) > 1 && identWord(reservedFamilyStarts, asciiLower(names[0])) {
+			ok = false
+			return false
 		}
 		parts = append(parts, strings.Join(names, " "))
 		return true
@@ -892,6 +1098,71 @@ func (s *Style) initFontSize() {
 	}
 }
 
+// parseScheme reads a color-scheme value: normal, or light, dark and other
+// identifiers in any order with only first or last (Color Adjust 1, section
+// 2). It returns the computed text, which puts only last as browsers do, and
+// whether the used scheme is dark: dark wins when it is listed and the host
+// prefers it or light is not listed too.
+func (s *Style) parseScheme(v value) (text string, dark, ok bool) {
+	var words []string
+	only, light, dk := false, false, false
+	for i := v.lo; i < v.hi; i++ {
+		switch v.t.Kind(i) {
+		case css.Whitespace:
+		case css.Ident:
+			id := asciiLower(v.t.Value(i))
+			switch id {
+			case "only":
+				if only {
+					return "", false, false
+				}
+				only = true
+				continue
+			case "normal", "initial", "inherit", "unset", "revert", "revert-layer", "default":
+				if id != "normal" || len(words) > 0 || only || i+1 != v.hi && v.t.SkipWS(i+1, v.hi) < v.hi {
+					return "", false, false
+				}
+				return "normal", false, true
+			case "light":
+				light = true
+			case "dark":
+				dk = true
+			}
+			words = append(words, id)
+		default:
+			return "", false, false
+		}
+	}
+	if len(words) == 0 {
+		return "", false, false
+	}
+	text = strings.Join(words, " ")
+	if only {
+		text += " only"
+	}
+	return text, dk && (!light || s.ctx.dark()), true
+}
+
+// initScheme resolves the used color scheme, which the system colors and
+// light-dark() follow; it is inherited.
+func (s *Style) initScheme() {
+	s.dark = false
+	if s.parent != nil {
+		s.dark = s.parent.dark
+	}
+	r := s.resolve(pColorScheme)
+	switch r.kind {
+	case resInitial:
+		s.dark = false
+	case resValue:
+		if v, ok := s.effective(pColorScheme, r.e); ok {
+			if _, d, ok := s.parseScheme(v); ok {
+				s.dark = d
+			}
+		}
+	}
+}
+
 // initColor resolves the computed color when the style is built.
 func (s *Style) initColor() {
 	if s.parent != nil {
@@ -917,10 +1188,10 @@ func (s *Style) initColor() {
 
 func (s *Style) systemColor(name string) Color {
 	tab := systemLight
-	if s.ctx.dark() {
+	if s.dark {
 		tab = systemDark
 	}
-	return rgb8(tab[name])
+	return rgba8(tab[name])
 }
 
 // initFontWeight resolves the computed font-weight when the style is built:
@@ -1093,4 +1364,107 @@ func (s *Style) shadowValue(v value, box bool) (string, bool) {
 		return "", false
 	}
 	return strings.Join(layers, ", "), true
+}
+
+// positionValue computes a <position> (Values 4 section 9.4) to the two
+// length-percentages browsers report: keywords become percentages, an offset
+// from the right or bottom edge becomes a calc() from 100%, and every length
+// is in px.
+func (s *Style) positionValue(v value) (string, bool) {
+	x, y, ok := positionPair(v)
+	if !ok {
+		return "", false
+	}
+	xs, ok := s.axisValue(x)
+	if !ok {
+		return "", false
+	}
+	ys, ok := s.axisValue(y)
+	if !ok {
+		return "", false
+	}
+	return xs + " " + ys, true
+}
+
+// axisValue computes one axis of a position: a keyword with an optional
+// offset, or a length-percentage.
+func (s *Style) axisValue(txt string) (string, bool) {
+	v, ok := textValue(txt)
+	if !ok {
+		return "", false
+	}
+	c := v.cursor()
+	if id, ok := peekIdent(c); ok {
+		c.ident()
+		kw := asciiLower(id)
+		if c.done() {
+			switch kw {
+			case "left", "top":
+				return "0%", true
+			case "center":
+				return "50%", true
+			case "right", "bottom":
+				return "100%", true
+			}
+			return "", false
+		}
+		r, ok, _ := s.numeric(c)
+		if !ok || !c.done() || r.opaque() || (r.kind != dkLen && !r.pctOnly()) {
+			return "", false
+		}
+		if kw == "left" || kw == "top" {
+			return lengthString(r), true
+		}
+		n := cv{kind: dkLen, v: -r.v, pct: 100 - r.pct, hasPct: true}
+		if r.v == 0 {
+			n.kind = dkNum
+		}
+		return lengthString(n), true
+	}
+	return s.lengthValue(v, handler{kind: hLength})
+}
+
+// textIndentValue computes text-indent (Text 3 section 9.1): a
+// length-percentage with hanging and each-line in either order, which
+// browsers report as the length, then hanging, then each-line.
+func (s *Style) textIndentValue(v value) (string, bool) {
+	var length string
+	hanging, each := false, false
+	have := false
+	for _, cp := range components(v) {
+		if v.t.Kind(cp[0]) == css.Ident {
+			switch asciiLower(v.t.Value(cp[0])) {
+			case "hanging":
+				if hanging {
+					return "", false
+				}
+				hanging = true
+				continue
+			case "each-line":
+				if each {
+					return "", false
+				}
+				each = true
+				continue
+			}
+		}
+		if have {
+			return "", false
+		}
+		str, ok := s.lengthValue(pieceValue(v, cp[0], cp[1]), handler{kind: hLength})
+		if !ok {
+			return "", false
+		}
+		length, have = str, true
+	}
+	if !have {
+		return "", false
+	}
+	if hanging {
+		length += " hanging"
+	}
+	if each {
+		length += " each-line"
+	}
+	return length, true
 }

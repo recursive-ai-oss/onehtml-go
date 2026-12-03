@@ -24,6 +24,16 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 	case selector.PseudoAnyLink, selector.PseudoLink:
 		// HTML, "Pseudo-classes": a and area elements that have an href.
 		return r.ns == HTML && (r.name == atom.A || d.atomString(r.name) == "area") && m.hasAttr(r, "href")
+	case selector.PseudoBorderAttr:
+		// HTML, "Rendering", tables: a border attribute whose value is not
+		// equivalent to zero. A value that does not parse as a number counts
+		// as a border of 1.
+		v, ok := m.attrStr(r, "border")
+		if !ok {
+			return false
+		}
+		digits, ok := nonNegativeInteger(v)
+		return !ok || digits != "0"
 	case selector.PseudoTarget:
 		return id == m.targetEl()
 	case selector.PseudoTargetWithin:

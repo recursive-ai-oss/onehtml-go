@@ -204,7 +204,7 @@ func (cc *colorCtx) parseColor(c *cur) (Color, bool) {
 			tab = systemDark
 		}
 		if v, ok := tab[name]; ok {
-			return rgb8(v), true
+			return rgba8(v), true
 		}
 		return Color{}, false
 	case css.Function:

@@ -169,6 +169,13 @@ func rgb8(v [3]uint8) Color {
 	return Color{Space: SRGB, C: [3]float64{float64(v[0]) / 255, float64(v[1]) / 255, float64(v[2]) / 255}, Alpha: 1, Legacy: true}
 }
 
+// rgba8 is rgb8 with an alpha byte.
+func rgba8(v [4]uint8) Color {
+	c := rgb8([3]uint8{v[0], v[1], v[2]})
+	c.Alpha = float64(v[3]) / 255
+	return c
+}
+
 // Transparent is rgba(0, 0, 0, 0).
 var Transparent = Color{Space: SRGB, Legacy: true}
 

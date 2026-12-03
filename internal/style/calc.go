@@ -55,10 +55,46 @@ type lenCtx struct {
 	// cap 0.7 em, the small, large and dynamic viewports are the viewport, and
 	// the container is the small viewport.
 	exRatio, capRatio, rootExRatio, rootCapRatio float64
-	smallW, smallH, largeW, largeH, dynW, dynH   float64
-	contW, contH                                 float64
-	vertical                                     bool // vertical writing mode: the inline axis is the height
-	cq                                           bool // container query units are measured (against contW and contH)
+	// fm measures the font of the element (or of the root element) when the
+	// caller supplied metrics: x-height, zero advance, cap height and
+	// ideographic advance in em, a zero meaning unknown.
+	fm                                         func(root bool) [4]float64
+	smallW, smallH, largeW, largeH, dynW, dynH float64
+	contW, contH                               float64
+	vertical                                   bool // vertical writing mode: the inline axis is the height
+	cq                                         bool // container query units are measured (against contW and contH)
+}
+
+// The font measurements a unit can ask for.
+const (
+	mEx = iota
+	mCh
+	mCap
+	mIc
+)
+
+// ratio is the size of a font-relative unit in em: the measurement of the
+// font when the caller gave metrics and knows it, else the estimate (Values 4
+// section 6.1.1: ex and ch are half an em when unknown).
+func (c *lenCtx) ratio(k int, root bool) float64 {
+	if c.fm != nil {
+		if v := c.fm(root)[k]; v > 0 {
+			return v
+		}
+	}
+	switch k {
+	case mEx, mCh:
+		if root {
+			return def(c.rootExRatio, 0.5)
+		}
+		return def(c.exRatio, 0.5)
+	case mCap:
+		if root {
+			return def(c.rootCapRatio, 0.7)
+		}
+		return def(c.capRatio, 0.7)
+	}
+	return 1
 }
 
 func def(v, d float64) float64 {
@@ -114,18 +150,22 @@ func (c *lenCtx) unit(u string) (kind dimKind, f float64, ok bool) {
 		return dkLen, c.fontSize, true
 	case "rem":
 		return dkLen, c.rootFontSize, true
-	case "ex", "ch":
-		return dkLen, c.fontSize * def(c.exRatio, 0.5), true
-	case "rex", "rch":
-		return dkLen, c.rootFontSize * def(c.rootExRatio, 0.5), true
+	case "ex":
+		return dkLen, c.fontSize * c.ratio(mEx, false), true
+	case "ch":
+		return dkLen, c.fontSize * c.ratio(mCh, false), true
+	case "rex":
+		return dkLen, c.rootFontSize * c.ratio(mEx, true), true
+	case "rch":
+		return dkLen, c.rootFontSize * c.ratio(mCh, true), true
 	case "cap":
-		return dkLen, c.fontSize * def(c.capRatio, 0.7), true
+		return dkLen, c.fontSize * c.ratio(mCap, false), true
 	case "rcap":
-		return dkLen, c.rootFontSize * def(c.rootCapRatio, 0.7), true
+		return dkLen, c.rootFontSize * c.ratio(mCap, true), true
 	case "ic":
-		return dkLen, c.fontSize, true
+		return dkLen, c.fontSize * c.ratio(mIc, false), true
 	case "ric":
-		return dkLen, c.rootFontSize, true
+		return dkLen, c.rootFontSize * c.ratio(mIc, true), true
 	case "lh":
 		if c.lineHeight > 0 {
 			return dkLen, c.lineHeight, true

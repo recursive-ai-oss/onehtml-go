@@ -20,6 +20,15 @@ type Context struct {
 	// Registered holds the @property registrations by name. It must not
 	// change once styles are computed from the context.
 	Registered map[string]*Registration
+	// Metrics measures a font for the ex, ch, cap and ic units: it gets the
+	// computed font-family list, weight, style and stretch, and returns the
+	// x-height, the advance of "0", the cap height and the advance of an
+	// ideograph, each in em, with 0 for what it does not know. Nil means no
+	// font is measured. It must be safe for concurrent use.
+	Metrics func(families []string, weight float64, style string, stretch float64) [4]float64
+
+	metricsMu    sync.Mutex
+	metricsCache map[string][4]float64
 
 	prepOnce sync.Once
 	names    []string // registered names, sorted
@@ -84,6 +93,7 @@ type Style struct {
 	// parent chain.
 	fontSize   float64
 	mono       bool // font-family is the generic monospace alone
+	dark       bool // the used color scheme is dark
 	fontWeight float64
 	color      Color
 
@@ -110,6 +120,7 @@ func Compute(ctx *Context, parent *Style, decls []*Declaration) *Style {
 	}
 	s.initCustoms()
 	s.initFontSize()
+	s.initScheme()
 	s.initColor()
 	s.initFontWeight()
 	s.GetProp(pDisplay) // cached now so a child never recurses up the tree for it
@@ -349,6 +360,18 @@ func (s *Style) GetProp(p Prop) string {
 			}
 		}
 		r := st.resolve(p)
+		if r.kind == resInherit && st.parent != nil && handlers[p].kind == hBorderWidth && p != pOutlineWidth {
+			// Inheriting a border width takes the parent's width before it is
+			// dropped for want of a style; the child's own style decides again.
+			out = "3px"
+			if st.parent != nil {
+				out = st.parent.inheritedBorderWidth(p)
+			}
+			if !st.borderDrawn(p) {
+				out = "0px"
+			}
+			break
+		}
 		if r.kind == resInherit && st.parent != nil {
 			walked = append(walked, st)
 			st = st.parent

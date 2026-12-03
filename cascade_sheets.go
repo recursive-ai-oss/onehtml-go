@@ -110,6 +110,7 @@ type styleConfig struct {
 	resolver  StylesheetResolver
 	userSheet []string
 	noUA      bool
+	metrics   FontMetricsFunc
 }
 
 // StylesheetResolver gives the bytes of the style sheet at an absolute URL, or

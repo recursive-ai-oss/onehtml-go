@@ -215,6 +215,10 @@ type Options struct {
 	// not in the map is a syntax error, as is any named prefix when the map is nil.
 	Namespaces map[string]string
 
+	// Internal admits the pseudo-classes only the library's own style sheets
+	// use.
+	Internal bool
+
 	// Limits. Zero selects the default; each is checked before the work it guards.
 	MaxInput     int // source bytes; default 65536
 	MaxNesting   int // nesting of :is, :where, :not, :has, :nth-… of, ::slotted; default 16
