@@ -973,7 +973,8 @@ func coveredBy(out []longval) map[Prop]bool {
 // [lo, hi) the way browsers do (Easing Functions 1 and 2, serialization):
 // step-start and step-end are steps(1, start) and steps(1), a steps() with
 // the default jump leaves it out and "end" and "start" are the jump terms'
-// short forms, and linear() lists every stop with its input.
+// short forms (jump-start, jump-none and jump-both are kept as written, jump-end
+// is the default), and linear() lists every stop with its input.
 func (s *Style) canonEasing(t *css.Tokens, lo, hi int) string {
 	c := &cur{t: t, i: lo, hi: hi}
 	c.ws()
@@ -1011,9 +1012,7 @@ func (s *Style) canonEasing(t *css.Tokens, lo, hi int) string {
 		if in.comma() {
 			id, _ := in.ident()
 			switch asciiLower(id) {
-			case "start", "jump-start":
-				return "steps(" + n + ", start)"
-			case "jump-none", "jump-both":
+			case "start", "jump-start", "jump-none", "jump-both":
 				return "steps(" + n + ", " + asciiLower(id) + ")"
 			}
 		}

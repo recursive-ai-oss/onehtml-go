@@ -4,6 +4,37 @@ All notable changes to this library are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `ComputedStyle.SpecifiedDisplay`: the element's `display` as declared, in the
+  short form `Get` uses, before blockification. A float, an absolutely
+  positioned element, the root element and a flex or grid item compute to a
+  block-level `display` (CSS Display 3 section 2.7), so `Get("display")` on a
+  float declared `inline-flex` reads `flex`; `SpecifiedDisplay` still reads
+  `inline-flex`, which tells a caller the inner display type.
+
+### Fixed
+
+- `steps()` keeps `jump-start`, `jump-none` and `jump-both` as written when
+  serialized (`steps(2, jump-start)`, no longer `steps(2, start)`); `jump-end`
+  and `end` still read as `steps(2)`.
+- `object-position` takes a unitless `0` as the offset in its three- and
+  four-value forms (`top 0 right 1px` is `calc(100% - 1px) 0px`, no longer
+  refused and reset to `50% 50%`).
+- The `background-*` longhand lists (`background-position-x` and `-y`, `-size`,
+  `-repeat`, `-clip`, `-origin`, `-attachment`, `-blend-mode`) read back as long
+  as the `background-image` list: a longer list is cut, and a shorter one repeats
+  from its start (`background-position: left, right` with one image reads `0%`
+  for `background-position-x`).
+
+### Notes
+
+- The initial `font-family` stays `serif`. Browsers take it from the platform's
+  default font settings, so it is not fixed by a standard; callers that need
+  another default set `font-family` on the root.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added

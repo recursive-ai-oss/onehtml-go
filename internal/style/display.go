@@ -19,7 +19,38 @@ var displayLegacy = map[string][2]string{
 	"inline-flex": {"inline", "flex"}, "inline-grid": {"inline", "grid"},
 }
 
+// displayValue computes display including blockification.
 func (s *Style) displayValue(v value) (string, bool) {
+	d, ok := s.displaySpecified(v)
+	if !ok {
+		return "", false
+	}
+	return s.blockify(d), true
+}
+
+// SpecifiedDisplay is the element's display as declared, in the short form
+// the computed value uses, before blockification (Display 3 section 2.7): an
+// inline-flex float reads "inline-flex" where the computed value is "flex".
+func (s *Style) SpecifiedDisplay() string {
+	r := s.resolve(pDisplay)
+	switch r.kind {
+	case resValue:
+		if v, ok := s.effective(pDisplay, r.e); ok {
+			if d, ok := s.displaySpecified(v); ok {
+				return d
+			}
+		}
+	case resInherit:
+		if s.parent != nil {
+			return s.parent.GetProp(pDisplay)
+		}
+	}
+	return s.initialString(pDisplay)
+}
+
+// displaySpecified parses a display value into its short form, without
+// blockifying it.
+func (s *Style) displaySpecified(v value) (string, bool) {
 	c := v.cursor()
 	var words []string
 	for !c.done() {
@@ -38,13 +69,13 @@ func (s *Style) displayValue(v value) (string, bool) {
 	if len(words) == 1 {
 		w := words[0]
 		if displaySingles[w] {
-			return s.blockify(w), true
+			return w, true
 		}
 		if l, ok := displayLegacy[w]; ok {
-			return s.blockify(shortDisplay(l[0], l[1], false)), true
+			return shortDisplay(l[0], l[1], false), true
 		}
 		if w == "list-item" {
-			return s.blockify("list-item"), true
+			return "list-item", true
 		}
 	}
 	outside, inside, list := "", "", false
@@ -81,7 +112,7 @@ func (s *Style) displayValue(v value) (string, bool) {
 	if inside == "" {
 		inside = "flow"
 	}
-	return s.blockify(shortDisplay(outside, inside, list)), true
+	return shortDisplay(outside, inside, list), true
 }
 
 func shortDisplay(outside, inside string, list bool) string {

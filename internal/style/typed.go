@@ -69,8 +69,8 @@ type handler struct {
 var (
 	handlers [len(propTable) + 1]handler
 
-	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme, pLineHeight Prop
-	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                              Prop
+	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme, pLineHeight, pBackgroundImage Prop
+	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                                                Prop
 )
 
 func init() {
@@ -151,6 +151,7 @@ func init() {
 	pColor, pFontSize, pFontWeight, pDisplay = mustProp("color"), mustProp("font-size"), mustProp("font-weight"), mustProp("display")
 	pFontFamily = mustProp("font-family")
 	pLineHeight = mustProp("line-height")
+	pBackgroundImage = mustProp("background-image")
 	pAnimationDelay, pAnimationDelayStart = mustProp("animation-delay"), mustProp("animation-delay-start")
 	pPosition, pFloat = mustProp("position"), mustProp("float")
 	pOverflowX, pOverflowY = mustProp("overflow-x"), mustProp("overflow-y")
@@ -1574,7 +1575,16 @@ func (s *Style) axisValue(txt string) (string, bool) {
 			}
 			return "", false
 		}
-		r, ok, _ := s.numeric(c)
+		var r cv
+		var ok bool
+		c.ws()
+		if c.kind() == css.Number && c.t.Number(c.i) == 0 {
+			// A bare 0 is a length (Values 4 section 6.1).
+			c.i++
+			r, ok = cv{kind: dkLen}, true
+		} else {
+			r, ok, _ = s.numeric(c)
+		}
 		if !ok || !c.done() || r.opaque() || (r.kind != dkLen && !r.pctOnly()) {
 			return "", false
 		}

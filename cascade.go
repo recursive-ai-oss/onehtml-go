@@ -462,6 +462,22 @@ func (c *ComputedStyle) Get(name string) string {
 	return c.st.Get(name)
 }
 
+// SpecifiedDisplay returns the element's display as declared, in the short form
+// [ComputedStyle.Get] uses ("inline-flex", "table-cell", "block"), before the
+// blockification a float, an absolutely positioned element, the root element or
+// a flex or grid item gets (CSS Display 3 section 2.7). Get("display") reports
+// the blockified value, so a float declared inline-flex reads "flex" there and
+// "inline-flex" here, which is what a consumer needs to know its inner display
+// type (flex, grid, table, flow-root, ...). Without any of those conditions
+// the two agree. An inherited display is the parent's computed value, as the
+// CSS-wide keyword defines it. A nil or zero ComputedStyle gives "".
+func (c *ComputedStyle) SpecifiedDisplay() string {
+	if c == nil || c.st == nil {
+		return ""
+	}
+	return c.st.SpecifiedDisplay()
+}
+
 // CustomNames returns the names of the custom properties that have a value,
 // sorted.
 func (c *ComputedStyle) CustomNames() []string {

@@ -318,6 +318,14 @@ func (s *Style) Get(name string) string {
 func (s *Style) GetProp(p Prop) string {
 	wm, rtl := s.mode()
 	p = physical(p, wm, rtl)
+	if bgLayerProps[p] {
+		return fitLayers(s.getProp(p), s.getProp(pBackgroundImage))
+	}
+	return s.getProp(p)
+}
+
+// getProp computes a property's value without cutting layer lists.
+func (s *Style) getProp(p Prop) string {
 	s.mu.Lock()
 	if v, ok := s.cache[p]; ok {
 		s.mu.Unlock()
