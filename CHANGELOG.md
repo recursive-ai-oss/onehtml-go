@@ -4,7 +4,7 @@ All notable changes to this library are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-03
 
 ### Added
 
@@ -31,6 +31,16 @@ follows [Semantic Versioning](https://semver.org/).
   computed-value time (a `var()` that does not fit the property, a shorthand
   that does not expand after substitution, a custom property that refers to
   nothing or does not fit its registered syntax), with their source.
+
+### Changed
+
+- Several computed values now read back in the forms browsers report, so code
+  that compared serialized values from 1.0.0 sees new strings: multi-word
+  `font-family` names are quoted, `font-stretch` is a percentage, a numeric
+  `line-height` reads as px through `Get` (descendants still inherit the
+  number), animation times are in seconds, `object-position` and
+  `background-position-x`/`-y` keywords become percentages, and px lengths are
+  written with six significant digits. Details under Fixed.
 
 ### Fixed
 
