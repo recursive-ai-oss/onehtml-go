@@ -49,6 +49,9 @@ func init() {
 			specLonghands[propTable[i].name] = propTable[i].longhands
 		}
 		switch propTable[i].name {
+		case "column-width":
+			// Multicol 1 gives auto; the generated row carries no value.
+			propTable[i].initial = "auto"
 		case "text-align":
 			propTable[i].longhands = ""
 			propTable[i].kws = "start end left right center justify match-parent justify-all"

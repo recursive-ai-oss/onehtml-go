@@ -43,6 +43,9 @@ func hints(n Node, add func(prop, val string)) {
 	case "table", "thead", "tbody", "tfoot", "tr", "td", "th", "marquee":
 		color("bgcolor", "background-color")
 	}
+	if name == "table" {
+		tableBorderHints(n, add)
+	}
 	switch name {
 	case "font":
 		color("color", "color")
@@ -81,6 +84,45 @@ func hints(n Node, add func(prop, val string)) {
 			}
 		}
 	}
+}
+
+// tableBorderHints maps a table's border attribute to the four border widths:
+// a non-negative integer in pixels, or 1px when the attribute is present and
+// does not parse (HTML, "Rendering", tables). The border styles come from the
+// user agent sheet.
+func tableBorderHints(n Node, add func(prop, val string)) {
+	v, ok := n.Get("border")
+	if !ok {
+		return
+	}
+	w := "1px"
+	if digits, ok := nonNegativeInteger(v); ok {
+		w = digits + "px"
+	}
+	for _, side := range [4]string{"top", "right", "bottom", "left"} {
+		add("border-"+side+"-width", w)
+	}
+}
+
+// nonNegativeInteger is the rules for parsing non-negative integers (HTML,
+// "Common microsyntaxes"): leading white space, an optional plus sign, then
+// ASCII digits; anything after the digits is ignored. It returns the digits
+// without leading zeros.
+func nonNegativeInteger(s string) (string, bool) {
+	s = strings.TrimLeft(s, " \t\n\f\r")
+	s = strings.TrimPrefix(s, "+")
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return "", false
+	}
+	d := strings.TrimLeft(s[:i], "0")
+	if d == "" {
+		d = "0"
+	}
+	return d, true
 }
 
 // dimensionValue is the "rules for parsing dimension values", reduced to the

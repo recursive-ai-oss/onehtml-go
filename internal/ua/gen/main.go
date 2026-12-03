@@ -20,6 +20,11 @@ import (
 	"strings"
 )
 
+// nonZeroBorder narrows table[border] to a border attribute that is not
+// zero-valued. A value such as "05" is still read as zero here; the attribute
+// selector grammar cannot parse integers.
+const nonZeroBorder = `:not([border^="0"]):not([border^="+0"])`
+
 func main() {
 	in := flag.String("in", "rendering.html", "the saved page")
 	out := flag.String("out", "ua_gen.go", "output file")
@@ -45,6 +50,15 @@ func main() {
 		if i := strings.LastIndex(lead, "</pre>"); i >= 0 {
 			lead = lead[i:]
 		}
+		if strings.Contains(lead, "ISO-8859-8") {
+			// Only for documents in that encoding; no other browser-compatible
+			// default applies, so it is not part of the default sheet.
+			continue
+		}
+		// "Only if border is not equivalent to zero": the border attribute
+		// parses as a non-negative integer, and a value that reads as zero
+		// ("0", "00", "+0", "0px") turns the rules off.
+		text = strings.ReplaceAll(text, "table[border]", "table[border]"+nonZeroBorder)
 		if strings.Contains(lead, "quirks-mode") && strings.Contains(lead, "the following rules are also") {
 			quirks.WriteString(text + "\n\n")
 			nq++

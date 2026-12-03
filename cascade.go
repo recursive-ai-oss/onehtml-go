@@ -260,7 +260,7 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 		inline: map[string][]*style.Declaration{},
 		hints:  map[string]*style.Declaration{},
 	}
-	e.table = style.NewTable(&style.Context{ViewportWidth: ctx.ViewportWidth, ViewportHeight: ctx.ViewportHeight, DarkScheme: ctx.DarkScheme})
+	e.table = style.NewTable(&style.Context{ViewportWidth: ctx.ViewportWidth, ViewportHeight: ctx.ViewportHeight, DarkScheme: ctx.DarkScheme, Registered: g.registered})
 	for _, rs := range []*ruleSet{g.ua, g.quirks, g.user, g.author} {
 		if rs != nil {
 			e.sets = append(e.sets, rs)

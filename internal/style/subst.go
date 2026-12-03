@@ -426,8 +426,10 @@ func (s *Style) effective(p Prop, e *hentry) (value, bool) {
 	if !ok {
 		return value{}, false
 	}
+	wm, rtl := s.mode()
 	for _, l := range exp {
-		if l.p == p {
+		// The entry is filed under the physical property of a logical longhand.
+		if physical(l.p, wm, rtl) == p {
 			if l.v.kw != wideNone {
 				return value{}, false
 			}

@@ -17,6 +17,13 @@ type Context struct {
 	ViewportWidth, ViewportHeight float64
 	DefaultFontSize               float64
 	DarkScheme                    bool
+	// Registered holds the @property registrations by name. It must not
+	// change once styles are computed from the context.
+	Registered map[string]*Registration
+
+	prepOnce sync.Once
+	names    []string // registered names, sorted
+	noInh    []string // those that do not inherit
 }
 
 func (c *Context) viewW() float64 {
@@ -68,11 +75,15 @@ type Style struct {
 	lastCustom map[string]int32
 
 	customs *customSet
+	// badCustom names registered custom properties whose declared value
+	// did not match their syntax.
+	badCustom map[string]bool
 	// fontSize is the computed font-size in px and color the computed color,
 	// resolved when the style is built: em units and currentcolor need them
 	// everywhere, and holding them here keeps inheritance from walking the
 	// parent chain.
 	fontSize   float64
+	mono       bool // font-family is the generic monospace alone
 	fontWeight float64
 	color      Color
 
@@ -93,6 +104,7 @@ func Compute(ctx *Context, parent *Style, decls []*Declaration) *Style {
 		s.root = s
 	}
 	s.setMode(modeOf(parent, decls))
+	s.fontSize = s.parentFontSize() // registered lengths in em resolve against it until the real size is known
 	for _, d := range decls {
 		s.add(d)
 	}
@@ -286,6 +298,30 @@ func (s *Style) GetProp(p Prop) string {
 	}
 	s.mu.Unlock()
 	var out string
+	if p == pFontSize {
+		// Resolved when the style was built, with the monospace basis in it.
+		out = pxString(s.fontSize)
+		s.mu.Lock()
+		if s.cache == nil {
+			s.cache = make(map[Prop]string, 8)
+		}
+		s.cache[p] = out
+		s.mu.Unlock()
+		return out
+	}
+	if p == pAnimationDelay {
+		// Browsers have animation-delay as a longhand holding the delay list;
+		// here it is a shorthand of the start and end delays, and the list is
+		// the start delays.
+		out = s.GetProp(pAnimationDelayStart)
+		s.mu.Lock()
+		if s.cache == nil {
+			s.cache = make(map[Prop]string, 8)
+		}
+		s.cache[p] = out
+		s.mu.Unlock()
+		return out
+	}
 	if p.IsShorthand() {
 		out = s.shorthandString(p)
 		s.mu.Lock()

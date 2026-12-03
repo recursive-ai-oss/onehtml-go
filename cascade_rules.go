@@ -475,8 +475,13 @@ func (b *builder) atRule(n int, name string, parent *selector.List, layer *layer
 			b.keyframes(n, name == "-webkit-keyframes", layer)
 		}
 		return
+	case "property":
+		if parent == nil {
+			b.g.registerProperty(sh, n)
+		}
+		return
 	default:
-		return // @font-face, @page, @property and the like do not style elements
+		return // @font-face, @page and the like do not style elements
 	}
 	if sh.Nodes[n].Block == css.None {
 		return

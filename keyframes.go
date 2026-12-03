@@ -50,6 +50,8 @@ type KeyframeBlock struct {
 	Declarations []KeyframeDeclaration
 
 	decls []*style.Declaration
+	// customs are the block's custom property declarations.
+	customs []*style.Declaration
 }
 
 // KeyframeDeclaration is one declaration of a keyframe block.
@@ -182,7 +184,13 @@ func keyframeSelectors(t *css.Tokens, sh *css.Sheet, n int) ([]float64, bool) {
 func (b *KeyframeBlock) addDeclaration(sh *css.Sheet, d int) {
 	name := css.ASCIILower(sh.NodeName(d))
 	dec, ok := style.FromNode(sh, d)
-	if !ok || dec.Important || dec.Custom != "" {
+	if ok && !dec.Important && dec.Custom != "" {
+		// Kept apart: only a registered custom property can animate, and
+		// which ones are registered is known when an element resolves.
+		b.customs = append(b.customs, dec)
+		return
+	}
+	if !ok || dec.Important {
 		return
 	}
 	switch name {
@@ -229,6 +237,9 @@ func (r *KeyframesRule) signature() string {
 			sb.WriteString(d.Property)
 			sb.WriteString(":")
 			sb.WriteString(d.Value)
+		}
+		for _, d := range b.customs {
+			sb.WriteString("|" + d.Name() + ":" + d.Text())
 		}
 		sb.WriteString("]")
 	}

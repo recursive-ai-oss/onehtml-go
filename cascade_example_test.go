@@ -95,3 +95,25 @@ func ExampleStyles_MatchedRules() {
 	// "p" layer="base" specificity={0 0 1} color:red
 	// "p.k" layer="" specificity={0 1 1} color:blue margin:0!
 }
+
+func ExampleStyles_Registrations() {
+	doc, _ := onehtml.Parse(strings.NewReader(`<!DOCTYPE html>
+<style>
+  @property --gap { syntax: "<length>"; inherits: false; initial-value: 4px }
+  .box { margin-left: var(--gap) }
+  .wide { --gap: calc(2px + 1em) }
+</style>
+<div class=box id=a><p class="box wide" id=b>`))
+	styles := doc.Style()
+	for _, r := range styles.Registrations() {
+		fmt.Printf("%s %s inherits=%v initial=%s\n", r.Name, r.Syntax, r.Inherits, r.InitialValue)
+	}
+	for _, id := range []string{"a", "b"} {
+		cs := styles.ComputedStyle(doc.ElementByID(id))
+		fmt.Println(id, cs.Get("--gap"), cs.Get("margin-left"))
+	}
+	// Output:
+	// --gap <length> inherits=false initial=4px
+	// a 4px 4px
+	// b 18px 18px
+}

@@ -4,6 +4,56 @@ All notable changes to this library are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `Styles.Registrations` and `PropertyRegistration`: the document's `@property`
+  rules (CSS Properties and Values API 1). A registered custom property now takes
+  its initial value when nothing sets it, does not inherit when `inherits` is
+  false, and has a value that does not match its syntax treated as unset; a
+  matching value is computed to its canonical form (`calc(1px + 2px)` is `3px`).
+  `ResolveAnimations` reports a registered custom property that a keyframe sets,
+  so a caller can interpolate it by its syntax.
+- `font` takes the system font keywords (`caption`, `icon`, `menu`,
+  `message-box`, `small-caption`, `status-bar`), as a 13.333px `system-ui` font.
+- The `table` element's `border` attribute sets the four border widths (1px when
+  the value does not parse).
+
+### Fixed
+
+- Media features with a length now match in `vw`, `vh`, `vmin`, `vmax` (and the
+  small, large and dynamic forms) and with `calc()`, `min()`, `max()` and
+  `clamp()`, including on the left of a range: `(min-width: 50vw)`,
+  `(min-width: calc(400px + 400px))`.
+- `width: calc(50% - 10px)` no longer drops the length term of a sum with a
+  percentage in a non-negative property.
+- The default style sheet no longer sets `unicode-bidi: bidi-override` on every
+  element: that block applies to ISO-8859-8 documents only. Block elements are `isolate`
+  and `bdo` is `isolate-override`, as the HTML Standard's rules say.
+- The default style sheet's table rules apply "only if border is not equivalent
+  to zero": cells of `table[border=0]` no longer get a 1px inset border.
+- Medium `monospace` is 13px: a font family list that is the generic `monospace`
+  alone uses the fixed default size (`pre`, `code`, `kbd`, `samp`, `tt`), with the
+  keyword scale of that size, and `em`, `larger`, `smaller` and inheritance
+  under a parent that is not monospace start from the parent's size scaled to
+  it. `ui-monospace`, named families and lists with other families keep 16px.
+- `columns`, `grid-area`, `grid-row` and `grid-column` set their longhands.
+  `place-content`, `place-items` and `place-self` keep `safe` and `unsafe`.
+  `font-variant` and `font-synthesis` are expanded, and `font` resets the
+  `font-variant-*` longhands instead of inheriting them. `column-width` has the
+  initial value `auto`.
+- `var()` in `padding-inline`, `padding-block`, `margin-inline`, `margin-block`,
+  `inset-inline`, `inset-block` and the `border-inline-*` and `border-block-*`
+  shorthands now substitutes into the physical longhands.
+- A quoted `url('...')` in the `background` shorthand (a data: URL included)
+  no longer makes `background-image` compute to `none`.
+- `animation-delay` reads back the delay list, also when set through the
+  `animation` shorthand.
+- In `ResolveAnimations`, `box-shadow` is one animated property (not its
+  `box-shadow-*` longhands) and `font-stretch` keeps that name (not `font-width`).
+- The default style sheet is regenerated from the current HTML Standard text.
+
 ## [1.0.0] - 2026-12-02
 
 First release.

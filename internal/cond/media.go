@@ -305,7 +305,7 @@ func (p *mp) inner(lo, hi int) tri {
 		return triUnknown
 	}
 	// A nested condition starts with "not" or another parenthesis.
-	if k := p.t.Kind(a); k == css.LParen || k == css.Function || (k == css.Ident && p.t.ValueEquals(a, "not")) {
+	if k := p.t.Kind(a); k == css.LParen || (k == css.Function && !isMathFunction(p.t.Value(a))) || (k == css.Ident && p.t.ValueEquals(a, "not")) {
 		sub := &mp{t: p.t, i: a, hi: b, env: p.env, depth: p.depth + 1}
 		v, ok := sub.condition()
 		if ok && sub.done() {
@@ -472,7 +472,7 @@ type value struct {
 
 // parseValue reads one media feature value of the kind the feature takes,
 // from tokens [lo, hi) trimmed of whitespace.
-func parseValue(t *css.Tokens, lo, hi int, f feature) value {
+func parseValue(t *css.Tokens, lo, hi int, f feature, env *Env) value {
 	lo, hi = t.TrimWS(lo, hi)
 	if lo >= hi {
 		return value{}
@@ -508,17 +508,8 @@ func parseValue(t *css.Tokens, lo, hi int, f feature) value {
 		return value{}
 	}
 	// A length.
-	if hi == lo+1 {
-		switch t.Kind(lo) {
-		case css.Number:
-			if t.Number(lo) == 0 {
-				return value{num: 0, ok: true, isNum: true}
-			}
-		case css.Dimension:
-			if px, ok := lengthPx(t.Number(lo), t.Unit(lo)); ok {
-				return value{num: px, ok: true, isNum: true}
-			}
-		}
+	if px, ok := mediaLength(t, lo, hi, env); ok {
+		return value{num: px, ok: true, isNum: true}
 	}
 	return value{}
 }
@@ -641,7 +632,7 @@ func evalPlain(t *css.Tokens, lo, hi int, env *Env) tri {
 	if !ok {
 		return triUnknown
 	}
-	v := parseValue(t, j+1, hi, f)
+	v := parseValue(t, j+1, hi, f, env)
 	if !v.ok {
 		return triUnknown
 	}
@@ -754,7 +745,7 @@ func evalRange(t *css.Tokens, lo, hi int, env *Env) tri {
 			other = parts[k+1]
 			left = false
 		}
-		v := parseValue(t, other.lo, other.hi, f)
+		v := parseValue(t, other.lo, other.hi, f, env)
 		if !v.ok {
 			return triUnknown
 		}

@@ -56,3 +56,24 @@ func (t *Table) Compute(parent *Style, decls []*Declaration) *Style {
 	t.m[string(key)] = s
 	return s
 }
+
+// Registered returns the table's @property registrations, sorted by name.
+func (t *Table) Registered() []*Registration {
+	if t.ctx == nil {
+		return nil
+	}
+	t.ctx.prep()
+	out := make([]*Registration, len(t.ctx.names))
+	for i, n := range t.ctx.names {
+		out[i] = t.ctx.Registered[n]
+	}
+	return out
+}
+
+// Registration returns the registration of a custom property, or nil.
+func (t *Table) Registration(name string) *Registration {
+	if t.ctx == nil {
+		return nil
+	}
+	return t.ctx.Registered[name]
+}

@@ -123,8 +123,10 @@ type Longhand struct {
 // order. A CSS-wide keyword gives every longhand that keyword. Shorthands
 // with a grammar here: the box-edge shorthands (margin, padding, inset,
 // border-color and the like), border and its sides, outline, column-rule,
-// text-decoration, list-style, font, background, transition, animation and
-// the two-longhand pairs; for the others the status is [ExpandUnsupported].
+// text-decoration, list-style, font (with the system font keywords),
+// font-variant, font-synthesis, background, transition, animation, columns,
+// grid-area, grid-row, grid-column and the two-longhand pairs including
+// place-content, place-items and place-self; for the others the status is [ExpandUnsupported].
 //
 // The longhands are nil unless the status is [ExpandDone]. Input over 16 MiB
 // is [ExpandInvalid].

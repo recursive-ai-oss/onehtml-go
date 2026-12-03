@@ -212,9 +212,14 @@ func (s *Styles) resolveRule(el elementStyle, rule *kfRule, timing, comp string)
 		if b.Composition != "" {
 			k.comp = b.Composition
 		}
+		for _, d := range b.customs {
+			if s.eng.table.Registration(d.Custom) != nil {
+				k.src[d.Custom] = kfSource{d: d}
+			}
+		}
 		for _, d := range b.decls {
-			for _, leaf := range d.Leaves() {
-				k.src[physicalProperty(leaf.Name(), wm, dir)] = kfSource{d, leaf}
+			for _, leaf := range d.AnimationLeaves() {
+				k.src[physicalProperty(leaf.AnimationName(), wm, dir)] = kfSource{d, leaf}
 			}
 		}
 	}
@@ -269,6 +274,15 @@ func (s *Styles) resolveRule(el elementStyle, rule *kfRule, timing, comp string)
 		for _, p := range res.AnimatedProperties {
 			if src, ok := k.src[p]; ok {
 				st := styleOf(src.d)
+				if src.d.Custom != "" {
+					// A registered custom property reports its computed value.
+					if st.CustomInvalid(p) {
+						rk.Values = append(rk.Values, KeyframeValue{Property: p, Value: "unset", Invalid: true})
+					} else {
+						rk.Values = append(rk.Values, KeyframeValue{Property: p, Value: st.Custom(p)})
+					}
+					continue
+				}
 				text, invalid, ok := st.SpecifiedValue(src.leaf)
 				switch {
 				case invalid:
@@ -293,6 +307,9 @@ func (s *Styles) resolveRule(el elementStyle, rule *kfRule, timing, comp string)
 // under a writing mode and direction (CSS Logical Properties 1, section 4);
 // other properties map to themselves.
 func physicalProperty(name, wm, dir string) string {
+	if strings.HasPrefix(name, "--") {
+		return name
+	}
 	if !strings.Contains(name, "inline") && !strings.Contains(name, "block") &&
 		!(strings.HasPrefix(name, "border-start-") || strings.HasPrefix(name, "border-end-")) {
 		return name

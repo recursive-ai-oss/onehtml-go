@@ -60,8 +60,8 @@ type handler struct {
 var (
 	handlers [len(propTable) + 1]handler
 
-	pColor, pFontSize, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll Prop
-	pOutlineColor, pOutlineStyle, pOutlineWidth                                               Prop
+	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll Prop
+	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                   Prop
 )
 
 func init() {
@@ -125,6 +125,8 @@ func init() {
 	handlers[mustProp("outline-style")].kws = strings.Replace(handlers[mustProp("outline-style")].kws, " hidden", "", 1) + " auto"
 	set("text-transform", handler{kind: hGeneric})
 	pColor, pFontSize, pFontWeight, pDisplay = mustProp("color"), mustProp("font-size"), mustProp("font-weight"), mustProp("display")
+	pFontFamily = mustProp("font-family")
+	pAnimationDelay, pAnimationDelayStart = mustProp("animation-delay"), mustProp("animation-delay-start")
 	pPosition, pFloat = mustProp("position"), mustProp("float")
 	pOverflowX, pOverflowY = mustProp("overflow-x"), mustProp("overflow-y")
 	pAll = mustProp("all")
@@ -393,10 +395,12 @@ func (s *Style) lengthValue(v value, h handler) (string, bool) {
 		if !isFn && (r.v < 0 || r.pct < 0) {
 			return "", false
 		}
-		if r.v < 0 {
+		// A sum of a length and a percentage cannot be clamped term by
+		// term: its sign is known only when the percentage resolves.
+		if r.v < 0 && (!r.hasPct || r.pct == 0) {
 			r.v = 0
 		}
-		if r.pct < 0 {
+		if r.pct < 0 && r.v == 0 {
 			r.pct = 0
 		}
 	}
@@ -499,8 +503,53 @@ func (s *Style) opacityValue(v value) (string, bool) {
 	return fmtNum(math.Max(0, math.Min(1, x))), true
 }
 
+// fontSizeKeywordsMono is the keyword scale when the font family is the generic
+// monospace alone: the default fixed size is 13px against 16px (HTML,
+// "Rendering"; Fonts 4 section 2.5 leaves the table to the user agent). The
+// values are the ones Chrome's scale gives for a 13px medium.
+var fontSizeKeywordsMono = map[string]float64{
+	"xx-small": 9, "x-small": 10, "small": 12, "medium": 13, "large": 16, "x-large": 20, "xx-large": 26, "xxx-large": 39,
+}
+
+// monoRatio is the fixed default font size over the standard one (13px / 16px).
+const monoRatio = 13.0 / 16.0
+
 var fontSizeKeywords = map[string]float64{
 	"xx-small": 9, "x-small": 10, "small": 13, "medium": 16, "large": 18, "x-large": 24, "xx-large": 32, "xxx-large": 48,
+}
+
+// monospaceOnly reports whether the computed font-family is the generic
+// monospace by itself. Only then does the fixed default font size apply: a
+// list that has anything else in it, ui-monospace or a named family keeps the
+// standard size.
+func (s *Style) monospaceOnly() bool {
+	r := s.resolve(pFontFamily)
+	switch r.kind {
+	case resInherit:
+		return s.parent != nil && s.parent.mono
+	case resValue:
+		v, ok := s.effective(pFontFamily, r.e)
+		if !ok {
+			return false
+		}
+		c := v.cursor()
+		id, ok := c.ident()
+		return ok && c.done() && asciiEq(id, "monospace")
+	}
+	return false
+}
+
+// basisFontSize is the size that em, percentages, larger, smaller and
+// inheritance start from. A monospace-only element under a parent that is not
+// monospace starts from the parent's size scaled to the fixed default, so
+// font-family: monospace alone gives 13px under a 16px parent while an
+// explicit length is taken as written.
+func (s *Style) basisFontSize() float64 {
+	pfs := s.parentFontSize()
+	if s.mono && (s.parent == nil || !s.parent.mono) {
+		pfs *= monoRatio
+	}
+	return pfs
 }
 
 func (s *Style) parentFontSize() float64 {
@@ -515,11 +564,14 @@ func (s *Style) parentFontSize() float64 {
 func (s *Style) fontSizeValue(v value) (float64, bool) {
 	c := v.cursor()
 	c.ws()
-	pfs := s.parentFontSize()
+	pfs := s.basisFontSize()
 	if c.kind() == css.Ident {
 		id, _ := c.ident()
 		if !c.done() {
 			return 0, false
+		}
+		if px, ok := fontSizeKeywordsMono[id]; ok && s.mono {
+			return px * s.ctx.defaultFS() / 16, true
 		}
 		if px, ok := fontSizeKeywords[id]; ok {
 			if px == 16 {
@@ -821,12 +873,15 @@ func (s *Style) clipValue(v value) (string, bool) {
 
 // initFontSize resolves the computed font-size when the style is built.
 func (s *Style) initFontSize() {
-	pfs := s.parentFontSize()
-	s.fontSize = pfs
+	s.mono = s.monospaceOnly()
+	s.fontSize = s.basisFontSize()
 	r := s.resolve(pFontSize)
 	switch r.kind {
 	case resInitial:
 		s.fontSize = s.ctx.defaultFS()
+		if s.mono {
+			s.fontSize *= monoRatio
+		}
 	case resValue:
 		if v, ok := s.effective(pFontSize, r.e); ok {
 			if px, ok := s.fontSizeValue(v); ok {

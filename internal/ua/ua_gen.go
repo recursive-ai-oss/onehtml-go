@@ -2,8 +2,8 @@
 
 package ua
 
-// Source: https://html.spec.whatwg.org/multipage/rendering.html, retrieved 2026-12-01, SHA-256 f3ccced1a2b02e784c8c2002c5a2fd98a630f8d9e464472cf3298df697f73673.
-// 33 blocks apply always, 4 only in quirks mode.
+// Source: https://html.spec.whatwg.org/multipage/rendering.html, retrieved 2026-12-02, SHA-256 f25a7e83fb7a57b992a86f645871e3ba810d7c976550cf808884857a3fff9738.
+// 32 blocks apply always, 4 only in quirks mode.
 
 // Standard is the default style sheet. Its rules are in the HTML namespace.
 const Standard = `@namespace "http://www.w3.org/1999/xhtml";
@@ -163,18 +163,6 @@ input[dir=auto i]:is([type=search i], [type=tel i], [type=url i],
 
 /* the rules setting the 'content' property on br and wbr elements also has bidi implications */
 
-address, blockquote, center, div, figure, figcaption, footer, form, header, hr,
-legend, listing, main, p, plaintext, pre, summary, xmp, article, aside,
-:heading, hgroup, nav, search, section, table, caption, colgroup, col, thead,
-tbody, tfoot, tr, td, th, dir, dd, dl, dt, menu, ol, ul, li, [dir=ltr i],
-[dir=rtl i], [dir=auto i], *|* {
-  unicode-bidi: bidi-override;
-}
-input:not([type=submit i]):not([type=reset i]):not([type=button i]),
-textarea {
-  unicode-bidi: normal;
-}
-
 article, aside, :heading, hgroup, nav, section {
   display: block;
 }
@@ -332,7 +320,7 @@ table[rules=cols i], table[rules=all i] {
   border-style: hidden;
   border-collapse: collapse;
 }
-table[border] { border-style: outset; } /* only if border is not equivalent to zero */
+table[border]:not([border^="0"]):not([border^="+0"]) { border-style: outset; } /* only if border is not equivalent to zero */
 table[frame=void i] { border-style: hidden; }
 table[frame=above i] { border-style: outset hidden hidden hidden; }
 table[frame=below i] { border-style: hidden hidden outset hidden; }
@@ -342,10 +330,10 @@ table[frame=rhs i] { border-style: hidden outset hidden hidden; }
 table[frame=vsides i] { border-style: hidden outset; }
 table[frame=box i], table[frame=border i] { border-style: outset; }
 
-table[border] > tr > td, table[border] > tr > th,
-table[border] > thead > tr > td, table[border] > thead > tr > th,
-table[border] > tbody > tr > td, table[border] > tbody > tr > th,
-table[border] > tfoot > tr > td, table[border] > tfoot > tr > th {
+table[border]:not([border^="0"]):not([border^="+0"]) > tr > td, table[border]:not([border^="0"]):not([border^="+0"]) > tr > th,
+table[border]:not([border^="0"]):not([border^="+0"]) > thead > tr > td, table[border]:not([border^="0"]):not([border^="+0"]) > thead > tr > th,
+table[border]:not([border^="0"]):not([border^="+0"]) > tbody > tr > td, table[border]:not([border^="0"]):not([border^="+0"]) > tbody > tr > th,
+table[border]:not([border^="0"]):not([border^="+0"]) > tfoot > tr > td, table[border]:not([border^="0"]):not([border^="+0"]) > tfoot > tr > th {
   /* only if border is not equivalent to zero */
   border-width: 1px;
   border-style: inset;
@@ -577,6 +565,10 @@ optgroup {
   font-weight: bolder;
 }
 
+select selectedcontent > option:not(:checked) {
+  display: none;
+}
+
 select {
   align-content: center;
 }
@@ -598,17 +590,17 @@ select {
   box-sizing: border-box;
 }
 
-select option:enabled:hover {
+select option:not(selectedcontent option):enabled:hover {
   background-color: color-mix(currentColor 10%, transparent);
 }
-select option:enabled:active {
+select option:not(selectedcontent option):enabled:active {
   background-color: color-mix(currentColor 20%, transparent);
 }
-select option:disabled {
+select option:not(selectedcontent option):disabled {
   color: color-mix(currentColor 50%, transparent);
 }
 
-select option {
+select option:not(selectedcontent option) {
   min-inline-size: 24px;
   min-block-size: max(24px, 1lh);
   padding-inline: 0.5em;

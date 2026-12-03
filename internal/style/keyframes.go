@@ -58,6 +58,25 @@ func (d *Declaration) Leaves() []Prop {
 	return d.Prop.leaves(nil)
 }
 
+// AnimationLeaves is Leaves for animation: browsers treat box-shadow as one
+// longhand, where the property table splits it into box-shadow-color and its
+// siblings, so the declaration animates the one property.
+func (d *Declaration) AnimationLeaves() []Prop {
+	if d.Custom == "" && d.Prop != 0 && d.Prop.Name() == "box-shadow" {
+		return []Prop{d.Prop}
+	}
+	return d.Leaves()
+}
+
+// AnimationName is the name browsers give a property in a keyframe: font-stretch,
+// not its newer name font-width.
+func (p Prop) AnimationName() string {
+	if p.Name() == "font-width" {
+		return "font-stretch"
+	}
+	return p.Name()
+}
+
 // keyword names the CSS-wide keyword of a value built without tokens.
 func (v value) keyword() string {
 	switch v.kw {

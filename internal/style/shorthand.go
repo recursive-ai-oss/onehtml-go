@@ -11,7 +11,8 @@ import (
 // their initial value. Grammars exist for the box shorthands (margin, padding,
 // inset, border-width ...), the paired ones (overflow, gap, place-*, the logical
 // pairs), border, its sides, outline and column-rule, border-radius,
-// text-decoration, font and background. Any other shorthand keeps its text
+// text-decoration, font, font-variant, font-synthesis, columns, the grid
+// placement shorthands and background. Any other shorthand keeps its text
 // under its own name and sets none of its longhands.
 
 var box4 = map[string]bool{
@@ -38,7 +39,8 @@ var unordered = map[string]bool{
 // also kept under their own name, which is how they read back.
 var textKept = map[string]bool{
 	"transition": true, "animation": true, "animation-delay": true, "list-style": true, "flex": true,
-	"flex-flow": true, "background-position": true,
+	"flex-flow": true, "background-position": true, "columns": true, "grid-area": true, "grid-row": true,
+	"grid-column": true,
 }
 
 // keepsText reports whether a shorthand reads back as written: it has no
@@ -52,7 +54,8 @@ func hasGrammar(p Prop) bool {
 		return true
 	}
 	switch name {
-	case "border-radius", "font", "background", "transition", "animation", "animation-delay", "list-style", "flex",
+	case "columns", "grid-area", "grid-row", "grid-column", "font-variant", "font-synthesis",
+		"border-radius", "font", "background", "transition", "animation", "animation-delay", "list-style", "flex",
 		"flex-flow", "background-position":
 		return true
 	}
@@ -93,12 +96,22 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 	switch {
 	case box4[name]:
 		return expandBox(p, v)
+	case name == "place-content" || name == "place-items" || name == "place-self":
+		return expandPlace(p, v)
 	case pair2[name]:
 		return expandPair(p, v)
 	case unordered[name]:
 		return expandUnordered(p, v)
 	}
 	switch name {
+	case "columns":
+		return expandColumns(p, v)
+	case "grid-area", "grid-row", "grid-column":
+		return expandGridLines(p, v)
+	case "font-variant":
+		return expandFontVariant(p, v)
+	case "font-synthesis":
+		return expandFontSynthesis(p, v)
 	case "border-radius":
 		return expandRadius(p, v)
 	case "font":
@@ -342,8 +355,11 @@ func expandRadius(p Prop, v value) ([]longval, bool) {
 var fontStretchWords = "ultra-condensed extra-condensed condensed semi-condensed semi-expanded expanded extra-expanded ultra-expanded"
 
 // expandFont: [ <style> || <variant-css2> || <weight> || <stretch> ]? <size> [ / <line-height> ]? <family>
-// (Fonts 4 §3.7). System font keywords are not supported.
+// (Fonts 4 §3.7), or one of the system font keywords.
 func expandFont(p Prop, v value) ([]longval, bool) {
+	if out, ok := expandSystemFont(p, v); ok {
+		return out, true
+	}
 	cs := components(v)
 	var style, variant, weight, stretch, size, lh *[2]int
 	normals := 0
@@ -435,10 +451,14 @@ sizeStage:
 	add("font-size", size)
 	add("line-height", lh)
 	out = append(out, longval{mustProp("font-family"), fam})
+	fv := mustProp("font-variant")
 	if variant != nil {
-		out = append(out, longval{mustProp("font-variant"), pieceValue(v, variant[0], variant[1])})
+		vl, _ := expandFontVariant(fv, pieceValue(v, variant[0], variant[1]))
+		out = append(out, vl...)
 	} else {
-		out = append(out, initialLong(mustProp("font-variant")))
+		for _, l := range fv.leaves(nil) {
+			out = append(out, initialLong(l))
+		}
 	}
 	covered := coveredBy(out)
 	for _, l := range p.leaves(nil) {
@@ -550,7 +570,7 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 func isImageFn(name string) bool {
 	switch asciiLower(name) {
 	case "linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient",
-		"repeating-radial-gradient", "repeating-conic-gradient", "image", "image-set", "cross-fade", "-webkit-image-set", "element", "paint":
+		"repeating-radial-gradient", "repeating-conic-gradient", "url", "image", "image-set", "cross-fade", "-webkit-image-set", "element", "paint":
 		return true
 	}
 	return false

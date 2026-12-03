@@ -1,6 +1,7 @@
 package style
 
 import (
+	"reflect"
 	"sort"
 	"strings"
 
@@ -54,6 +55,23 @@ func (s *Style) initCustoms() {
 	var inherited map[string]string
 	if s.parent != nil && s.parent.customs != nil {
 		inherited = s.parent.customs.vals
+	}
+	registered := s.ctx != nil && len(s.ctx.Registered) > 0
+	if registered {
+		inherited = s.ctx.inheritable(inherited)
+	}
+	if len(s.lastCustom) == 0 && registered {
+		if s.parent != nil && s.parent.customs != nil && sameMap(inherited, s.parent.customs.vals) {
+			s.customs = s.parent.customs
+			return
+		}
+		vals := make(map[string]string, len(inherited))
+		for k, v := range inherited {
+			vals[k] = v
+		}
+		s.applyRegistrations(vals, inherited)
+		s.customs = &customSet{vals}
+		return
 	}
 	if len(s.lastCustom) == 0 {
 		s.customs = nil
@@ -125,7 +143,15 @@ func (s *Style) initCustoms() {
 			s.setCustom(vals, inherited, n, &env)
 		}
 	}
+	if registered {
+		s.applyRegistrations(vals, inherited)
+	}
 	s.customs = &customSet{vals}
+}
+
+// sameMap reports whether two maps are the same map (nothing was dropped).
+func sameMap(a, b map[string]string) bool {
+	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
 }
 
 // setCustom computes one custom property from its winning declaration. A

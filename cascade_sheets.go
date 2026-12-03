@@ -194,6 +194,9 @@ type gather struct {
 	bytes                    int
 	base                     string
 	limitNoted               bool
+	// registered holds the @property rules by name; a later valid rule of a
+	// name replaces an earlier one.
+	registered map[string]*style.Registration
 }
 
 func (g *gather) note(k DiagKind, u, msg string) {
