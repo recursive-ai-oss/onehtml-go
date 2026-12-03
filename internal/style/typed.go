@@ -27,6 +27,7 @@ const (
 	hFontStyle
 	hFontStretch
 	hBgPosition
+	hBgSize // background-size
 	hFontFamily
 	hDisplay
 	hOverflow
@@ -109,6 +110,7 @@ func init() {
 	set("font-stretch", handler{kind: hFontStretch})
 	set("background-position-x", handler{kind: hBgPosition})
 	set("background-position-y", handler{kind: hBgPosition, flags: fVertical})
+	set("background-size", handler{kind: hBgSize})
 	set("font-family", handler{kind: hFontFamily})
 	set("display", handler{kind: hDisplay})
 	set("overflow-x overflow-y", handler{kind: hOverflow})
@@ -338,6 +340,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 	case hFontWeight:
 		w, ok := s.fontWeightValue(v)
 		return fmtNum(w), ok
+	case hBgSize:
+		return s.bgSizeValue(v)
 	case hBgPosition:
 		return s.bgPositionValue(v, h.flags&fVertical != 0)
 	case hFontStretch:
@@ -861,6 +865,51 @@ func (s *Style) fontView() *Style {
 func isFontProp(p Prop) bool {
 	n := p.Name()
 	return len(n) > 5 && n[:5] == "font-" && p != pFontSize
+}
+
+// bgSizeValue computes background-size (Backgrounds 3 section 2.9): per layer,
+// cover, contain, or one or two of auto and a non-negative length-percentage.
+// Browsers report a single length as the length and auto, and two autos as
+// one.
+func (s *Style) bgSizeValue(v value) (string, bool) {
+	var layers []string
+	ok := true
+	v.t.SplitComma(v.lo, v.hi, func(lo, hi int) bool {
+		cs := components(newValue(v.t, lo, hi))
+		if len(cs) == 0 || len(cs) > 2 {
+			ok = false
+			return false
+		}
+		if len(cs) == 1 && v.t.Kind(cs[0][0]) == css.Ident {
+			switch id := asciiLower(v.t.Value(cs[0][0])); id {
+			case "cover", "contain", "auto":
+				layers = append(layers, id)
+				return true
+			}
+		}
+		var parts [2]string
+		for i, c := range cs {
+			str, good := s.lengthValue(newValue(v.t, c[0], c[1]), handler{kind: hLength, flags: fAuto | fNonNeg})
+			if !good {
+				ok = false
+				return false
+			}
+			parts[i] = str
+		}
+		if len(cs) == 1 {
+			parts[1] = "auto"
+		}
+		if parts[0] == "auto" && parts[1] == "auto" {
+			layers = append(layers, "auto")
+		} else {
+			layers = append(layers, parts[0]+" "+parts[1])
+		}
+		return true
+	})
+	if !ok || len(layers) == 0 || v.t.Kind(v.hi-1) == css.Comma {
+		return "", false
+	}
+	return strings.Join(layers, ", "), true
 }
 
 // bgPositionValue computes background-position-x or -y (Backgrounds 3 §2.5,

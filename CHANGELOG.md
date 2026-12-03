@@ -23,6 +23,9 @@ follows [Semantic Versioning](https://semver.org/).
 - `object-position` takes a unitless `0` as the offset in its three- and
   four-value forms (`top 0 right 1px` is `calc(100% - 1px) 0px`, no longer
   refused and reset to `50% 50%`).
+- `background-size` computes as browsers report it: a single value is the value
+  and `auto` (`10px` is `10px auto`), two `auto`s are `auto`, and lengths are in px
+  (`1em` is `16px auto`). A negative or malformed size is invalid.
 - The `background-*` longhand lists (`background-position-x` and `-y`, `-size`,
   `-repeat`, `-clip`, `-origin`, `-attachment`, `-blend-mode`) read back as long
   as the `background-image` list: a longer list is cut, and a shorter one repeats

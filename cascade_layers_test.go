@@ -19,7 +19,8 @@ func TestStepsPositionLayersDisplay(t *testing.T) {
 #h{display:inline-flex}
 #i{position:absolute;display:table-cell}
 #j{float:left;display:inherit}
-</style><div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div><div id=g></div><div id=h></div><div id=i></div><div id=j></div>`
+#k{background-size:50%}#l{background-image:none,none,none;background-size:auto auto,cover,10px 5%}#m{background-size:calc(1px + 2px)}
+</style><div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div><div id=g></div><div id=h></div><div id=i></div><div id=j></div><div id=k></div><div id=l></div><div id=m></div>`
 	doc, err := onehtml.Parse(strings.NewReader(page))
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +35,7 @@ func TestStepsPositionLayersDisplay(t *testing.T) {
 		{"c", "object-position", "0px 100%"},
 		{"d", "background-position-x", "0%"},
 		{"d", "background-position-y", "50%"},
-		{"d", "background-size", "10px"},
+		{"d", "background-size", "10px auto"},
 		{"d", "background-repeat", "no-repeat"},
 		{"d", "background-clip", "content-box"},
 		{"d", "background-attachment", "fixed"},
@@ -43,6 +44,9 @@ func TestStepsPositionLayersDisplay(t *testing.T) {
 		{"e", "background-size", "1px 2px, 3px 4px, 1px 2px"},
 		{"e", "background-origin", "padding-box, padding-box, padding-box"},
 		{"f", "background-position-x", "100%, 100%"},
+		{"k", "background-size", "50% auto"},
+		{"l", "background-size", "auto, cover, 10px 5%"},
+		{"m", "background-size", "3px auto"},
 	}
 	for _, tc := range tests {
 		if got := get(tc.id, tc.prop); got != tc.want {
