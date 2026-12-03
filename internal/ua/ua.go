@@ -17,4 +17,25 @@ textarea { display: inline-block; }
 
 center, caption { text-align: -webkit-center; }
 th { text-align: -internal-center; }
+
+/* Sizes, cursors and display browsers give form controls and meters that the
+   rendering section leaves to the implementation. */
+input:not([type=radio i], [type=checkbox i], [type=range i], [type=image i], [type=hidden i],
+[type=color i], [type=file i], [type=reset i], [type=button i], [type=submit i]) {
+  padding: 1px 2px;
+  border-width: 2px;
+  border-style: inset;
+  cursor: text;
+}
+
+input:is([type=reset i], [type=button i], [type=submit i]), button {
+  padding: 1px 6px;
+  cursor: default;
+}
+
+textarea { font-family: monospace; resize: both; }
+
+label { cursor: default; }
+
+meter, progress { display: inline-block; }
 `

@@ -104,6 +104,29 @@ follows [Semantic Versioning](https://semver.org/).
   integer: `border=05` is a border of 5, `border=" 0"` and `border=0px` are
   none. Their specificity is that of `table[border]`, so `table[frame]` rules
   after them win again.
+- `font-family` prints a family name that is more than one word, or that needs
+  escaping, as a quoted string (`"Open Sans", fantasy`, `"Times New Roman"`),
+  as browsers do; a single identifier stays bare, also when it was quoted.
+- `font-stretch` computes to a percentage (`condensed` is `75%`, `normal` is
+  `100%`), also through the `font` shorthand.
+- A numeric `line-height` reads as the length it multiplies out to under the
+  element's font size (`1.5` at 16px is `24px`), also through the `font`
+  shorthand; descendants still inherit the number.
+- `animation-duration` with no duration computes to `0s` for an animation on
+  the document timeline (it stays `auto` with a scroll, view or `none`
+  timeline), and `animation-delay` is written in seconds (`100ms` is `0.1s`).
+- `background-position-x` and `-y` compute as positions: keywords are
+  percentages, `0` is `0px`, an offset from the right or bottom edge is
+  `calc(100% - 10px)`, and a sum puts the percentage first.
+- Registered custom properties compute `<angle>` to `deg`, `<time>` to `s` and
+  `<resolution>` to `dppx`, and resolve font-relative lengths against the
+  element's own font size.
+- Lengths in px are written with six significant digits, as browsers do
+  (`13.3333px`, `37.7953px`).
+- The default style sheet gives text inputs `1px 2px` padding, a 2px inset border
+  and the text cursor, buttons `1px 6px` padding and the default cursor,
+  `textarea` the monospace font and `resize: both`, `label` the default cursor,
+  and `meter` and `progress` `display: inline-block`.
 
 ## [1.0.0] - 2026-12-02
 

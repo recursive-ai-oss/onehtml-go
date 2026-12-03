@@ -108,7 +108,7 @@ func TestKeyframesAnimationShorthand(t *testing.T) {
 	d, s := kfStyles(t, `<style>p{animation:2s 1s infinite alternate both paused cubic-bezier(0,0,1,1) k, steps(3) j}</style><p id=a>`)
 	cs := s.ComputedStyle(d.ElementByID("a"))
 	for prop, want := range map[string]string{
-		"animation-name": "k, j", "animation-duration": "2s, auto", "animation-delay-start": "1s, 0s",
+		"animation-name": "k, j", "animation-duration": "2s, 0s", "animation-delay-start": "1s, 0s",
 		"animation-iteration-count": "infinite, 1", "animation-direction": "alternate, normal",
 		"animation-fill-mode": "both, none", "animation-play-state": "paused, running",
 	} {

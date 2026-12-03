@@ -25,6 +25,8 @@ const (
 	hFontSize
 	hFontWeight
 	hFontStyle
+	hFontStretch
+	hBgPosition
 	hFontFamily
 	hDisplay
 	hOverflow
@@ -54,6 +56,7 @@ const (
 	fNoPct
 	fNonNeg
 	fNormal
+	fVertical
 )
 
 type handler struct {
@@ -66,8 +69,8 @@ type handler struct {
 var (
 	handlers [len(propTable) + 1]handler
 
-	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme Prop
-	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                 Prop
+	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme, pLineHeight Prop
+	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                              Prop
 )
 
 func init() {
@@ -103,6 +106,9 @@ func init() {
 	set("font-size", handler{kind: hFontSize})
 	set("font-weight", handler{kind: hFontWeight})
 	set("font-style", handler{kind: hFontStyle})
+	set("font-stretch", handler{kind: hFontStretch})
+	set("background-position-x", handler{kind: hBgPosition})
+	set("background-position-y", handler{kind: hBgPosition, flags: fVertical})
 	set("font-family", handler{kind: hFontFamily})
 	set("display", handler{kind: hDisplay})
 	set("overflow-x overflow-y", handler{kind: hOverflow})
@@ -111,6 +117,7 @@ func init() {
 	set("transition-delay", handler{kind: hTime})
 	set("transition-duration", handler{kind: hTime, flags: fNonNeg})
 	set("animation-duration", handler{kind: hTimeAuto, flags: fNonNeg})
+	set("animation-delay-start animation-delay-end", handler{kind: hTime})
 	set("animation-direction", handler{kind: hList, item: itemKeyword, kws: "normal reverse alternate alternate-reverse"})
 	set("animation-fill-mode", handler{kind: hList, item: itemKeyword, kws: "none forwards backwards both"})
 	set("animation-play-state", handler{kind: hList, item: itemKeyword, kws: "running paused"})
@@ -143,6 +150,7 @@ func init() {
 	set("object-position", handler{kind: hPosition})
 	pColor, pFontSize, pFontWeight, pDisplay = mustProp("color"), mustProp("font-size"), mustProp("font-weight"), mustProp("display")
 	pFontFamily = mustProp("font-family")
+	pLineHeight = mustProp("line-height")
 	pAnimationDelay, pAnimationDelayStart = mustProp("animation-delay"), mustProp("animation-delay-start")
 	pPosition, pFloat = mustProp("position"), mustProp("float")
 	pOverflowX, pOverflowY = mustProp("overflow-x"), mustProp("overflow-y")
@@ -329,6 +337,10 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 	case hFontWeight:
 		w, ok := s.fontWeightValue(v)
 		return fmtNum(w), ok
+	case hBgPosition:
+		return s.bgPositionValue(v, h.flags&fVertical != 0)
+	case hFontStretch:
+		return s.fontStretchValue(v)
 	case hFontStyle:
 		return s.fontStyleValue(v)
 	case hFontFamily:
@@ -342,7 +354,11 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 	case hLineHeight:
 		return s.lineHeightValue(v)
 	case hTime, hTimeAuto:
-		return s.timeValue(v, h.kind == hTimeAuto, h.flags&fNonNeg != 0)
+		out, ok := s.timeValue(v, h.kind == hTimeAuto, h.flags&fNonNeg != 0)
+		if ok && h.kind == hTimeAuto {
+			out = s.durationForTimelines(out)
+		}
+		return out, ok
 	case hList:
 		return s.listValue(v, h.item, h.kws)
 	case hImage:
@@ -412,7 +428,14 @@ func (s *Style) foldMath(v value) string {
 	return serializeTokens(v.t, v.lo, v.hi)
 }
 
-func pxString(px float64) string { return fmtNum(px) + "px" }
+// pxString writes a length in px with six significant digits, as browsers do
+// (13.3333px, 37.7953px); fmtNum's six decimals would keep more digits.
+func pxString(px float64) string {
+	if a := math.Abs(px); a >= 1e-4 && a < 1e15 && px != math.Trunc(px) {
+		px, _ = strconv.ParseFloat(strconv.FormatFloat(px, 'e', 5, 64), 64)
+	}
+	return fmtNum(px) + "px"
+}
 
 func peekIdent(c *cur) (string, bool) {
 	save := c.i
@@ -839,6 +862,121 @@ func isFontProp(p Prop) bool {
 	return len(n) > 5 && n[:5] == "font-" && p != pFontSize
 }
 
+// bgPositionValue computes background-position-x or -y (Backgrounds 3 §2.5,
+// CSSOM): each layer is a keyword, a length-percentage, or a keyword with an
+// offset from that edge. Keywords become percentages and an offset from the
+// far edge becomes a calculation from 100%, as browsers report them.
+func (s *Style) bgPositionValue(v value, vertical bool) (string, bool) {
+	near, far := "left", "right"
+	if vertical {
+		near, far = "top", "bottom"
+	}
+	var parts []string
+	ok := true
+	v.t.SplitComma(v.lo, v.hi, func(lo, hi int) bool {
+		c := &cur{t: v.t, i: lo, hi: hi}
+		var edge string
+		if id, isID := peekIdent(c); isID {
+			switch id {
+			case near, far, "center":
+				c.ident()
+				edge = id
+			default:
+				ok = false
+				return false
+			}
+		}
+		var off string
+		var r cv
+		if !c.done() {
+			if edge == "center" {
+				ok = false
+				return false
+			}
+			if c.kind() == css.Number && c.t.Number(c.i) == 0 {
+				c.i++
+				off = "0px"
+				r = cv{kind: dkLen}
+			} else {
+				var good bool
+				r, good, _ = s.numeric(c)
+				if !good || r.kind != dkLen && !r.pctOnly() {
+					ok = false
+					return false
+				}
+				off = lengthString(r)
+			}
+			if !c.done() {
+				ok = false
+				return false
+			}
+		} else if edge == "" {
+			ok = false
+			return false
+		}
+		switch {
+		case off == "" && edge == near:
+			parts = append(parts, "0%")
+		case off == "" && edge == "center":
+			parts = append(parts, "50%")
+		case off == "" && edge == far:
+			parts = append(parts, "100%")
+		case edge == "" || edge == near:
+			parts = append(parts, off)
+		case r.opaque():
+			parts = append(parts, "calc(100% - ("+r.text+"))")
+		case r.pctOnly():
+			parts = append(parts, fmtNum(100-finite(r.pct))+"%")
+		default:
+			parts = append(parts, lengthString(cv{kind: dkLen, v: -finite(r.v), pct: 100 - finite(r.pct), hasPct: true}))
+		}
+		return true
+	})
+	if !ok || len(parts) == 0 || v.t.Kind(v.hi-1) == css.Comma {
+		return "", false
+	}
+	return strings.Join(parts, ", "), true
+}
+
+// fontStretchValue computes font-stretch (Fonts 4 §2.5): the keywords are
+// percentages, and a percentage is kept, never below 0.
+func (s *Style) fontStretchValue(v value) (string, bool) {
+	c := v.cursor()
+	c.ws()
+	if c.kind() == css.Ident {
+		id, _ := c.ident()
+		if !c.done() {
+			return "", false
+		}
+		switch id {
+		case "ultra-condensed":
+			return "50%", true
+		case "extra-condensed":
+			return "62.5%", true
+		case "condensed":
+			return "75%", true
+		case "semi-condensed":
+			return "87.5%", true
+		case "normal":
+			return "100%", true
+		case "semi-expanded":
+			return "112.5%", true
+		case "expanded":
+			return "125%", true
+		case "extra-expanded":
+			return "150%", true
+		case "ultra-expanded":
+			return "200%", true
+		}
+		return "", false
+	}
+	r, ok, _ := s.fontView().numeric(c)
+	if !ok || !c.done() || !r.pctOnly() || r.pct < 0 {
+		return "", false
+	}
+	return fmtNum(finite(r.pct)) + "%", true
+}
+
 func (s *Style) fontWeightValue(v value) (float64, bool) {
 	c := v.cursor()
 	c.ws()
@@ -953,7 +1091,7 @@ func fontFamilyValue(v value) (string, bool) {
 			switch t.Kind(i) {
 			case css.Whitespace:
 			case css.Ident:
-				names = append(names, css.SerializeIdent(t.Value(i)))
+				names = append(names, t.Value(i))
 			default:
 				ok = false
 				return false
@@ -966,7 +1104,17 @@ func fontFamilyValue(v value) (string, bool) {
 			ok = false
 			return false
 		}
-		parts = append(parts, strings.Join(names, " "))
+		// A single identifier stays one; several words become a quoted
+		// string, as browsers serialize an unquoted multi-word family name.
+		if len(names) == 1 {
+			if id := css.SerializeIdent(names[0]); id == names[0] {
+				parts = append(parts, id)
+			} else {
+				parts = append(parts, css.SerializeString(names[0]))
+			}
+		} else {
+			parts = append(parts, css.SerializeString(strings.Join(names, " ")))
+		}
 		return true
 	})
 	if !ok || !any || v.t.Kind(v.hi-1) == css.Comma {
@@ -1220,25 +1368,17 @@ func (s *Style) initFontWeight() {
 	}
 }
 
-// familyName reports a quoted family name without quotes when every word in it
-// is an identifier and the name is not a keyword that would change meaning
-// (a generic family or a CSS-wide keyword); otherwise it stays quoted.
+// familyName serializes a quoted family name: a single word that is a valid
+// identifier and not a keyword that would change meaning (a generic family or
+// a CSS-wide keyword) is written bare, anything else stays a quoted string.
 func familyName(name string) string {
-	words := splitSpace(name)
-	if len(words) == 0 || strings.Contains(name, "  ") || name[0] == ' ' || name[len(name)-1] == ' ' {
+	if name == "" || strings.ContainsAny(name, " \t\n\r\f") || css.SerializeIdent(name) != name || name[0] >= '0' && name[0] <= '9' || name[0] == '-' && len(name) > 1 && name[1] >= '0' && name[1] <= '9' {
 		return css.SerializeString(name)
 	}
-	if len(words) == 1 {
-		switch asciiLower(name) {
-		case "serif", "sans-serif", "cursive", "fantasy", "monospace", "system-ui", "ui-serif", "ui-sans-serif",
-			"ui-monospace", "ui-rounded", "math", "emoji", "fangsong", "inherit", "initial", "unset", "default", "revert", "revert-layer":
-			return css.SerializeString(name)
-		}
-	}
-	for _, w := range words {
-		if css.SerializeIdent(w) != w || w[0] >= '0' && w[0] <= '9' || w[0] == '-' && len(w) > 1 && w[1] >= '0' && w[1] <= '9' {
-			return css.SerializeString(name)
-		}
+	switch asciiLower(name) {
+	case "serif", "sans-serif", "cursive", "fantasy", "monospace", "system-ui", "ui-serif", "ui-sans-serif",
+		"ui-monospace", "ui-rounded", "math", "emoji", "fangsong", "inherit", "initial", "unset", "default", "revert", "revert-layer":
+		return css.SerializeString(name)
 	}
 	return name
 }
@@ -1270,6 +1410,27 @@ func (s *Style) timeValue(v value, auto, nonNeg bool) (string, bool) {
 		return "", false
 	}
 	return strings.Join(parts, ", "), true
+}
+
+// durationForTimelines turns the auto in an animation-duration list into 0s
+// for every animation driven by the document timeline, as browsers report it:
+// auto only stays for an animation with a scroll, view or no timeline
+// (Scroll-driven Animations 1 §4.1; a time-based animation has no use for it).
+func (s *Style) durationForTimelines(list string) string {
+	if !strings.Contains(list, "auto") {
+		return list
+	}
+	tl := splitTopLevelCommas(s.GetProp(mustProp("animation-timeline")))
+	parts := splitTopLevelCommas(list)
+	for i, p := range parts {
+		if strings.TrimSpace(p) == "auto" && strings.TrimSpace(tl[i%len(tl)]) == "auto" {
+			parts[i] = " 0s"
+		}
+	}
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	return strings.Join(parts, ", ")
 }
 
 // integerValue computes <integer> (or auto): calculations round half up (Values 4 §10.12).

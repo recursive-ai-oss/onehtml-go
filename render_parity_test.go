@@ -62,7 +62,7 @@ func TestCascadeBrowserParity(t *testing.T) {
 		{"mono 1em", `<span id=x style="font-family:monospace;font-size:1em">`, "x", "font-size", "13px", onehtml.StyleContext{}},
 		{"mono inherit", `<span id=x style="font-family:monospace;font-size:inherit">`, "x", "font-size", "13px", onehtml.StyleContext{}},
 		{"mono explicit", `<span id=x style="font-family:monospace;font-size:16px">`, "x", "font-size", "16px", onehtml.StyleContext{}},
-		{"mono smaller", `<span id=x style="font-family:monospace;font-size:smaller">`, "x", "font-size", "10.833333px", onehtml.StyleContext{}},
+		{"mono smaller", `<span id=x style="font-family:monospace;font-size:smaller">`, "x", "font-size", "10.8333px", onehtml.StyleContext{}},
 		{"mono larger", `<span id=x style="font-family:monospace;font-size:larger">`, "x", "font-size", "15.6px", onehtml.StyleContext{}},
 		{"mono with serif", `<span id=x style="font-family:monospace,serif">`, "x", "font-size", "16px", onehtml.StyleContext{}},
 		{"serif then mono", `<span id=x style="font-family:serif,monospace">`, "x", "font-size", "16px", onehtml.StyleContext{}},

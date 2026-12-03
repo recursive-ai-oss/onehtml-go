@@ -1,6 +1,7 @@
 package style
 
 import (
+	"math"
 	"sort"
 	"strings"
 
@@ -296,11 +297,13 @@ func (a synAlt) one(s *Style, v value, c [2]int) (string, bool) {
 		}
 		return col.String(), true
 	case "angle":
-		return unitToken(t, c, k, "deg grad rad turn")
+		// Computed angles are in degrees, times in seconds and resolutions
+		// in dppx (CSS Values 4 §6).
+		return convertedToken(t, c, k, map[string]float64{"deg": 1, "grad": 0.9, "rad": 180 / math.Pi, "turn": 360}, "deg")
 	case "time":
-		return unitToken(t, c, k, "s ms")
+		return convertedToken(t, c, k, map[string]float64{"s": 1, "ms": 0.001}, "s")
 	case "resolution":
-		return unitToken(t, c, k, "dpi dpcm dppx x")
+		return convertedToken(t, c, k, map[string]float64{"dppx": 1, "x": 1, "dpi": 1.0 / 96, "dpcm": 2.54 / 96}, "dppx")
 	case "url":
 		if k == css.URL || k == css.Function && asciiEq(t.Value(c[0]), "url") {
 			return serializeTokens(t, c[0], c[1]), true
@@ -321,16 +324,18 @@ func (a synAlt) one(s *Style, v value, c [2]int) (string, bool) {
 	return "", false
 }
 
-func unitToken(t *css.Tokens, c [2]int, k css.Kind, units string) (string, bool) {
+// convertedToken reads a dimension whose unit is one of the keys of factors and
+// writes it in the canonical unit. Case of the unit does not matter.
+func convertedToken(t *css.Tokens, c [2]int, k css.Kind, factors map[string]float64, canon string) (string, bool) {
 	if k != css.Dimension {
 		return "", false
 	}
-	for _, u := range splitSpace(units) {
-		if asciiEq(t.Unit(c[0]), u) {
-			return serializeTokens(t, c[0], c[1]), true
-		}
+	u := asciiLower(t.Unit(c[0]))
+	f, ok := factors[u]
+	if !ok {
+		return "", false
 	}
-	return "", false
+	return fmtNum(finite(t.Number(c[0])*f)) + canon, true
 }
 
 // prep lists the registered names once: all of them in order, and those that

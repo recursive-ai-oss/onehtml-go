@@ -2,6 +2,7 @@ package style
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -120,6 +121,12 @@ func Compute(ctx *Context, parent *Style, decls []*Declaration) *Style {
 	}
 	s.initCustoms()
 	s.initFontSize()
+	if s.ctx != nil && len(s.ctx.Registered) > 0 && s.fontSize != s.parentFontSize() {
+		// Registered lengths in em were resolved against the parent's size
+		// because font-size itself may read a custom property; now the
+		// element's own size is known, resolve them again.
+		s.initCustoms()
+	}
 	s.initScheme()
 	s.initColor()
 	s.initFontWeight()
@@ -295,7 +302,16 @@ func (s *Style) Get(name string) string {
 	if !ok {
 		return ""
 	}
-	return s.GetProp(p)
+	v := s.GetProp(p)
+	if p == pLineHeight && v != "" && v != "normal" && v[len(v)-1] >= '0' && v[len(v)-1] <= '9' {
+		// Browsers report a number as the length it multiplies out to under
+		// this element's font size. GetProp keeps the number, which is what
+		// descendants inherit.
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return pxString(f * s.fontSize)
+		}
+	}
+	return v
 }
 
 // GetProp is Get for a known property.

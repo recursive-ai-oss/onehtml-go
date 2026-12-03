@@ -37,7 +37,7 @@ func TestCascadeBrowserParityMore(t *testing.T) {
 		{"text-transform uppercase full-width", `<div id=x style="text-transform:uppercase full-width">`, "x", "text-transform", "none", onehtml.StyleContext{}},
 		{"text-transform uppercase", `<div id=x style="text-transform:UPPERCASE">`, "x", "text-transform", "uppercase", onehtml.StyleContext{}},
 		{"font-family generic then word", `<div id=x style="font-family:Caladea;font-family:serif x">`, "x", "font-family", "Caladea", onehtml.StyleContext{}},
-		{"font-family word then generic", `<div id=x style="font-family:x serif">`, "x", "font-family", "x serif", onehtml.StyleContext{}},
+		{"font-family word then generic", `<div id=x style="font-family:x serif">`, "x", "font-family", "\"x serif\"", onehtml.StyleContext{}},
 
 		// Easing Functions 1 and 2: serialization.
 		{"steps end", `<div id=x style="transition:color 1s steps(4, end)">`, "x", "transition-timing-function", "steps(4)", onehtml.StyleContext{}},
@@ -122,6 +122,30 @@ func TestCascadeBrowserParityMore(t *testing.T) {
 		{"td border 05", `<table border=05><tr><td id=x>`, "x", "border-top-style", "inset", onehtml.StyleContext{}},
 		{"td border plus zero", `<table border=+0><tr><td id=x>`, "x", "border-top-style", "none", onehtml.StyleContext{}},
 		{"frame beats border", `<table id=x border=1 frame=void>`, "x", "border-top-style", "hidden", onehtml.StyleContext{}},
+
+		// Values browsers write differently from the bare computed value.
+		{"font-family multi-word quoted", `<div id=x style="font-family:Open Sans, fantasy">`, "x", "font-family", `"Open Sans", fantasy`, onehtml.StyleContext{}},
+		{"font-family escaped identifier quoted", `<div id=x style="font-family:\31 23">`, "x", "font-family", `"123"`, onehtml.StyleContext{}},
+		{"font-family quoted single word bare", `<div id=x style="font-family:'Carlito'">`, "x", "font-family", "Carlito", onehtml.StyleContext{}},
+		{"font-stretch keyword", `<div id=x style="font-stretch:semi-expanded">`, "x", "font-stretch", "112.5%", onehtml.StyleContext{}},
+		{"font-stretch initial", `<div id=x>`, "x", "font-stretch", "100%", onehtml.StyleContext{}},
+		{"line-height number is px", `<div id=x style="line-height:1.5">`, "x", "line-height", "24px", onehtml.StyleContext{}},
+		{"line-height number inherits as a number", `<div style="line-height:1.5;font-size:20px"><b id=x style="font-size:10px">y</b></div>`, "x", "line-height", "15px", onehtml.StyleContext{}},
+		{"line-height from font shorthand", `<div id=x style="font:100 xx-large/2 serif">`, "x", "line-height", "64px", onehtml.StyleContext{}},
+		{"animation-duration initial", `<div id=x>`, "x", "animation-duration", "0s", onehtml.StyleContext{}},
+		{"animation-duration auto with a scroll timeline", `<div id=x style="animation-timeline:scroll()">`, "x", "animation-duration", "auto", onehtml.StyleContext{}},
+		{"animation-delay ms", `<div id=x style="animation-delay:100ms">`, "x", "animation-delay", "0.1s", onehtml.StyleContext{}},
+		{"background-position-x right offset", `<div id=x style="background-position:right 10px top 5%">`, "x", "background-position-x", "calc(100% - 10px)", onehtml.StyleContext{}},
+		{"background-position-y keyword", `<div id=x style="background-position:left bottom">`, "x", "background-position-y", "100%", onehtml.StyleContext{}},
+		{"background-position calc order", `<div id=x style="background-position-x:calc(10px + 5%)">`, "x", "background-position-x", "calc(5% + 10px)", onehtml.StyleContext{}},
+		{"registered angle in degrees", `<style>@property --a{syntax:'<angle>';inherits:false;initial-value:0.5turn}</style><div id=x>`, "x", "--a", "180deg", onehtml.StyleContext{}},
+		{"registered time in seconds", `<style>@property --t{syntax:'<time>';inherits:false;initial-value:1s}</style><div id=x style="--t:500ms">`, "x", "--t", "0.5s", onehtml.StyleContext{}},
+		{"registered em uses own font size", `<style>@property --l{syntax:'<length>';inherits:false;initial-value:0px}</style><div id=x style="font-size:10px;--l:2em">`, "x", "--l", "20px", onehtml.StyleContext{}},
+		{"button padding and cursor", `<button id=x>`, "x", "padding-left", "6px", onehtml.StyleContext{}},
+		{"text input cursor", `<input id=x>`, "x", "cursor", "text", onehtml.StyleContext{}},
+		{"textarea resizes both ways", `<textarea id=x></textarea>`, "x", "resize", "both", onehtml.StyleContext{}},
+		{"progress is inline-block", `<progress id=x></progress>`, "x", "display", "inline-block", onehtml.StyleContext{}},
+		{"length keeps six significant digits", `<small id=x>x</small>`, "x", "font-size", "13.3333px", onehtml.StyleContext{}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
