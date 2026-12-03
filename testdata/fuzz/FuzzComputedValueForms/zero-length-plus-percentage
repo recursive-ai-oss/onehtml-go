@@ -1,0 +1,2 @@
+go test fuzz v1
+string("calc(0px + 0%) 0")

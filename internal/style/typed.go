@@ -500,6 +500,9 @@ func lengthString(r cv) string {
 		return "0px"
 	}
 	r.v, r.pct = finite(r.v), finite(r.pct)
+	if r.hasPct && r.kind == dkLen && r.v == 0 {
+		r.kind = dkNum // a sum whose length part is zero is the percentage alone
+	}
 	switch {
 	case r.pctOnly():
 		return fmtNum(r.pct) + "%"
@@ -1127,6 +1130,8 @@ func (s *Style) parseScheme(v value) (text string, dark, ok bool) {
 				light = true
 			case "dark":
 				dk = true
+			default:
+				id = css.SerializeIdent(v.t.Value(i)) // a custom ident keeps its case
 			}
 			words = append(words, id)
 		default:

@@ -58,7 +58,7 @@ func FuzzComputedValueForms(f *testing.F) {
 			return
 		}
 		for _, p := range props {
-			d, err := ParseBytes([]byte("<div id=x style='" + p + ":" + strings.NewReplacer("'", "", "<", "", "&", "").Replace(v) + "'><p id=y>"))
+			d, err := ParseBytes([]byte("<meta charset=utf-8><div id=x style='" + p + ":" + strings.NewReplacer("'", "", "<", "", "&", "").Replace(v) + "'><p id=y>"))
 			if err != nil {
 				return
 			}
@@ -78,7 +78,7 @@ func FuzzComputedValueForms(f *testing.F) {
 				if got == "" || strings.ContainsAny(got, "'\"\\") {
 					continue // font-family may hold quotes
 				}
-				d2, err := ParseBytes([]byte("<div id=x style='" + p + ":" + got + "'>"))
+				d2, err := ParseBytes([]byte("<meta charset=utf-8><div id=x style='" + p + ":" + got + "'>"))
 				if err != nil {
 					continue
 				}

@@ -55,6 +55,7 @@ func TestCascadeBrowserParityMore(t *testing.T) {
 		{"object-position center", `<img id=x style="object-position:center 25%">`, "x", "object-position", "50% 25%", onehtml.StyleContext{}},
 		{"object-position em", `<img id=x style="object-position:1em 2em">`, "x", "object-position", "16px 32px", onehtml.StyleContext{}},
 		{"object-position calc order", `<img id=x style="object-position:calc(5px + 10%) 0">`, "x", "object-position", "calc(10% + 5px) 0px", onehtml.StyleContext{}},
+		{"object-position zero length plus percentage", `<img id=x style="object-position:calc(0px + 10%) 0">`, "x", "object-position", "10% 0px", onehtml.StyleContext{}},
 		{"object-position percent offset", `<img id=x style="object-position:right 10% top 5px">`, "x", "object-position", "90% 5px", onehtml.StyleContext{}},
 
 		// Text 3: text-align keeps the -webkit- forms; th is centred by default.
