@@ -145,6 +145,12 @@ func (c *lenCtx) unit(u string) (kind dimKind, f float64, ok bool) {
 	if e, found := unitTable[u]; found {
 		return e.kind, e.f, true
 	}
+	if c == nil {
+		// No length context (a colour parsed on its own): a font- or
+		// viewport-relative length has nothing to resolve against, so it is
+		// invalid there, as lengths are in colour channels (Color 4 section 4).
+		return 0, 0, false
+	}
 	switch u {
 	case "em":
 		return dkLen, c.fontSize, true

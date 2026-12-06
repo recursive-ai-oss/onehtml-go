@@ -194,3 +194,16 @@ func FuzzValues(f *testing.F) {
 		css.ResolveCustomProperties(map[string]string{"--a": s, "--b": "var(--a)", "--c": "var(--c)"})
 	})
 }
+
+// A length in a colour channel is invalid (Color 4 section 4), including a
+// font- or viewport-relative one, which has no context to resolve against.
+func TestColorRelativeLengthInvalid(t *testing.T) {
+	for _, s := range []string{"lch(0em 0 0)", "rgb(1rem 0 0)", "lch(1vw 0 0)", "LCh(0\\V0",
+		"rgb(calc(1em) 0 0)", "rgb(calc(1px + 1vh) 0 0)", "hsl(1ex 0% 0%)", "oklch(1ch 0 0)",
+		"color-mix(in srgb, rgb(1em 0 0), red)", "color-mix(in srgb, red, lch(1vw 0 0))",
+		"rgb(from red calc(r + 1em) g b)", "rgb(from lch(1rem 0 0) r g b)", "color(srgb 1lh 0 0)"} {
+		if c, err := css.ParseColor(s); err == nil {
+			t.Errorf("ParseColor(%q) = %v, want an error", s, c)
+		}
+	}
+}

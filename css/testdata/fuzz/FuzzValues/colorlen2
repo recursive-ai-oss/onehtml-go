@@ -1,0 +1,2 @@
+go test fuzz v1
+string("rgb(1rem 0 0)")

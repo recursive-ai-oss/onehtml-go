@@ -4,6 +4,17 @@ All notable changes to this library are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `css.ParseColor` no longer panics on a font- or viewport-relative length in a
+  colour channel (`lch(0em 0 0)`, `rgb(1rem 0 0)`, `lch(1vw 0 0)`, or a unit
+  written with an escape). A length is not valid in a colour channel (CSS Color
+  4 section 4), so the call returns an error, as the cascade already treats
+  the same text in a stylesheet or style attribute as an invalid declaration.
+  The same fix covers the colour reader the accessibility checker uses.
+
 ## [1.1.1] - 2026-12-03
 
 ### Added
