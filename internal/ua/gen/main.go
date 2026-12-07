@@ -26,6 +26,10 @@ import (
 // selector parser knows it, and no page can use it.
 const borderPseudo = "table:-onehtml-border"
 
+// listBoxPseudo stands for a select rendered as a list box: multiple, or a
+// display size above 1, which no attribute selector can say either.
+const listBoxPseudo = "select:-onehtml-listbox"
+
 func main() {
 	in := flag.String("in", "rendering.html", "the saved page")
 	out := flag.String("out", "ua_gen.go", "output file")
@@ -60,6 +64,23 @@ func main() {
 		// parses as a non-negative integer, and a value that reads as zero
 		// ("0", "00", "+0", "0px", " 0") turns the rules off.
 		text = strings.ReplaceAll(text, "table[border]", borderPseudo)
+		// "Rendered as a list box" and "rendered as a drop-down box": the rules
+		// apply to one kind of select only, but the block's selector is a bare
+		// select.
+		prose := strings.Join(strings.Fields(tag.ReplaceAllString(lead, "")), " ")
+		bare := regexp.MustCompile(`(?m)^select \{`)
+		if strings.Contains(prose, "being rendered as a drop-down box with base appearance") {
+			// Base appearance is opt-in (appearance: base-select): no selector
+			// can see a computed value, and the rules (inline-flex, minimum
+			// sizes from calc-size()) would otherwise reshape every select.
+			continue
+		}
+		switch {
+		case strings.Contains(prose, "being rendered as a list box"):
+			text = bare.ReplaceAllString(text, listBoxPseudo+" {")
+		case strings.Contains(prose, "being rendered as a drop-down box"):
+			text = bare.ReplaceAllString(text, "select:not("+strings.TrimPrefix(listBoxPseudo, "select")+") {")
+		}
 		if strings.Contains(lead, "quirks-mode") && strings.Contains(lead, "the following rules are also") {
 			quirks.WriteString(text + "\n\n")
 			nq++

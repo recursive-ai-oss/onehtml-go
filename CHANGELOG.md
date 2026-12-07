@@ -24,6 +24,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The user agent sheet's list box rule (`block-size: calc(max(24px, 1lh) * attr(size type(<integer>), 4))`, `overflow: auto`) applies only to a `select` rendered as a list box (`multiple`, or a `size` above 1), and its drop-down box rules only to the others, as the Rendering section says; every `select` was 96px tall. The rules for a drop-down box with base appearance (`display: inline-flex`, minimum sizes from `calc-size()`, `::picker(select)`) are left out of the default sheet: base appearance is opt-in through `appearance: base-select`, which no selector can see, and they reshaped every select.
+- `content: target-counter(attr(href url), page)` (and `target-counters()`, `target-text()`) computes instead of being dropped: `attr(<name> url)` is a `<url>` as the first argument of those functions (Generated Content 3).
+- `@container` takes a comma-separated list of conditions, each with its own optional name; the rule applies when any holds (Conditional 5).
+- Container query units inside gradients and other image values (`background-image`, `mask-image`, `border-image-source`, `list-style-image`) are resolved against the element's containers when their sizes are known.
 - A container query unit in `font-size` measures the element's containers instead of the small viewport.
 - `css.ParseColor` no longer panics on a font- or viewport-relative length in a
   colour channel (`lch(0em 0 0)`, `rgb(1rem 0 0)`, `lch(1vw 0 0)`, or a unit
