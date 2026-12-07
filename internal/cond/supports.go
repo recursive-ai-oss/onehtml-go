@@ -121,8 +121,10 @@ func (s *sp) inParens() (tri, bool) {
 		case "selector":
 			a, b := s.t.TrimWS(lo, hi)
 			return boolTri(a < b && s.p != nil && s.p.Selector != nil && s.p.Selector(s.t, a, b)), true
-		case "font-tech", "font-format":
-			return triFalse, true
+		case "font-tech":
+			return boolTri(fontKeyword(s.t, lo, hi, supportedFontTech)), true
+		case "font-format":
+			return boolTri(fontKeyword(s.t, lo, hi, supportedFontFormat)), true
 		}
 		return triFalse, true
 	}
@@ -152,4 +154,36 @@ func declProbe(t *css.Tokens, lo, hi int, p *Probes) tri {
 		return triFalse
 	}
 	return boolTri(p.Declaration(t.Value(lo), t, a, b))
+}
+
+// The font technologies and formats the engine reports as supported by
+// font-tech() and font-format() (CSS Fonts 4, 4.3.1). The list is fixed so
+// results are deterministic: the formats a modern browser loads, with the
+// colour-font and variation technologies it renders.
+var (
+	supportedFontTech = []string{
+		"features-opentype", "variations", "palettes",
+		"color-colrv0", "color-colrv1", "color-svg", "color-sbix", "color-cbdt",
+	}
+	supportedFontFormat = []string{
+		"woff2", "woff", "truetype", "opentype", "collection",
+		"woff2-variations", "woff-variations", "truetype-variations", "opentype-variations",
+	}
+)
+
+// fontKeyword reports whether tokens [lo, hi) are exactly one identifier
+// that is in list (compared ASCII case-insensitively).
+// font-format() also takes a string in older drafts; only keywords count.
+func fontKeyword(t *css.Tokens, lo, hi int, list []string) bool {
+	a, b := t.TrimWS(lo, hi)
+	if b != a+1 || t.Kind(a) != css.Ident {
+		return false
+	}
+	name := css.ASCIILower(t.Value(a))
+	for _, x := range list {
+		if x == name {
+			return true
+		}
+	}
+	return false
 }

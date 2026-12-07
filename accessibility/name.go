@@ -153,7 +153,7 @@ func (t *AXTree) displayOf(n onehtml.Node) string {
 		if p := n.Parent(); p.IsElement() {
 			if pc := t.cstyle(p); pc != nil {
 				switch pc.Get("display") {
-				case "flex", "inline-flex", "grid", "inline-grid":
+				case "flex", "inline-flex", "grid", "inline-grid", "grid-lanes", "inline-grid-lanes":
 					return "block"
 				}
 			}

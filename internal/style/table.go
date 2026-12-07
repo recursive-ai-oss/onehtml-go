@@ -2,6 +2,8 @@ package style
 
 import (
 	"encoding/binary"
+	"math"
+	"sort"
 	"sync"
 	"sync/atomic"
 )
@@ -31,6 +33,19 @@ func (t *Table) Len() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return len(t.m)
+}
+
+// ComputeElement is Compute for an element whose attributes attr() can read
+// and whose query containers the container units measure. The key of the
+// shared style includes whatever the declarations read from the element:
+// for attr(), the value of every attribute they name (a declaration that
+// names its attribute through a substitution cannot be keyed, and its element
+// gets a style of its own); for container units, the sizes of the containers.
+func (t *Table) ComputeElement(parent *Style, decls []*Declaration, el *Element) *Style {
+	if el != nil && (el.Attrs != nil && UsesAttr(decls) || el.Containers != nil && UsesContainers(decls)) {
+		return t.computeKeyed(parent, decls, el)
+	}
+	return t.Compute(parent, decls)
 }
 
 // Compute returns the shared style for the parent and declarations, building it
@@ -76,4 +91,63 @@ func (t *Table) Registration(name string) *Registration {
 		return nil
 	}
 	return t.ctx.Registered[name]
+}
+
+func (t *Table) computeKeyed(parent *Style, decls []*Declaration, el *Element) *Style {
+	var names []string
+	for _, d := range decls {
+		if d.attrDyn {
+			return ComputeElement(t.ctx, parent, decls, el)
+		}
+		for _, n := range d.attrNames {
+			dup := false
+			for _, m := range names {
+				dup = dup || m == n
+			}
+			if !dup {
+				names = append(names, n)
+			}
+		}
+	}
+	sort.Strings(names)
+	var key []byte
+	var pid uint64
+	if parent != nil {
+		pid = parent.id & (1<<56 - 1)
+	}
+	key = binary.LittleEndian.AppendUint64(key, pid)
+	for _, d := range decls {
+		key = binary.LittleEndian.AppendUint64(key, d.id)
+	}
+	for _, n := range names {
+		key = append(key, 0xff)
+		key = append(key, n...)
+		if v, ok := el.Attrs(n); ok {
+			key = append(key, 1)
+			key = binary.LittleEndian.AppendUint64(key, uint64(len(v)))
+			key = append(key, v...)
+		} else {
+			key = append(key, 0)
+		}
+	}
+	if el.Containers != nil && UsesContainers(decls) {
+		key = append(key, 0xfe)
+		for axis := CQWidth; axis <= CQBlock; axis++ {
+			px, ok := el.Containers(axis)
+			if !ok {
+				key = append(key, 0)
+				continue
+			}
+			key = append(key, 1)
+			key = binary.LittleEndian.AppendUint64(key, math.Float64bits(px))
+		}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if s, ok := t.m[string(key)]; ok {
+		return s
+	}
+	s := ComputeElement(t.ctx, parent, decls, el)
+	t.m[string(key)] = s
+	return s
 }

@@ -147,6 +147,7 @@ type rule struct {
 	span   css.Span
 	nested bool
 	scope  *scopeSpec
+	cq     []*cqCond // the enclosing @container conditions, all of which must hold
 }
 
 // entry files one complex selector of a rule under the key every element it
@@ -304,6 +305,7 @@ type builder struct {
 	sheetID int32
 	ns      map[string]string
 	scope   *scopeSpec // the enclosing @scope rule, if any
+	cq      []*cqCond  // the enclosing @container rules
 	// scopeList is the :where(:scope) that stands for the nesting selector in
 	// the rules directly inside the @scope rule.
 	scopeList *selector.List
@@ -454,7 +456,13 @@ func (b *builder) atRule(n int, name string, parent *selector.List, layer *layer
 			}
 		}
 	case "container":
-		b.g.note(DiagUnsupportedRule, "", "@container rules never match: container queries need layout")
+		c, ok := parseContainerRule(t, lo, hi)
+		if !ok || sh.Nodes[n].Block == css.None {
+			return
+		}
+		inner := *b
+		inner.cq = append(b.cq[:len(b.cq):len(b.cq)], c)
+		inner.block(n, parent, layer, depth+1)
 		return
 	case "scope":
 		if b.scope != nil {
@@ -658,6 +666,10 @@ func (b *builder) emit(l *selector.List, text string, decls []*style.Declaration
 		span:   span,
 		nested: nested,
 		scope:  b.scope,
+		cq:     b.cq,
+	}
+	if len(b.cq) > 0 {
+		b.g.hasContainerRules = true
 	}
 	set.order++
 	set.rules = append(set.rules, r)

@@ -62,11 +62,14 @@ func FuzzCascade(f *testing.F) {
 		`@import "x.css" layer(z); @supports (display:grid){li{display:grid}} @media (400px<=width<=2000px){a{color:red}} :is(ul,ol)>li:has(+ .m){color:blue}`,
 		`p{writing-mode:vertical-rl;margin-inline-start:1px;white-space:pre;text-wrap:balance} p::selection{color:red;width:1px} input::-webkit-slider-thumb{color:red} li::marker{color:blue} input:checked+label{color:red} ::placeholder{color:red}`,
 		`@layer{a{color:red}} @layer x.y{@layer z{p{color:blue}}} td,svg|rect{fill:red} [lang|=fr]{color:red} * {--v:1px} p{margin:var(--v)}`,
+		`div,ul{container:card / inline-size} p{container-type:size;width:10cqw;height:calc(2cqmin + 1px)} @container card (min-width:100px){p{color:red} @container not (max-height:50px) or style(--v){span{color:blue}}} @container style(--v:1px){a{color:green}} div::before{content:attr(id)}`,
+		`* {container-type:size;--v:1px} @container (min-width: 1em) and (aspect-ratio > 1/2){*{width:attr(title px, 3cqi);color:attr(class type(<color>), red)}} @container (orientation: portrait){p::marker{color:blue}}`,
 	}
 	for _, d := range docs {
 		for _, s := range sheets {
 			f.Add([]byte(d), s, byte(0))
 			f.Add([]byte(d), s, byte(1))
+			f.Add([]byte(d), s, byte(8))
 		}
 	}
 	f.Fuzz(func(t *testing.T, doc []byte, sheet string, mode byte) {
@@ -87,6 +90,12 @@ func FuzzCascade(f *testing.F) {
 		if first := d.Body().FirstChild(); first.Valid() && mode&4 != 0 {
 			ctx.Forms = FormStates{}.WithChecked(first, true).WithDisabled(first, true)
 		}
+		sizer := ContainerSizes(func(n Node) (float64, float64, bool) {
+			return float64(int(n.id) * 37 % 900), float64(int(n.id) * 53 % 600), n.id%7 != 3
+		})
+		if mode&8 != 0 {
+			ctx.Containers = sizer
+		}
 		st := d.Style(WithStyleContext(ctx), WithUserStylesheet(sheet), WithStylesheets(map[string]string{"x.css": sheet}),
 			WithStyleLimits(StyleLimits{MaxRules: 50, MaxLayers: 3}),
 			WithDeclarationFilter(func(p, v string) bool { return len(v)%7 != 3 }))
@@ -100,6 +109,27 @@ func FuzzCascade(f *testing.F) {
 				_, _ = cs.Source("color")
 				for _, k := range []string{"before", "marker", "selection", "placeholder", "slider-thumb"} {
 					st.PseudoStyle(n, k).Get("color")
+				}
+			}
+		}
+		if mode&8 != 0 {
+			// Restyling under other sizes agrees with computing them afresh.
+			other := ContainerSizes(func(n Node) (float64, float64, bool) {
+				return float64(int(n.id) * 41 % 700), float64(int(n.id) * 29 % 500), n.id%5 != 1
+			})
+			ns, _ := st.WithContainerSizes(other)
+			ctx.Containers = other
+			fresh := d.Style(WithStyleContext(ctx), WithUserStylesheet(sheet), WithStylesheets(map[string]string{"x.css": sheet}),
+				WithStyleLimits(StyleLimits{MaxRules: 50, MaxLayers: 3}),
+				WithDeclarationFilter(func(p, v string) bool { return len(v)%7 != 3 }))
+			for n := range d.Root().Descendants() {
+				if n.Kind() != ElementNode {
+					continue
+				}
+				for _, p := range []string{"color", "width", "height", "margin-left", "display"} {
+					if a, b := ns.ComputedStyle(n).Get(p), fresh.ComputedStyle(n).Get(p); a != b {
+						t.Fatalf("<%s> %s: restyled %q, fresh %q", n.Name(), p, a, b)
+					}
 				}
 			}
 		}

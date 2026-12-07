@@ -109,7 +109,16 @@ func TestSupports(t *testing.T) {
 		{"unknown(x)", false},
 		{"not unknown(x)", true},
 		{"(display: grid !important)", true},
-		{"font-tech(color-COLRv1)", false},
+		{"font-tech(color-COLRv1)", true},
+		{"font-tech(variations)", true},
+		{"font-tech(bogus)", false},
+		{"font-tech(variations, palettes)", false},
+		{"font-tech()", false},
+		{"not font-tech(bogus)", true},
+		{"font-format(WOFF2)", true},
+		{"font-format(truetype)", true},
+		{"font-format(embedded-opentype)", false},
+		{"font-format(\"woff2\")", false},
 		{"", false},
 	}
 	for _, c := range cases {
@@ -125,6 +134,35 @@ func TestSupports(t *testing.T) {
 		t0, _ := css.Tokenize(c.c, nil)
 		if got := SupportsImport(t0, 0, len(t0.Toks), p); got != c.want {
 			t.Errorf("import %q: got %v, want %v", c.c, got, c.want)
+		}
+	}
+}
+
+func TestLegacyDevicePixelRatio(t *testing.T) {
+	dpr2 := &Env{DevicePixelRatio: 2}
+	print := &Env{Print: true, DevicePixelRatio: 3.125}
+	def := &Env{}
+	cases := []struct {
+		q    string
+		env  *Env
+		want bool
+	}{
+		{"(-webkit-min-device-pixel-ratio: 2)", dpr2, true},
+		{"(-webkit-min-device-pixel-ratio: 2.5)", dpr2, false},
+		{"(-webkit-max-device-pixel-ratio: 2)", dpr2, true},
+		{"(-webkit-max-device-pixel-ratio: 1.5)", dpr2, false},
+		{"(-webkit-device-pixel-ratio: 2)", dpr2, true},
+		{"(-webkit-device-pixel-ratio: 1)", dpr2, false},
+		{"(-webkit-device-pixel-ratio: 1)", def, true},
+		{"(-webkit-device-pixel-ratio)", def, true},
+		{"print and (-webkit-min-device-pixel-ratio: 3)", print, true},
+		{"(-webkit-min-device-pixel-ratio: 2dppx)", dpr2, false}, // number only
+		{"(min--webkit-device-pixel-ratio: 1)", dpr2, false},
+		{"(-webkit-device-pixel-ratio >= 1)", dpr2, false},
+	}
+	for _, c := range cases {
+		if got := MatchesText(c.q, c.env); got != c.want {
+			t.Errorf("%q: got %v, want %v", c.q, got, c.want)
 		}
 	}
 }

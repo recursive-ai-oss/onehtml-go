@@ -66,6 +66,11 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 		return d.styleWith(ctx, s.eng.cfg), nil
 	}
 	ns := newStyles(d, ctx, s.eng)
+	if s.eng.cq {
+		// A container's type and name decide which @container rules reach
+		// the elements below it, and the sensitivity map does not follow them.
+		return ns, nil
+	}
 	if !sameIDs(ns.focusWithin, s.focusWithin) || !sameIDs(ns.hover, s.hover) || !sameIDs(ns.active, s.active) {
 		return ns, nil
 	}
