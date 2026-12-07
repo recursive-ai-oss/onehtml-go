@@ -40,7 +40,7 @@ var unordered = map[string]bool{
 var textKept = map[string]bool{
 	"transition": true, "animation": true, "animation-delay": true, "list-style": true, "flex": true,
 	"flex-flow": true, "background-position": true, "columns": true, "grid-area": true, "grid-row": true,
-	"grid-column": true,
+	"grid-column": true, "container": true,
 }
 
 // keepsText reports whether a shorthand reads back as written: it has no
@@ -54,7 +54,7 @@ func hasGrammar(p Prop) bool {
 		return true
 	}
 	switch name {
-	case "columns", "grid-area", "grid-row", "grid-column", "font-variant", "font-synthesis",
+	case "columns", "grid-area", "grid-row", "grid-column", "font-variant", "font-synthesis", "container",
 		"border-radius", "font", "background", "transition", "animation", "animation-delay", "list-style", "flex",
 		"flex-flow", "background-position":
 		return true
@@ -106,6 +106,8 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 	switch name {
 	case "columns":
 		return expandColumns(p, v)
+	case "container":
+		return expandContainer(p, v)
 	case "grid-area", "grid-row", "grid-column":
 		return expandGridLines(p, v)
 	case "font-variant":

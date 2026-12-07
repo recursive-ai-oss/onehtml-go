@@ -6,8 +6,25 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `@container` rules and the container query units `cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax`. `StyleContext.Containers` (a `ContainerSizer`; `ContainerSizes` adapts a function) gives each container's content-box size; `Styles.WithContainerSizes` restyles below the containers whose size changed and returns the elements whose style differs. Size, name, `not`/`and`/`or` and `style()` queries; the `container` shorthand, `container-name` and `container-type` are typed.
+- Typed `attr()` (`type(<syntax>)`, a unit keyword, `number`, `raw-string`), substituted per element, with style sharing keyed on the attributes read.
+- The legacy `-webkit-device-pixel-ratio` media feature with its `-webkit-min-` and `-webkit-max-` forms.
+- `@supports font-tech()` and `font-format()`.
+- `display: grid-lanes` and `inline-grid-lanes`, and `fit-tolerance`.
+- `fit-content(<length-percentage>)`, `-webkit-fill-available` and `calc-size()` on the sizing properties.
+
+### Changed
+
+- `text-transform` accepts `full-width` and `full-size-kana` (Text 3), in canonical order.
+- `column-count` and `column-width` have typed grammars: zero, negative and non-integer counts are invalid, so `columns: 8 normal` is dropped.
+- `column-rule-color: inherit` (and the other colour properties whose initial value is `currentcolor`) inherits the keyword and resolves against the child's `color`.
+- `grid-template-columns: masonry` is invalid.
+
 ### Fixed
 
+- A container query unit in `font-size` measures the element's containers instead of the small viewport.
 - `css.ParseColor` no longer panics on a font- or viewport-relative length in a
   colour channel (`lch(0em 0 0)`, `rgb(1rem 0 0)`, `lch(1vw 0 0)`, or a unit
   written with an escape). A length is not valid in a colour channel (CSS Color

@@ -103,6 +103,12 @@ type StyleContext struct {
 	// Forms overrides what the markup says about checked, disabled and
 	// indeterminate controls, as the user's changes to a form would.
 	Forms FormStates
+	// Containers measures query containers for @container rules and the
+	// container query units (cqw, cqh, cqi, cqb, cqmin, cqmax). The default,
+	// nil, knows no sizes: size conditions never match and the units measure
+	// the small viewport; style() container queries need no sizes and work
+	// either way. See [ContainerSizer] and [Styles.WithContainerSizes].
+	Containers ContainerSizer
 }
 
 func (c *StyleContext) env(scripting bool) cond.Env {
@@ -127,6 +133,7 @@ type engine struct {
 	sets   []*ruleSet
 	author *ruleSet
 	table  *style.Table
+	cq     bool // some rule is inside an @container rule
 
 	mu     sync.Mutex
 	inline map[string][]*style.Declaration
@@ -157,6 +164,9 @@ type Styles struct {
 	matched []matchedRule
 	entries []sentry
 	out     []*style.Declaration
+
+	cqInfos   map[int32]*cqInfo
+	cqResults map[cqKey]bool
 
 	focusWithin, hover, active map[int32]bool
 	hl                         map[int32]*style.Style // ::selection styles by element, nil for none
@@ -259,6 +269,7 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 		env: env, cfg: cfg, sheets: g.sheets, diags: g.diags, author: g.author,
 		inline: map[string][]*style.Declaration{},
 		hints:  map[string]*style.Declaration{},
+		cq:     g.hasContainerRules,
 	}
 	e.table = style.NewTable(&style.Context{ViewportWidth: ctx.ViewportWidth, ViewportHeight: ctx.ViewportHeight, DarkScheme: ctx.DarkScheme, Registered: g.registered, Metrics: styleMetrics(cfg.metrics)})
 	for _, rs := range []*ruleSet{g.ua, g.quirks, g.user, g.author} {
@@ -533,7 +544,7 @@ func (s *Styles) get(id int32) *style.Style {
 		if p := d.nodes[x].parent; p >= 0 && d.nodes[p].kind == ElementNode {
 			parent = s.styles[p]
 		}
-		s.styles[x] = s.eng.table.Compute(parent, s.winners(x))
+		s.styles[x] = s.computeFor(x, parent, s.winners(x), false)
 	}
 	return s.styles[id]
 }
@@ -643,6 +654,14 @@ func (s *Styles) matchRules(n Node) {
 // @scope it looks for the nearest scoping root that n is in scope of, and
 // matches :scope as that root; the second result is its distance.
 func (s *Styles) itemMatches(e *entry, n Node) (bool, int32) {
+	ok, prox := s.itemMatchesSelector(e, n)
+	if ok && len(e.r.cq) > 0 && !s.containerQueriesMatch(e.r.cq, n, e.r.sel.items[e.item].pseudo != nil) {
+		return false, noScope
+	}
+	return ok, prox
+}
+
+func (s *Styles) itemMatchesSelector(e *entry, n Node) (bool, int32) {
 	sc := e.r.scope
 	if sc == nil {
 		return s.matcher.MatchesItem(e.r.sel, int(e.item), n), noScope
@@ -833,4 +852,22 @@ func (s *Styles) MatchedRules(n Node) []MatchedRule {
 		out[i] = mr
 	}
 	return out
+}
+
+// computeFor builds the style of element id from its winning declarations
+// under parent. A declaration that uses attr() reads the attributes of the
+// element (of the originating element for a pseudo-element).
+func (s *Styles) computeFor(id int32, parent *style.Style, decls []*style.Declaration, pseudo bool) *style.Style {
+	attrs, cont := style.UsesAttr(decls), s.ctx.Containers != nil && style.UsesContainers(decls)
+	if !attrs && !cont {
+		return s.eng.table.Compute(parent, decls)
+	}
+	el := &style.Element{}
+	if attrs {
+		el.Attrs = s.doc.h(id).Get
+	}
+	if cont {
+		el.Containers = s.containerFunc(id, pseudo)
+	}
+	return s.eng.table.ComputeElement(parent, decls, el)
 }

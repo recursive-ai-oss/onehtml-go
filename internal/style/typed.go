@@ -49,6 +49,10 @@ const (
 	hScheme   // color-scheme
 	hPosition // <position>, as object-position takes it
 	hTextIndent
+	hContainerName
+	hContainerType
+	hColumnCount   // auto | <integer [1,inf]>
+	hTextTransform // none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana
 )
 
 const (
@@ -58,6 +62,8 @@ const (
 	fNonNeg
 	fNormal
 	fVertical
+	fLeading // hReject: only a leading identifier is rejected
+	fSizing  // a sizing property: fit-content() and calc-size() are values
 )
 
 type handler struct {
@@ -93,8 +99,8 @@ func init() {
 		handler{kind: hLength, flags: fAuto})
 	set("padding-top padding-right padding-bottom padding-left padding-block-start padding-block-end padding-inline-start padding-inline-end",
 		handler{kind: hLength, flags: fNonNeg})
-	set("width height min-width min-height", handler{kind: hLength, flags: fAuto | fNonNeg, kws: "min-content max-content fit-content stretch"})
-	set("max-width max-height", handler{kind: hLength, flags: fNone | fNonNeg, kws: "min-content max-content fit-content stretch"})
+	set("width height min-width min-height", handler{kind: hLength, flags: fAuto | fNonNeg | fSizing, kws: "min-content max-content fit-content stretch -webkit-fill-available"})
+	set("max-width max-height", handler{kind: hLength, flags: fNone | fNonNeg | fSizing, kws: "min-content max-content fit-content stretch -webkit-fill-available"})
 	set("outline-offset", handler{kind: hLength, flags: fNoPct, kws: "inset"})
 	set("text-indent", handler{kind: hTextIndent})
 	set("letter-spacing", handler{kind: hLength, flags: fNormal | fNoPct})
@@ -133,6 +139,12 @@ func init() {
 	set("content", handler{kind: hContent})
 	set("z-index", handler{kind: hIntegerAuto})
 	set("order", handler{kind: hInteger})
+	set("container-name", handler{kind: hContainerName})
+	set("container-type", handler{kind: hContainerType})
+	// Grid 3 4.2: normal | <length-percentage [0,inf]> | infinite.
+	set("fit-tolerance", handler{kind: hLength, flags: fNormal | fNonNeg, kws: "infinite"})
+	set("column-count", handler{kind: hColumnCount})
+	set("column-width", handler{kind: hLength, flags: fAuto | fNoPct | fNonNeg})
 	set("speak", handler{kind: hKeyword, kws: "auto never always normal none spell-out"})
 	set("visibility", handler{kind: hKeyword, kws: "visible hidden collapse"})
 	set("position", handler{kind: hKeyword, kws: "static relative absolute fixed sticky -webkit-sticky"})
@@ -141,11 +153,14 @@ func init() {
 	set("pointer-events", handler{kind: hKeyword, kws: "auto none visiblepainted visiblefill visiblestroke visible painted fill stroke all bounding-box"})
 	set("outline-style border-top-style border-right-style border-bottom-style border-left-style column-rule-style", handler{kind: hKeyword, kws: "none hidden dotted dashed solid double groove ridge inset outset"})
 	handlers[mustProp("outline-style")].kws = strings.Replace(handlers[mustProp("outline-style")].kws, " hidden", "", 1) + " auto"
-	// Chrome 156 takes the three case keywords alone: full-width and
-	// full-size-kana, alone or combined, are invalid there.
-	set("text-transform", handler{kind: hKeyword, kws: "none capitalize uppercase lowercase"})
+	// Text 3 2.1, in full: the case keyword, full-width and full-size-kana
+	// combine in any order and compute in the order of the grammar.
+	set("text-transform", handler{kind: hTextTransform})
 	// anchor-center is a value of align-self and justify-self only in Chrome 156.
 	set("align-items justify-items", handler{kind: hReject, kws: "anchor-center"})
+	// Masonry layout is the grid-lanes display now, not a track list value
+	// (Grid 3); a leading masonry keyword makes the track list invalid.
+	set("grid-template-columns grid-template-rows", handler{kind: hReject, flags: fLeading, kws: "masonry"})
 	// Page 3: auto or a custom identifier; a string is not one.
 	set("page", handler{kind: hIdent})
 	set("color-scheme", handler{kind: hScheme})
@@ -173,7 +188,10 @@ func (s *Style) lenCtx() *lenCtx {
 	if fs == 0 {
 		fs = s.ctx.defaultFS()
 	}
-	lc := &lenCtx{fontSize: fs, rootFontSize: rfs, viewW: s.ctx.viewW(), viewH: s.ctx.viewH()}
+	lc := &lenCtx{fontSize: fs, rootFontSize: rfs, viewW: s.ctx.viewW(), viewH: s.ctx.viewH(), cq: true}
+	if s.el != nil {
+		lc.cqf = s.el.Containers
+	}
 	if s.ctx != nil && s.ctx.Metrics != nil {
 		st := s
 		if s.id == 0 {
@@ -378,11 +396,38 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.textIndentValue(v)
 	case hPosition:
 		return s.positionValue(v)
+	case hTextTransform:
+		return textTransformValue(v)
+	case hContainerName:
+		return containerNameValue(v)
+	case hContainerType:
+		return containerTypeValue(v)
+	case hColumnCount:
+		// Multicol 1 3.1: a literal below 1 is invalid; a calculation is
+		// clamped to the range (Values 4 10.9).
+		cc := v.cursor()
+		if id, ok := peekIdent(cc); ok {
+			cc.ident()
+			return id, id == "auto" && cc.done()
+		}
+		cc.ws()
+		if cc.kind() == css.Number && cc.t.Number(cc.i) < 1 {
+			return "", false
+		}
+		out, ok := s.integerValue(v, false)
+		if ok && len(out) > 0 && out[0] == '-' || out == "0" {
+			out = "1"
+		}
+		return out, ok
 	case hScheme:
 		str, _, ok := s.parseScheme(v)
 		return str, ok
 	case hReject:
-		if rejectsIdent(v, h.kws) {
+		if h.flags&fLeading != 0 {
+			if id, ok := peekIdent(v.cursor()); ok && identWord(h.kws, id) {
+				return "", false
+			}
+		} else if rejectsIdent(v, h.kws) {
 			return "", false
 		}
 	case hIdent:
@@ -544,6 +589,14 @@ func lengthString(r cv) string {
 func (s *Style) lengthValue(v value, h handler) (string, bool) {
 	c := v.cursor()
 	c.ws()
+	if h.flags&fSizing != 0 {
+		if out, isFn, ok := s.sizingFunction(c, 0); isFn {
+			if !ok || !c.done() {
+				return "", false
+			}
+			return out, true
+		}
+	}
 	if c.kind() == css.Ident {
 		id, _ := c.ident()
 		if !c.done() {
@@ -858,7 +911,7 @@ func (s *Style) fontSizeValue(v value) (float64, bool) {
 // resolve against the parent's metrics, or the initial ones for the root
 // (Values 4 §6.1.1).
 func (s *Style) fontView() *Style {
-	return &Style{ctx: s.ctx, parent: s.parent, root: s.root, fontSize: s.parentFontSize()}
+	return &Style{ctx: s.ctx, parent: s.parent, root: s.root, fontSize: s.parentFontSize(), el: s.el}
 }
 
 // isFontProp reports whether p is a font-* property other than font-size.
@@ -1692,4 +1745,58 @@ func (s *Style) textIndentValue(v value) (string, bool) {
 		length += " each-line"
 	}
 	return length, true
+}
+
+// textTransformValue parses text-transform (Text 3 2.1): none alone, or any
+// of one case keyword, full-width and full-size-kana, each at most once. The
+// computed value lists them in the grammar's order.
+func textTransformValue(v value) (string, bool) {
+	c := v.cursor()
+	case_, wide, kana := "", false, false
+	n := 0
+	for !c.done() {
+		id, ok := c.ident()
+		if !ok {
+			return "", false
+		}
+		n++
+		switch id {
+		case "none":
+			if n > 1 || !c.done() {
+				return "", false
+			}
+			return "none", true
+		case "capitalize", "uppercase", "lowercase":
+			if case_ != "" {
+				return "", false
+			}
+			case_ = id
+		case "full-width":
+			if wide {
+				return "", false
+			}
+			wide = true
+		case "full-size-kana":
+			if kana {
+				return "", false
+			}
+			kana = true
+		default:
+			return "", false
+		}
+	}
+	var parts []string
+	if case_ != "" {
+		parts = append(parts, case_)
+	}
+	if wide {
+		parts = append(parts, "full-width")
+	}
+	if kana {
+		parts = append(parts, "full-size-kana")
+	}
+	if len(parts) == 0 {
+		return "", false
+	}
+	return strings.Join(parts, " "), true
 }

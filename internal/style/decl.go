@@ -36,7 +36,12 @@ type Declaration struct {
 	mayKW  bool      // substitution can leave a CSS-wide keyword: a var() has a fallback, or random-item() picks
 	hasVar bool      // the value holds var(), ident() or random-item(): it is substituted per element
 	exp    []longval // expansion of a shorthand without var()
-	id     uint64
+
+	usesAttr  bool     // the value holds attr(): it depends on the element's attributes
+	attrNames []string // the attributes attr() reads, lower-cased, when their names are plain identifiers
+	attrDyn   bool     // some attr() names its attribute through a substitution
+	usesCQ    bool     // the value has a container query unit, or a substitution that may bring one
+	id        uint64
 }
 
 type longval struct {
@@ -67,6 +72,8 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 	d.val = newValue(t, lo, hi)
 	if len(name) >= 2 && name[0] == '-' && name[1] == '-' {
 		d.Custom = name
+		d.scanAttr(t, d.val.lo, d.val.hi)
+		d.scanContainerUnits(t, d.val.lo, d.val.hi)
 		return d, validCustomValue(t, d.val.lo, d.val.hi)
 	}
 	p, ok := Lookup(name)
@@ -83,8 +90,11 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 	if p == pAll {
 		return nil, false // all takes only a CSS-wide keyword
 	}
+	d.scanAttr(t, d.val.lo, d.val.hi)
+	d.scanContainerUnits(t, d.val.lo, d.val.hi)
 	d.hasVar = hasSubstFn(t, d.val.lo, d.val.hi)
 	d.mayKW = d.hasVar && mayYieldKeyword(t, d.val.lo, d.val.hi)
+	d.usesCQ = d.usesCQ || d.hasVar
 	if d.hasVar {
 		return d, validVarSyntax(t, d.val.lo, d.val.hi)
 	}
@@ -180,6 +190,15 @@ func validCustomValue(t *css.Tokens, lo, hi int) bool {
 // dashed identifier or an ident(), followed by nothing or a comma (Variables 1 §3).
 func validVarSyntax(t *css.Tokens, lo, hi int) bool {
 	for i := lo; i < hi; i++ {
+		if t.Kind(i) == css.Function && asciiEq(t.Value(i), "attr") {
+			// attr( <declaration-value> , <declaration-value>? ): the first
+			// argument is not empty.
+			ilo, ihi := t.Inner(i)
+			if t.SkipWS(ilo, ihi) >= ihi || t.Kind(t.SkipWS(ilo, ihi)) == css.Comma {
+				return false
+			}
+			continue
+		}
 		if t.Kind(i) != css.Function || !asciiEq(t.Value(i), "var") {
 			continue
 		}

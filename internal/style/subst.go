@@ -39,7 +39,7 @@ func nameByte(c byte) bool {
 // isSubstFn reports whether a function name starts a substitution that needs
 // the element: var(), ident() or random-item().
 func isSubstFn(name string) bool {
-	return asciiEq(name, "var") || asciiEq(name, "ident") || asciiEq(name, "random-item")
+	return asciiEq(name, "var") || asciiEq(name, "ident") || asciiEq(name, "random-item") || asciiEq(name, "attr")
 }
 
 // hasSubstFn reports whether any token in the range is a substitution function.
@@ -61,7 +61,7 @@ func mayYieldKeyword(t *css.Tokens, lo, hi int) bool {
 			continue
 		}
 		switch name := t.Value(i); {
-		case asciiEq(name, "random-item"):
+		case asciiEq(name, "random-item"), asciiEq(name, "attr"):
 			return true
 		case asciiEq(name, "var"):
 			ilo, ihi := t.Inner(i)
@@ -159,6 +159,35 @@ func substitute(t *css.Tokens, lo, hi int, env *substEnv) (string, bool) {
 				}
 				flo := tk.SkipWS(c+1, ihi)
 				frames = append(frames, substFrame{t: tk, i: flo, hi: ihi, prevEnd: -1, fallbackF: true})
+				continue
+			case asciiEq(fn, "attr"):
+				f.i = tk.Next(i)
+				f.prevEnd = tk.Toks[f.i-1].End
+				text, ok, omitted := env.attrSubstitute(tk, i)
+				if ok {
+					if !write(text) {
+						return "", false
+					}
+					continue
+				}
+				// FAILURE: the fallback, else an empty string when the type
+				// was omitted, else the guaranteed-invalid value.
+				ilo, ihi := tk.Inner(i)
+				c := ilo
+				for c < ihi && tk.Kind(c) != css.Comma {
+					c = tk.Next(c)
+				}
+				switch {
+				case c < ihi:
+					flo := tk.SkipWS(c+1, ihi)
+					frames = append(frames, substFrame{t: tk, i: flo, hi: ihi, prevEnd: -1, fallbackF: true})
+				case omitted:
+					if !write(`""`) {
+						return "", false
+					}
+				default:
+					return "", false
+				}
 				continue
 			case asciiEq(fn, "ident"), asciiEq(fn, "random-item"):
 				var text string

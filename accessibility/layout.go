@@ -181,7 +181,7 @@ func (t *AXTree) pruneGeneric(n onehtml.Node, ri roleInfo) (ignore, noNode bool)
 	case disp == "table-cell" && ri.origin == RoleInheritedPresentational:
 		// A cell of a presentational table keeps a generic node.
 		keep = true
-	case disp == "inline-block" || disp == "inline-flex" || disp == "inline-grid" || disp == "inline-table":
+	case disp == "inline-block" || disp == "inline-flex" || disp == "inline-grid" || disp == "inline-grid-lanes" || disp == "inline-table":
 		keep = true
 	case name != "span" && (disp == "block" || disp == "flow-root" || disp == "list-item") && inline && !block:
 		keep = true

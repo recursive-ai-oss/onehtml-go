@@ -148,7 +148,7 @@ type textBlock struct {
 
 func isBlockDisplay(d string) bool {
 	switch d {
-	case "", "inline", "inline-block", "inline-flex", "inline-grid", "inline-table", "contents", "none":
+	case "", "inline", "inline-block", "inline-flex", "inline-grid", "inline-grid-lanes", "inline-table", "contents", "none":
 		return false
 	}
 	return !strings.HasPrefix(d, "ruby")

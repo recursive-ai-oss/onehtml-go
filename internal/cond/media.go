@@ -40,6 +40,10 @@ type Env struct {
 	// makes the display monochrome: color is 0 and monochrome is 8.
 	ColorBits  int
 	Monochrome bool
+
+	// Container, when set, evaluates a container query: the size features
+	// read the query container instead of the viewport.
+	Container *ContainerEnv
 }
 
 func (e *Env) width() float64 {
@@ -291,7 +295,12 @@ func (p *mp) inParens() (tri, bool) {
 		}
 		return p.inner(lo, hi), true
 	case css.Function:
+		fn := p.t.Value(p.i)
+		lo, hi := p.t.Inner(p.i)
 		p.i = p.t.Next(p.i)
+		if p.env.Container != nil && css.ASCIILower(fn) == "style" {
+			return styleQuery(p.t, lo, hi, p.env.Container), true
+		}
 		return triUnknown, true
 	}
 	return triFalse, false
@@ -326,6 +335,7 @@ const (
 	fRes
 	fInt
 	fEnum
+	fPlainNumber // a <number> only: the legacy -webkit-device-pixel-ratio
 )
 
 type feature struct {
@@ -346,6 +356,14 @@ var features = map[string]feature{
 	"aspect-ratio":        {kind: fRatio, num: func(e *Env) float64 { return e.width() / e.height() }},
 	"device-aspect-ratio": {kind: fRatio, num: func(e *Env) float64 { return e.width() / e.height() }},
 	"resolution": {kind: fRes, num: func(e *Env) float64 {
+		if e.DevicePixelRatio > 0 {
+			return e.DevicePixelRatio
+		}
+		return 1
+	}},
+	// Compatibility Standard 2.1: the legacy prefixed ratio is a number, and
+	// its min- and max- forms put the prefix before them.
+	"-webkit-device-pixel-ratio": {kind: fPlainNumber, num: func(e *Env) float64 {
 		if e.DevicePixelRatio > 0 {
 			return e.DevicePixelRatio
 		}
@@ -490,6 +508,11 @@ func parseValue(t *css.Tokens, lo, hi int, f feature, env *Env) value {
 		return value{}
 	case fRatio:
 		return parseRatio(t, lo, hi)
+	case fPlainNumber:
+		if hi == lo+1 && t.Kind(lo) == css.Number {
+			return value{num: t.Number(lo), ok: true, isNum: true}
+		}
+		return value{}
 	case fRes:
 		if hi == lo+1 && t.Kind(lo) == css.Ident && t.ValueEquals(lo, "infinite") {
 			return value{num: math.Inf(1), ok: true, isNum: true}
@@ -601,15 +624,23 @@ func evalBoolean(t *css.Tokens, lo, hi int, env *Env) tri {
 		return triUnknown
 	}
 	name := css.ASCIILower(t.Value(lo))
-	f, ok := features[name]
+	f, ok := env.feature(name)
 	if !ok {
 		return triUnknown
 	}
 	switch f.kind {
 	case fEnum:
-		return boolTri(f.enum(env) != "none" && f.enum(env) != "no-preference")
+		e := f.enum(env)
+		if e == "" {
+			return triUnknown
+		}
+		return boolTri(e != "none" && e != "no-preference")
 	}
-	return boolTri(f.num(env) != 0)
+	n := f.num(env)
+	if math.IsNaN(n) {
+		return triUnknown
+	}
+	return boolTri(n != 0)
 }
 
 func evalPlain(t *css.Tokens, lo, hi int, env *Env) tri {
@@ -622,14 +653,19 @@ func evalPlain(t *css.Tokens, lo, hi int, env *Env) tri {
 		return triUnknown
 	}
 	op := 0 // 0 equals, -1 max, +1 min
+	prefixed := false
 	switch {
 	case len(name) > 4 && name[:4] == "min-":
 		op, name = 1, name[4:]
 	case len(name) > 4 && name[:4] == "max-":
 		op, name = -1, name[4:]
+	case len(name) > 12 && name[:12] == "-webkit-min-":
+		op, name, prefixed = 1, "-webkit-"+name[12:], true
+	case len(name) > 12 && name[:12] == "-webkit-max-":
+		op, name, prefixed = -1, "-webkit-"+name[12:], true
 	}
-	f, ok := features[name]
-	if !ok {
+	f, ok := env.feature(name)
+	if !ok || (f.kind == fPlainNumber && op != 0 && !prefixed) {
 		return triUnknown
 	}
 	v := parseValue(t, j+1, hi, f, env)
@@ -646,7 +682,11 @@ func evalPlain(t *css.Tokens, lo, hi int, env *Env) tri {
 		if name == "color-gamut" {
 			return boolTri(gamutMatches(v.ident, f.enum(env)))
 		}
-		return boolTri(f.enum(env) == v.ident)
+		have := f.enum(env)
+		if have == "" {
+			return triUnknown
+		}
+		return boolTri(have == v.ident)
 	}
 	if name == "grid" || name == "orientation" || (op != 0 && f.kind == fEnum) {
 		if op != 0 {
@@ -654,6 +694,9 @@ func evalPlain(t *css.Tokens, lo, hi int, env *Env) tri {
 		}
 	}
 	have := f.num(env)
+	if math.IsNaN(have) {
+		return triUnknown
+	}
 	switch op {
 	case 1:
 		return boolTri(have >= v.num)
@@ -713,7 +756,7 @@ func evalRange(t *css.Tokens, lo, hi int, env *Env) tri {
 	for k, pt := range parts {
 		a, b := t.TrimWS(pt.lo, pt.hi)
 		if b == a+1 && t.Kind(a) == css.Ident {
-			if ff, ok := features[css.ASCIILower(t.Value(a))]; ok && ff.kind != fEnum {
+			if ff, ok := env.feature(css.ASCIILower(t.Value(a))); ok && ff.kind != fEnum && ff.kind != fPlainNumber {
 				if nameAt >= 0 {
 					return triUnknown
 				}
@@ -737,6 +780,9 @@ func evalRange(t *css.Tokens, lo, hi int, env *Env) tri {
 		return triUnknown
 	}
 	have := f.num(env)
+	if math.IsNaN(have) {
+		return triUnknown
+	}
 	res := triTrue
 	for k, op := range ops {
 		other := parts[k]

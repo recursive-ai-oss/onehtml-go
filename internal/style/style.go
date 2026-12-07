@@ -79,6 +79,7 @@ type Style struct {
 	id           uint64
 	ctx          *Context
 	parent, root *Style
+	el           *Element // what the element's attributes and containers answer; nil reads none
 
 	hist       []hentry
 	last       map[Prop]int32
@@ -108,7 +109,23 @@ type Style struct {
 // element's style, nil for the root element (or when styling a detached
 // element). ctx may be nil.
 func Compute(ctx *Context, parent *Style, decls []*Declaration) *Style {
-	s := &Style{id: styleIDs.Add(1), ctx: ctx, parent: parent}
+	return ComputeElement(ctx, parent, decls, nil)
+}
+
+// Element is what a style reads from the element it is computed for besides
+// its declarations and its parent's style.
+type Element struct {
+	// Attrs gives the element's attributes to attr(). Nil reads none.
+	Attrs AttrFunc
+	// Containers gives the size of the element's query containers to the
+	// container query units. Nil means there are none, so the units use the
+	// small viewport.
+	Containers ContainerFunc
+}
+
+// ComputeElement is Compute for an element with attributes or containers.
+func ComputeElement(ctx *Context, parent *Style, decls []*Declaration, el *Element) *Style {
+	s := &Style{id: styleIDs.Add(1), ctx: ctx, parent: parent, el: el}
 	if parent != nil {
 		s.root = parent.root
 	} else {
@@ -373,6 +390,7 @@ func (s *Style) getProp(p Prop) string {
 	// property on every element of a deeply nested page is quadratic.
 	st := s
 	var walked []*Style
+	keyword := false
 	for {
 		if st != s {
 			st.mu.Lock()
@@ -384,6 +402,13 @@ func (s *Style) getProp(p Prop) string {
 			}
 		}
 		r := st.resolve(p)
+		if len(walked) > 0 && keepsCurrentColor(p) && st.isCurrentColor(p, r) {
+			// The keyword is what inherits (Color 4 4.4): each element in
+			// the chain resolves it against its own color.
+			keyword = true
+			out = s.color.String()
+			break
+		}
 		if r.kind == resInherit && st.parent != nil && handlers[p].kind == hBorderWidth && p != pOutlineWidth {
 			// Inheriting a border width takes the parent's width before it is
 			// dropped for want of a style; the child's own style decides again.
@@ -420,11 +445,15 @@ func (s *Style) getProp(p Prop) string {
 		if w == s {
 			continue
 		}
+		wout := out
+		if keyword {
+			wout = w.color.String()
+		}
 		w.mu.Lock()
 		if w.cache == nil {
 			w.cache = make(map[Prop]string, 8)
 		}
-		w.cache[p] = out
+		w.cache[p] = wout
 		w.mu.Unlock()
 	}
 	s.mu.Lock()
@@ -434,6 +463,16 @@ func (s *Style) getProp(p Prop) string {
 	s.cache[p] = out
 	s.mu.Unlock()
 	return out
+}
+
+// HasCustom reports whether the custom property has a value, however empty:
+// a custom property set to nothing is not the guaranteed-invalid value.
+func (s *Style) HasCustom(name string) bool {
+	if s.customs == nil {
+		return false
+	}
+	_, ok := s.customs.vals[name]
+	return ok
 }
 
 // Parent returns the parent element's style (nil for the root).
@@ -683,4 +722,23 @@ func (s *Style) radiusString(ls []Prop) string {
 		return short(h)
 	}
 	return short(h) + " / " + short(v)
+}
+
+// keepsCurrentColor reports whether p is a colour property other than color
+// itself whose computed value can be the keyword currentcolor.
+func keepsCurrentColor(p Prop) bool {
+	return handlers[p].kind == hColor && p != pColor && p != pOutlineColor
+}
+
+// isCurrentColor reports whether the cascaded result r for p on this element
+// is the keyword currentcolor: written out, or the property's initial value.
+func (s *Style) isCurrentColor(p Prop, r resolved) bool {
+	switch r.kind {
+	case resInitial:
+		return p.Initial() == "currentcolor"
+	case resValue:
+		v := r.e.v
+		return !r.e.pending && v.hi == v.lo+1 && v.t.Kind(v.lo) == css.Ident && asciiEq(v.t.Value(v.lo), "currentcolor")
+	}
+	return false
 }

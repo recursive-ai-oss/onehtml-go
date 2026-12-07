@@ -62,7 +62,8 @@ type lenCtx struct {
 	smallW, smallH, largeW, largeH, dynW, dynH float64
 	contW, contH                               float64
 	vertical                                   bool // vertical writing mode: the inline axis is the height
-	cq                                         bool // container query units are measured (against contW and contH)
+	cq                                         bool // container query units are measured (against contW and contH, or what cqf finds)
+	cqf                                        ContainerFunc
 }
 
 // The font measurements a unit can ask for.
@@ -188,10 +189,7 @@ func (c *lenCtx) unit(u string) (kind dimKind, f float64, ok bool) {
 	var rest string
 	switch {
 	case len(u) > 2 && u[:2] == "cq":
-		if !c.cq {
-			return 0, 0, false // the cascade has no layout to size containers
-		}
-		vk, rest = 'c', u[2:]
+		return c.cqUnit(u[2:])
 	case len(u) > 2 && (u[:2] == "sv" || u[:2] == "lv" || u[:2] == "dv"):
 		vk, rest = u[0], u[2:]
 	case len(u) > 1 && u[0] == 'v':

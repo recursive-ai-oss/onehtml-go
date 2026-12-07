@@ -47,7 +47,7 @@ func mediaLength(t *css.Tokens, lo, hi int, env *Env) (float64, bool) {
 		case css.Number:
 			return 0, t.Number(lo) == 0
 		case css.Dimension:
-			if px, ok := lengthPx(t.Number(lo), t.Unit(lo)); ok {
+			if px, ok := lengthPxEnv(t.Number(lo), t.Unit(lo), env); ok {
 				return px, true
 			}
 			return viewportUnitPx(t.Number(lo), t.Unit(lo), env)
@@ -186,7 +186,7 @@ func factor(t *css.Tokens, i, hi int, env *Env, depth int) (mv, int, bool) {
 	case css.Number:
 		return mv{v: t.Number(i)}, i + 1, true
 	case css.Dimension:
-		if px, ok := lengthPx(t.Number(i), t.Unit(i)); ok {
+		if px, ok := lengthPxEnv(t.Number(i), t.Unit(i), env); ok {
 			return mv{px, true}, i + 1, true
 		}
 		if px, ok := viewportUnitPx(t.Number(i), t.Unit(i), env); ok {

@@ -156,7 +156,7 @@ func (s *Styles) PseudoStyle(n Node, kind string) *ComputedStyle {
 			return nil
 		}
 	}
-	return &ComputedStyle{s.eng.table.Compute(s.get(n.id), decls)}
+	return &ComputedStyle{s.computeFor(n.id, s.get(n.id), decls, true)}
 }
 
 func names1(k string) []string { return []string{k} }
@@ -193,7 +193,7 @@ func (s *Styles) highlight(id int32, names []string) *style.Style {
 			if parentHL != nil {
 				parent = parentHL
 			}
-			s.hl[x] = s.eng.table.Compute(parent, decls)
+			s.hl[x] = s.computeFor(x, parent, decls, true)
 		}
 	}
 	return s.hl[id]

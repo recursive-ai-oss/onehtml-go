@@ -195,6 +195,7 @@ type gather struct {
 	bytes                    int
 	base                     string
 	limitNoted               bool
+	hasContainerRules        bool // some rule is inside an @container rule
 	// registered holds the @property rules by name; a later valid rule of a
 	// name replaces an earlier one.
 	registered map[string]*style.Registration

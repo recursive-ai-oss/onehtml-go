@@ -58,6 +58,8 @@ var restyleRules = []string{
 	"li::marker { color: green }",
 	"span::before { content: 's'; font-size: 0.5em }",
 	".y span, .y li { font-size: 1.5em }",
+	"p { word-spacing: attr(data-k px, 3px) }",
+	"span { background-color: attr(class type(<color>), #ddd) }",
 }
 
 const restyleBody = `<div class="a" id="id1" data-k="v">

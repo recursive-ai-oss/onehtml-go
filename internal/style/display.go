@@ -12,6 +12,8 @@ var displaySingles = map[string]bool{
 	"table-row": true, "table-cell": true, "table-column-group": true, "table-column": true, "table-caption": true,
 	"ruby-base": true, "ruby-text": true, "ruby-base-container": true, "ruby-text-container": true,
 	"-webkit-box": true, "-webkit-inline-box": true,
+	// Grid 3: block-level and inline-level grid lanes containers.
+	"grid-lanes": true, "inline-grid-lanes": true,
 }
 
 var displayLegacy = map[string][2]string{
@@ -177,6 +179,8 @@ func (s *Style) blockify(d string) string {
 		return "flex"
 	case "inline-grid":
 		return "grid"
+	case "inline-grid-lanes":
+		return "grid-lanes"
 	case "inline list-item":
 		return "list-item"
 	case "table-row-group", "table-header-group", "table-footer-group", "table-row", "table-cell",
@@ -200,7 +204,7 @@ func (s *Style) mustBlockify() bool {
 	}
 	if s.parent != nil {
 		switch s.parent.GetProp(pDisplay) {
-		case "flex", "inline-flex", "grid", "inline-grid":
+		case "flex", "inline-flex", "grid", "inline-grid", "grid-lanes", "inline-grid-lanes":
 			return true
 		}
 	}

@@ -5,7 +5,7 @@
 ## Why onehtml
 
 - **Browser-exact parsing.** The WHATWG tokenizer and tree builder in full, fragments and parse errors included, with the Encoding Standard's detection and decoders. Every node and attribute knows its byte range in the original input.
-- **Selectors and cascade.** Selectors Level 4 compiled once and matched without recursion; origins, layers, `@scope`, nesting, `@media`, `var()` and `calc()`, with computed values serialized as `getComputedStyle` gives them. No layout, no painting.
+- **Selectors and cascade.** Selectors Level 4 compiled once and matched without recursion; origins, layers, `@scope`, nesting, `@media`, `@supports`, `@container` (the host supplies container sizes), `var()`, `calc()` and typed `attr()`, with computed values serialized as `getComputedStyle` gives them. No layout, no painting.
 - **Lossless editing.** `Rewrite` splices edits into the original bytes and verifies the result by parsing it again; with no edits the output is byte-identical to the input.
 - **Accessibility.** The accessibility tree (WAI-ARIA 1.2, HTML-AAM, Accessible Name and Description 1.2), a reading view and navigation lists, and a checker for WCAG 2.0, 2.1 and 2.2 with suggested fixes and JSON, axe-compatible JSON, SARIF and EARL exports.
 - **Safe on hostile input.** No panic and no hang on any bytes; limits are checked before the work they guard, and nothing recurses on input depth.
