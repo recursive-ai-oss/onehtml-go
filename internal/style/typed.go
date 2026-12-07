@@ -911,7 +911,7 @@ func (s *Style) fontSizeValue(v value) (float64, bool) {
 // resolve against the parent's metrics, or the initial ones for the root
 // (Values 4 §6.1.1).
 func (s *Style) fontView() *Style {
-	return &Style{ctx: s.ctx, parent: s.parent, root: s.root, fontSize: s.parentFontSize()}
+	return &Style{ctx: s.ctx, parent: s.parent, root: s.root, fontSize: s.parentFontSize(), el: s.el}
 }
 
 // isFontProp reports whether p is a font-* property other than font-size.

@@ -24,6 +24,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A container query unit in `font-size` measures the element's containers instead of the small viewport.
 - `css.ParseColor` no longer panics on a font- or viewport-relative length in a
   colour channel (`lch(0em 0 0)`, `rgb(1rem 0 0)`, `lch(1vw 0 0)`, or a unit
   written with an escape). A length is not valid in a colour channel (CSS Color

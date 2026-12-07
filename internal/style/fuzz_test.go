@@ -46,3 +46,36 @@ func FuzzDeclarations(f *testing.F) {
 		NewTable(nil).Compute(NewTable(nil).Compute(nil, ds), ds)
 	})
 }
+
+// FuzzAttrDeclarations feeds declarations with attr(), calc-size(), the sizing
+// functions, container units and text-transform through the element-aware
+// computation with attacker-chosen attribute values: nothing may panic or hang,
+// reads are stable, and a shared table agrees with a direct computation.
+func FuzzAttrDeclarations(f *testing.F) {
+	f.Add("width: attr(data-w type(<length>), 5px); background: attr(data-c type(<color>))", "10px", "red")
+	f.Add("height: calc-size(auto, size + attr(data-w px)); text-transform: capitalize full-width", "7", "x")
+	f.Add("--v: attr(data-w raw-string); width: var(--v); width: fit-content(calc(1cqw + 5%))", "calc(1px", "\\")
+	f.Add("content: attr(data-w); text-transform: full-size-kana uppercase; width: attr(data-c type(*))", "", "")
+	probe := []string{"width", "height", "background-color", "background", "content", "text-transform", "--v", "min-width"}
+	f.Fuzz(func(t *testing.T, src, w, c string) {
+		attrs := map[string]string{"data-w": w, "data-c": c}
+		el := &Element{
+			Attrs:      func(n string) (string, bool) { v, ok := attrs[asciiLower(n)]; return v, ok },
+			Containers: func(CQAxis) (float64, bool) { return 100, true },
+		}
+		ds := ParseInline(src)
+		root := Compute(nil, nil, nil)
+		st := ComputeElement(nil, root, ds, el)
+		tab := NewTable(nil)
+		st2 := tab.ComputeElement(root, ds, el)
+		for _, n := range probe {
+			a := st.Get(n)
+			if b := st.Get(n); a != b {
+				t.Fatalf("%s unstable: %q then %q", n, a, b)
+			}
+			if b := st2.Get(n); a != b {
+				t.Fatalf("%s differs between table and direct: %q vs %q", n, a, b)
+			}
+		}
+	})
+}

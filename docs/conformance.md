@@ -14,14 +14,14 @@ a rendered page).
 | a11y-export | 1553 | 1553 | 0 | 0 | 0 | 0 | 1543 |
 | a11y-tree | 3796 | 3734 | 0 | 42 | 20 | 0 | 3409 |
 | aria-taxonomy | 217 | 217 | 0 | 0 | 0 | 0 | 150 |
-| cascade | 1567 | 1544 | 0 | 3 | 20 | 0 | 1299 |
+| cascade | 1885 | 1857 | 0 | 8 | 20 | 0 | not run |
 | catalogue | 461 | 448 | 0 | 0 | 13 | 0 | 446 |
 | check | 121 | 119 | 0 | 2 | 0 | 0 | 119 |
-| css-condition | 210 | 210 | 0 | 0 | 0 | 0 | 209 |
-| css-keyframes | 142 | 142 | 0 | 0 | 0 | 0 | 141 |
+| css-condition | 230 | 230 | 0 | 0 | 0 | 0 | not run |
+| css-keyframes | 145 | 145 | 0 | 0 | 0 | 0 | not run |
 | css-syntax | 543 | 543 | 0 | 0 | 0 | 0 | 542 |
 | css-update | 124 | 124 | 0 | 0 | 0 | 0 | 123 |
-| css-value | 1793 | 1790 | 0 | 3 | 0 | 0 | 1784 |
+| css-value | 1823 | 1820 | 0 | 3 | 0 | 0 | not run |
 | dom | 367 | 367 | 0 | 0 | 0 | 0 | 366 |
 | edit | 558 | 558 | 0 | 0 | 0 | 0 | 550 |
 | encoding | 2129 | 2129 | 0 | 0 | 0 | 0 | 1121 |
@@ -35,12 +35,16 @@ a rendered page).
 | serialize | 103 | 103 | 0 | 0 | 0 | 0 | 103 |
 | source-map | 60 | 60 | 0 | 0 | 0 | 0 | 59 |
 | validate | 1220 | 746 | 227 | 32 | 215 | 0 | 713 |
-| **total** | **29034** | **28444** | **227** | **85** | **278** | **0** | **26699** |
+| **total** | **29405** | **28810** | **227** | **90** | **278** | **0** | |
 
 No case fails. A *partial* validate case is one where the library reports
 "cannot tell" and the expected answer is a verdict (ACT Rules Format 1.1,
 section 4.14). Unsupported parse and a11y-tree cases run script. Unsupported cascade
-cases need layout or container-query sizes. Unsupported select cases use the
+cases need layout, or container query units with sizes the case cannot give. The
+five cascade deviations added since the last release are `text-transform:
+full-width` and `full-size-kana` (the kit expects Chrome's rejection; CSS Text 3,
+section 2.1 has the values), and the `@container` rule that the library now matches
+instead of reporting unsupported. The C# column is blank where the kit has grown since the C# run. Unsupported select cases use the
 column combinator, which matches only with table layout. Unsupported validate cases are for
 rules the library does not implement or that need a rendered page, script,
 frames or several pages; the catalogue rows for those rules are unsupported too.

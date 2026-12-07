@@ -142,3 +142,16 @@ func TestWithContainerSizes(t *testing.T) {
 		}
 	}
 }
+
+// A container query unit in font-size measures the element's container.
+func TestContainerUnitInFontSize(t *testing.T) {
+	doc, st := styled(t, `<style>.c{container-type:inline-size}.q{font-size:10cqw;width:2em}</style><div class=c id=c><p class=q id=x></p></div>`,
+		onehtml.StyleContext{Containers: sizes(map[string][2]float64{"c": {400, 200}})})
+	cs := st.ComputedStyle(byID(t, doc, "x"))
+	if got := cs.Get("font-size"); got != "40px" {
+		t.Errorf("font-size = %q, want 40px", got)
+	}
+	if got := cs.Get("width"); got != "80px" {
+		t.Errorf("width = %q, want 80px", got)
+	}
+}
