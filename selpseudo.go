@@ -34,6 +34,22 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 		}
 		digits, ok := nonNegativeInteger(v)
 		return !ok || digits != "0"
+	case selector.PseudoListBox:
+		// HTML, "Rendering", the select element: a select with multiple, or
+		// whose display size (a size attribute that parses to a positive
+		// integer, otherwise 1) is above 1, renders as a list box.
+		if r.ns != HTML || d.atomString(r.name) != "select" {
+			return false
+		}
+		if m.hasAttr(r, "multiple") {
+			return true
+		}
+		v, ok := m.attrStr(r, "size")
+		if !ok {
+			return false
+		}
+		digits, ok := nonNegativeInteger(v)
+		return ok && digits != "0" && digits != "1"
 	case selector.PseudoTarget:
 		return id == m.targetEl()
 	case selector.PseudoTargetWithin:

@@ -710,7 +710,37 @@ func (s *Style) imageList(v value) (string, bool) {
 	if !ok || n == 0 || v.t.Kind(v.hi-1) == css.Comma {
 		return "", false
 	}
-	return serializeTokens(v.t, v.lo, v.hi), true
+	return s.resolveContainerUnits(serializeTokens(v.t, v.lo, v.hi)), true
+}
+
+// resolveContainerUnits replaces the container query units in an image value
+// (the stops and positions of a gradient) with pixels, as Containment 3,
+// "Container Relative Lengths", asks of lengths. A gradient keeps its source
+// text otherwise, so the units would reach the consumer unmeasured. Without
+// containers whose sizes are known the text stays as written.
+func (s *Style) resolveContainerUnits(text string) string {
+	if s.el == nil || s.el.Containers == nil || !strings.Contains(asciiLower(text), "cq") {
+		return text
+	}
+	t, err := css.Tokenize(text, nil)
+	if err != nil {
+		return text
+	}
+	lc := s.lenCtx()
+	for i := len(t.Toks) - 1; i >= 0; i-- {
+		if t.Kind(i) != css.Dimension {
+			continue
+		}
+		u := asciiLower(t.Unit(i))
+		if len(u) < 3 || u[0] != 'c' || u[1] != 'q' {
+			continue
+		}
+		if _, f, ok := lc.unit(u); ok {
+			tok := &t.Toks[i]
+			text = text[:tok.Start] + pxString(t.Number(i)*f) + text[tok.End:]
+		}
+	}
+	return text
 }
 
 var geometryBoxes = "border-box padding-box content-box margin-box fill-box stroke-box view-box"

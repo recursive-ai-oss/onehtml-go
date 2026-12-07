@@ -48,7 +48,8 @@ func ContainerSizes(fn func(container Node) (width, height float64, ok bool)) Co
 type cqCond struct {
 	t         *css.Tokens
 	q         cond.ContainerQuery
-	needsSize bool // the condition has a size feature: only size containers can answer
+	needsSize bool      // the condition has a size feature: only size containers can answer
+	alts      []*cqCond // a comma-separated list: the conditions, any of which may hold
 }
 
 // cqType is the container-type of an element as far as queries are concerned.
@@ -76,7 +77,45 @@ type cqKey struct {
 }
 
 // parseContainerRule reads the prelude of an @container rule.
+//
+// Conditional 5, "@container": the prelude is a comma-separated list of
+// container conditions, each with its own optional name, and the rule applies
+// when any of them holds for its container.
 func parseContainerRule(t *css.Tokens, lo, hi int) (*cqCond, bool) {
+	lo, hi = t.TrimWS(lo, hi)
+	comma := false
+	for i := lo; i < hi; i = t.Next(i) {
+		if t.Kind(i) == css.Comma {
+			comma = true
+			break
+		}
+	}
+	if comma {
+		list := &cqCond{t: t}
+		ok := true
+		if t.Kind(hi-1) == css.Comma {
+			return nil, false
+		}
+		t.SplitComma(lo, hi, func(a, b int) bool {
+			c, good := parseContainerCond(t, a, b)
+			if !good {
+				ok = false
+				return false
+			}
+			list.alts = append(list.alts, c)
+			return true
+		})
+		if !ok {
+			return nil, false
+		}
+		return list, true
+	}
+	return parseContainerCond(t, lo, hi)
+}
+
+// parseContainerCond reads one container condition: an optional name and a
+// query.
+func parseContainerCond(t *css.Tokens, lo, hi int) (*cqCond, bool) {
 	q, ok := cond.ParseContainerPrelude(t, lo, hi)
 	if !ok {
 		return nil, false
@@ -170,29 +209,42 @@ func (s *Styles) nearestContainer(id int32, inclusive bool, ok func(*cqInfo) boo
 // element n.
 func (s *Styles) containerQueriesMatch(conds []*cqCond, n Node, inclusive bool) bool {
 	for _, c := range conds {
-		id, ci := s.nearestContainer(n.id, inclusive, func(ci *cqInfo) bool {
-			if c.needsSize && ci.typ == cqNone {
-				return false
-			}
-			return c.q.Name == "" || slices.Contains(ci.names, c.q.Name)
-		})
-		if ci == nil {
-			return false
-		}
-		k := cqKey{c, id}
-		res, seen := s.cqResults[k]
-		if !seen {
-			res = s.evalContainer(c, id, ci)
-			if s.cqResults == nil {
-				s.cqResults = map[cqKey]bool{}
-			}
-			s.cqResults[k] = res
-		}
-		if !res {
+		if !s.containerCondHolds(c, n, inclusive) {
 			return false
 		}
 	}
 	return true
+}
+
+// containerCondHolds evaluates one condition, or a list of them, for n.
+func (s *Styles) containerCondHolds(c *cqCond, n Node, inclusive bool) bool {
+	if c.alts != nil {
+		for _, a := range c.alts {
+			if s.containerCondHolds(a, n, inclusive) {
+				return true
+			}
+		}
+		return false
+	}
+	id, ci := s.nearestContainer(n.id, inclusive, func(ci *cqInfo) bool {
+		if c.needsSize && ci.typ == cqNone {
+			return false
+		}
+		return c.q.Name == "" || slices.Contains(ci.names, c.q.Name)
+	})
+	if ci == nil {
+		return false
+	}
+	k := cqKey{c, id}
+	res, seen := s.cqResults[k]
+	if !seen {
+		res = s.evalContainer(c, id, ci)
+		if s.cqResults == nil {
+			s.cqResults = map[cqKey]bool{}
+		}
+		s.cqResults[k] = res
+	}
+	return res
 }
 
 func (s *Styles) evalContainer(c *cqCond, id int32, ci *cqInfo) bool {

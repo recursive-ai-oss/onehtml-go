@@ -191,6 +191,14 @@ func (env *substEnv) attrSubstitute(tk *css.Tokens, i int) (text string, ok, omi
 	case attrString:
 		return css.SerializeString(val), true, typ.omitted
 	case attrNumber, attrUnit:
+		if asciiEq(typ.unit, "url") {
+			// attr(<name> url) (GCPM 3) is a <url> and only where one is
+			// expected: the first argument of target-counter() and kin.
+			if !env.url {
+				return "", false, false
+			}
+			return "url(" + css.SerializeString(val) + ")", true, false
+		}
 		n, good := attrNumberText(val)
 		if !good {
 			return "", false, false

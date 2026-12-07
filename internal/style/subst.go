@@ -19,6 +19,7 @@ type substEnv struct {
 	st     *Style            // the element, for the math functions inside ident() and random-item()
 	font   bool              // the property is a font-* one: font-relative units are the parent's
 	depth  int               // nesting of ident() and random-item() arguments
+	url    bool              // attr() may produce a <url>: it is the first argument of target-counter() and kin
 }
 
 // maxSubstDepth bounds the arguments of ident() and random-item() that contain
@@ -189,6 +190,23 @@ func substitute(t *css.Tokens, lo, hi int, env *substEnv) (string, bool) {
 					return "", false
 				}
 				continue
+			case asciiEq(fn, "target-counter"), asciiEq(fn, "target-counters"), asciiEq(fn, "target-text"):
+				// GCPM 3: the first argument is a <url>, which attr(<name> url)
+				// supplies. Anywhere else attr() never makes a URL.
+				ilo, ihi := tk.Inner(i)
+				a := tk.SkipWS(ilo, ihi)
+				if a < ihi && tk.Kind(a) == css.Function && asciiEq(tk.Value(a), "attr") {
+					e := *env
+					e.url = true
+					if text, ok, _ := e.attrSubstitute(tk, a); ok {
+						if !write(tk.Raw(i)) || !write(text) {
+							return "", false
+						}
+						f.i = tk.Next(a)
+						f.prevEnd = tk.Toks[f.i-1].End
+						continue
+					}
+				}
 			case asciiEq(fn, "ident"), asciiEq(fn, "random-item"):
 				var text string
 				var ok bool

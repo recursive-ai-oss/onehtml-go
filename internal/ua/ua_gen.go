@@ -2,8 +2,8 @@
 
 package ua
 
-// Source: https://html.spec.whatwg.org/multipage/rendering.html, retrieved 2026-12-02, SHA-256 f25a7e83fb7a57b992a86f645871e3ba810d7c976550cf808884857a3fff9738.
-// 32 blocks apply always, 4 only in quirks mode.
+// Source: https://html.spec.whatwg.org/multipage/rendering.html, retrieved 2026-12-07, SHA-256 58f19ae0bb7ad8b6d117be5dab9d42fcaedec0bd0b9d809a24352951b9a8abce.
+// 31 blocks apply always, 4 only in quirks mode.
 
 // Standard is the default style sheet. Its rules are in the HTML namespace.
 const Standard = `@namespace "http://www.w3.org/1999/xhtml";
@@ -569,7 +569,7 @@ select selectedcontent > option:not(:checked) {
   display: none;
 }
 
-select {
+select:not(:-onehtml-listbox) {
   align-content: center;
 }
 
@@ -579,7 +579,7 @@ select {
   line-height: initial;
 }
 
-select {
+select:not(:-onehtml-listbox) {
   display: inline-block;
 }
 
@@ -632,59 +632,7 @@ select optgroup legend {
   min-block-size: 1lh;
 }
 
-select {
-  border-radius: 0.5em;
-  padding-block: 0.25em;
-  padding-inline: 0.5em;
-  min-block-size: calc-size(auto, max(size, 24px, 1lh));
-  min-inline-size: calc-size(auto, max(size, 24px));
-  display: inline-flex;
-  gap: 0.5em;
-  border-radius: 0.5em;
-  field-sizing: content !important;
-}
-
-select > button:first-child {
-  all: unset;
-  display: contents;
-}
-
-select:enabled:hover {
-  background-color: color-mix(currentColor 10%, transparent);
-}
-select:enabled:active {
-  background-color: color-mix(currentColor 20%, transparent);
-}
-select:disabled {
-  color: color-mix(currentColor 50%, transparent);
-}
-
-::picker(select) {
-  box-sizing: border-box;
-  border: 1px solid;
-  padding: 0;
-  color: CanvasText;
-  background-color: Canvas;
-  margin: 0;
-  inset: auto;
-  min-inline-size: anchor-size(self-inline);
-  max-block-size: stretch;
-  overflow: auto;
-  position-area: self-block-end span-self-inline-end;
-  position-try-order: most-block-size;
-  position-try-fallbacks:
-    self-block-start span-self-inline-end,
-    self-block-end span-self-inline-start,
-    self-block-start span-self-inline-start;
-}
-
-select::picker-icon {
-  content: counter(fake-counter-name, disclosure-open);
-  display: block;
-  margin-inline-start: auto;
-}
-
-select {
+select:-onehtml-listbox {
   overflow: auto;
   display: inline-block;
   block-size: calc(max(24px, 1lh) * attr(size type(<integer>), 4));

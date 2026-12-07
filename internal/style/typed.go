@@ -41,6 +41,7 @@ const (
 	hTextShadow // text-shadow
 	hList       // comma-separated list of items of one kind (lists.go)
 	hImage      // background-image
+	hImageAny   // other image properties: kept as written, container units resolved
 	hClipPath
 	hSpeakAs
 	hContent
@@ -134,6 +135,7 @@ func init() {
 	set("animation-timing-function transition-timing-function", handler{kind: hList, item: itemEasing})
 	set("transition-property", handler{kind: hList, item: itemProp})
 	set("background-image", handler{kind: hImage})
+	set("mask-image -webkit-mask-image border-image-source list-style-image", handler{kind: hImageAny})
 	set("clip-path", handler{kind: hClipPath})
 	set("speak-as", handler{kind: hSpeakAs})
 	set("content", handler{kind: hContent})
@@ -386,6 +388,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.listValue(v, h.item, h.kws)
 	case hImage:
 		return s.imageList(v)
+	case hImageAny:
+		return s.resolveContainerUnits(serializeTokens(v.t, v.lo, v.hi)), true
 	case hClipPath:
 		return s.clipPathValue(v)
 	case hSpeakAs:

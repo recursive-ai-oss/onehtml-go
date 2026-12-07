@@ -87,6 +87,8 @@ const (
 	// PseudoBorderAttr is the one pseudo-class that only the user agent sheet
 	// may use: a border attribute that is not equivalent to zero.
 	PseudoBorderAttr
+	// PseudoListBox is the other: a select element rendered as a list box.
+	PseudoListBox
 	pseudoClassCount
 )
 
@@ -245,6 +247,7 @@ var classInfo = [pseudoClassCount]pseudoInfo{
 	PseudoState:            {"state", argIdent, 0},
 	PseudoHeading:          {"heading", argInts, flagOptional | flagNotAfterPart},
 	PseudoBorderAttr:       {"-onehtml-border", argNone, flagInternal},
+	PseudoListBox:          {"-onehtml-listbox", argNone, flagInternal},
 }
 
 var elementInfo = [elementCount]pseudoInfo{
