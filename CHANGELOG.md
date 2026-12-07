@@ -8,6 +8,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Grid lanes controls: `grid-lanes-direction` (`normal | [ row | column ] [ fill-reverse || track-reverse ]?`, computed in canonical order) and `grid-lanes-pack` (`normal | dense`), neither inherited, and `flow-tolerance`, the name `fit-tolerance` had before its rename, as an alias of it. `display` accepts `inline grid-lanes` and `block grid-lanes`, computing to `inline-grid-lanes` and `grid-lanes`. The `grid-lanes` shorthand of the older drafts is not read.
 - `@container` rules and the container query units `cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax`. `StyleContext.Containers` (a `ContainerSizer`; `ContainerSizes` adapts a function) gives each container's content-box size; `Styles.WithContainerSizes` restyles below the containers whose size changed and returns the elements whose style differs. Size, name, `not`/`and`/`or` and `style()` queries; the `container` shorthand, `container-name` and `container-type` are typed.
 - Typed `attr()` (`type(<syntax>)`, a unit keyword, `number`, `raw-string`), substituted per element, with style sharing keyed on the attributes read.
 - The legacy `-webkit-device-pixel-ratio` media feature with its `-webkit-min-` and `-webkit-max-` forms.

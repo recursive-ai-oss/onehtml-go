@@ -52,8 +52,9 @@ const (
 	hTextIndent
 	hContainerName
 	hContainerType
-	hColumnCount   // auto | <integer [1,inf]>
-	hTextTransform // none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana
+	hColumnCount    // auto | <integer [1,inf]>
+	hLanesDirection // normal | [ row | column ] [ fill-reverse || track-reverse ]?
+	hTextTransform  // none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana
 )
 
 const (
@@ -158,6 +159,7 @@ func init() {
 	// Text 3 2.1, in full: the case keyword, full-width and full-size-kana
 	// combine in any order and compute in the order of the grammar.
 	set("text-transform", handler{kind: hTextTransform})
+	set("grid-lanes-direction", handler{kind: hLanesDirection})
 	// anchor-center is a value of align-self and justify-self only in Chrome 156.
 	set("align-items justify-items", handler{kind: hReject, kws: "anchor-center"})
 	// Masonry layout is the grid-lanes display now, not a track list value
@@ -400,6 +402,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.textIndentValue(v)
 	case hPosition:
 		return s.positionValue(v)
+	case hLanesDirection:
+		return lanesDirectionValue(v)
 	case hTextTransform:
 		return textTransformValue(v)
 	case hContainerName:
@@ -1803,4 +1807,55 @@ func textTransformValue(v value) (string, bool) {
 		return "", false
 	}
 	return strings.Join(parts, " "), true
+}
+
+// lanesDirectionValue computes grid-lanes-direction: normal, or row or column
+// with fill-reverse and track-reverse each at most once in either order. The
+// computed value writes them in canonical order.
+func lanesDirectionValue(v value) (string, bool) {
+	c := v.cursor()
+	axis, fill, track := "", false, false
+	n := 0
+	for !c.done() {
+		id, ok := c.ident()
+		if !ok {
+			return "", false
+		}
+		n++
+		switch id {
+		case "normal":
+			if n > 1 || !c.done() {
+				return "", false
+			}
+			return "normal", true
+		case "row", "column":
+			if axis != "" {
+				return "", false
+			}
+			axis = id
+		case "fill-reverse":
+			if fill {
+				return "", false
+			}
+			fill = true
+		case "track-reverse":
+			if track {
+				return "", false
+			}
+			track = true
+		default:
+			return "", false
+		}
+	}
+	if axis == "" {
+		return "", false
+	}
+	out := axis
+	if fill {
+		out += " fill-reverse"
+	}
+	if track {
+		out += " track-reverse"
+	}
+	return out, true
 }
