@@ -88,7 +88,7 @@ func (s *Style) displaySpecified(v value) (string, bool) {
 				return "", false
 			}
 			outside = w
-		case "flow", "flow-root", "table", "flex", "grid", "ruby", "math":
+		case "flow", "flow-root", "table", "flex", "grid", "grid-lanes", "ruby", "math":
 			if inside != "" {
 				return "", false
 			}
@@ -147,6 +147,10 @@ func shortDisplay(outside, inside string, list bool) string {
 		return "inline-flex"
 	case "block grid":
 		return "grid"
+	case "block grid-lanes":
+		return "grid-lanes"
+	case "inline grid-lanes":
+		return "inline-grid-lanes"
 	case "inline grid":
 		return "inline-grid"
 	case "inline ruby":
