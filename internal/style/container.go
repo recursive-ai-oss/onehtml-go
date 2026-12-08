@@ -212,6 +212,9 @@ func (s *Style) StyleFeature(t *css.Tokens, lo, hi int) (match, ok bool) {
 	}
 	name := t.Value(lo)
 	custom := len(name) > 2 && name[0] == '-' && name[1] == '-'
+	if !custom && len(name) >= 2 && name[0] == '-' && name[1] == '-' {
+		return false, false // "--" alone is no property name
+	}
 	j := t.SkipWS(lo+1, hi)
 	if j >= hi { // boolean form
 		if !custom {
@@ -248,7 +251,7 @@ func (s *Style) StyleFeature(t *css.Tokens, lo, hi int) (match, ok bool) {
 		return have == want, true
 	}
 	d, good := NewDeclaration(name, t, a, b, false)
-	if !good || d.Prop.IsShorthand() {
+	if !good || d.Prop == 0 || d.Prop.IsShorthand() {
 		return false, false
 	}
 	q := Compute(s.ctx, s.parent, []*Declaration{d})

@@ -26,6 +26,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A `style()` container query naming `--` alone no longer panics.
 - A `select` is no longer 96px tall: the default sheet's list box rule (`block-size` from `size`, `overflow: auto`) applies only to a `select` rendered as a list box (`multiple`, or a `size` above 1), and its drop-down rules only to the others, as the HTML Rendering section says.
 - `content: target-counter(attr(href url), page)` computes instead of being dropped.
 - `@container (a), (b)` matches when any condition in the list holds (Conditional 5); each item may name its own container.
