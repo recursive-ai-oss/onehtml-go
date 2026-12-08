@@ -20,15 +20,15 @@ type selectCase struct {
 	} `json:"expect"`
 }
 
-// TestKitSelectors runs every selector in the kit's select cases through the
-// parser: the ones the kit expects to be invalid must fail, the parse-kind ones
+// TestSuiteSelectors runs every selector in the conformance suite's select cases through the
+// parser: the ones the suite expects to be invalid must fail, the parse-kind ones
 // must serialize as expected, and every other selector (the ones the matching
-// cases query) must at least parse. The kit lives outside this repository;
-// point ONEHTML_KIT at a checkout.
-func TestKitSelectors(t *testing.T) {
-	dir := os.Getenv("ONEHTML_KIT")
+// cases query) must at least parse. The suite lives outside this repository;
+// point ONEHTML_SUITE at a checkout.
+func TestSuiteSelectors(t *testing.T) {
+	dir := os.Getenv("ONEHTML_SUITE")
 	if dir == "" {
-		t.Skip("ONEHTML_KIT is not set")
+		t.Skip("ONEHTML_SUITE is not set")
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "suites", "select", "*", "cases-*.json"))
 	if len(files) == 0 {

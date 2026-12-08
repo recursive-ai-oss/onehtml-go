@@ -52,7 +52,7 @@ The same example runs as `Example_quickStart` in the package documentation.
 - [`onehtml/accessibility`](https://pkg.go.dev/recursiveai.org/go/onehtml/accessibility): `accessibility.Tree(doc)`, the reading view and navigation lists.
 - [`onehtml/accessibility/aria`](https://pkg.go.dev/recursiveai.org/go/onehtml/accessibility/aria): the WAI-ARIA roles, states and properties with their characteristics.
 - [`onehtml/accessibility/validation`](https://pkg.go.dev/recursiveai.org/go/onehtml/accessibility/validation): `validation.Check(doc)`, profiles, rules and exports.
-- [Conformance](docs/conformance.md): results against the onehtml conformance kit.
+- [Conformance](docs/conformance.md): results against an internal conformance suite.
 - [Performance](docs/performance.md): parse and select against x/net/html and cascadia, and floors for the rest.
 - [Changelog](CHANGELOG.md) and [security policy](SECURITY.md).
 

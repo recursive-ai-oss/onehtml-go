@@ -1,10 +1,10 @@
 # Conformance
 
-The library is checked against the onehtml conformance kit, a language-neutral
-suite of cases taken from the specifications' own test suites (html5lib-tests,
+The library is checked against an internal conformance suite, language-neutral
+and shared with the C# onehtml library, made of cases taken from the specifications' own test suites (html5lib-tests,
 WHATWG and CSS working group tests, WPT, W3C ACT rules, axe-core outcomes,
-Chrome accessibility captures) and our own. Results of this library through the
-kit's adapter, with the C# onehtml library for comparison. A case the library
+Chrome accessibility captures) and our own. Results of this library through
+its adapter, with the C# onehtml library for comparison. A case the library
 does not follow is a recorded deviation with its reason; "unsupported" means the
 case needs something the library by design does not do (running script, layout,
 a rendered page).
@@ -41,10 +41,11 @@ No case fails. A *partial* validate case is one where the library reports
 "cannot tell" and the expected answer is a verdict (ACT Rules Format 1.1,
 section 4.14). Unsupported parse and a11y-tree cases run script. Unsupported cascade
 cases need layout, or container query units with sizes the case cannot give. The
-five cascade deviations added since the last release are `text-transform:
-full-width` and `full-size-kana` (the kit expects Chrome's rejection; CSS Text 3,
-section 2.1 has the values), and the `@container` rule that the library now matches
-instead of reporting unsupported. The C# column is blank where the kit has grown since the C# run. Unsupported select cases use the
+new cascade deviations are `text-transform: full-width` and `full-size-kana`
+(the suite expects Chrome's rejection; CSS Text 3, section 2.1 has the values)
+and the `@container` rule that the library matches instead of reporting
+unsupported. The C# column reads
+"not run" where the suite has grown since the C# library was last run. Unsupported select cases use the
 column combinator, which matches only with table layout. Unsupported validate cases are for
 rules the library does not implement or that need a rendered page, script,
 frames or several pages; the catalogue rows for those rules are unsupported too.

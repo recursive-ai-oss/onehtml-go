@@ -6,15 +6,15 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
 ### Added
 
-- Grid lanes controls: `grid-lanes-direction` (`normal | [ row | column ] [ fill-reverse || track-reverse ]?`, computed in canonical order) and `grid-lanes-pack` (`normal | dense`), neither inherited, and `flow-tolerance`, the name `fit-tolerance` had before its rename, as an alias of it. `display` accepts `inline grid-lanes` and `block grid-lanes`, computing to `inline-grid-lanes` and `grid-lanes`. The `grid-lanes` shorthand of the older drafts is not read.
-- `@container` rules and the container query units `cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax`. `StyleContext.Containers` (a `ContainerSizer`; `ContainerSizes` adapts a function) gives each container's content-box size; `Styles.WithContainerSizes` restyles below the containers whose size changed and returns the elements whose style differs. Size, name, `not`/`and`/`or` and `style()` queries; the `container` shorthand, `container-name` and `container-type` are typed.
-- Typed `attr()` (`type(<syntax>)`, a unit keyword, `number`, `raw-string`), substituted per element, with style sharing keyed on the attributes read.
-- The legacy `-webkit-device-pixel-ratio` media feature with its `-webkit-min-` and `-webkit-max-` forms.
-- `@supports font-tech()` and `font-format()`.
-- `display: grid-lanes` and `inline-grid-lanes`, and `fit-tolerance`.
-- `fit-content(<length-percentage>)`, `-webkit-fill-available` and `calc-size()` on the sizing properties.
+- Container queries and container query units. `@container` rules (size, named, `not`/`and`/`or`, comma-separated lists of conditions, and `style()` queries) and the units `cqw`, `cqh`, `cqi`, `cqb`, `cqmin` and `cqmax` work once the host says how big each container is: `StyleContext.Containers` takes a `ContainerSizer` (`ContainerSizes` adapts a function) that gives a container's content-box size. `Styles.WithContainerSizes` restyles below the containers whose size changed and returns the elements whose style differs, so a layout loop can repeat until nothing changes. Without sizes a container query never matches and a container unit measures the small viewport. `container`, `container-name` and `container-type` are typed.
+- Typed `attr()`: `type(<syntax>)`, a unit keyword, `number` and `raw-string`, substituted per element. `attr(<name> url)` is a `<url>` as the first argument of `target-counter()`, `target-counters()` and `target-text()`.
+- Sizing functions: `fit-content(<length-percentage>)`, `-webkit-fill-available` and `calc-size()` on the sizing properties.
+- Grid lanes: `display: grid-lanes` and `inline-grid-lanes` (also as `block grid-lanes` and `inline grid-lanes`), `fit-tolerance` and its older name `flow-tolerance`, `grid-lanes-direction` (`normal | [ row | column ] [ fill-reverse || track-reverse ]?`, computed in canonical order) and `grid-lanes-pack` (`normal | dense`). The `grid-lanes` shorthand of the older drafts is not read.
+- The legacy `-webkit-device-pixel-ratio` media feature with its `-webkit-min-` and `-webkit-max-` forms, and `@supports font-tech()` and `font-format()`.
 
 ### Changed
 
@@ -22,12 +22,13 @@ follows [Semantic Versioning](https://semver.org/).
 - `column-count` and `column-width` have typed grammars: zero, negative and non-integer counts are invalid, so `columns: 8 normal` is dropped.
 - `column-rule-color: inherit` (and the other colour properties whose initial value is `currentcolor`) inherits the keyword and resolves against the child's `color`.
 - `grid-template-columns: masonry` is invalid.
+- The default style sheet no longer carries the rules for a drop-down `select` with base appearance (`display: inline-flex`, minimum sizes from `calc-size()`, `::picker(select)`): base appearance is opt-in through `appearance: base-select`, which no selector can see, and the rules reshaped every select.
 
 ### Fixed
 
-- The user agent sheet's list box rule (`block-size: calc(max(24px, 1lh) * attr(size type(<integer>), 4))`, `overflow: auto`) applies only to a `select` rendered as a list box (`multiple`, or a `size` above 1), and its drop-down box rules only to the others, as the Rendering section says; every `select` was 96px tall. The rules for a drop-down box with base appearance (`display: inline-flex`, minimum sizes from `calc-size()`, `::picker(select)`) are left out of the default sheet: base appearance is opt-in through `appearance: base-select`, which no selector can see, and they reshaped every select.
-- `content: target-counter(attr(href url), page)` (and `target-counters()`, `target-text()`) computes instead of being dropped: `attr(<name> url)` is a `<url>` as the first argument of those functions (Generated Content 3).
-- `@container` takes a comma-separated list of conditions, each with its own optional name; the rule applies when any holds (Conditional 5).
+- A `select` is no longer 96px tall: the default sheet's list box rule (`block-size` from `size`, `overflow: auto`) applies only to a `select` rendered as a list box (`multiple`, or a `size` above 1), and its drop-down rules only to the others, as the HTML Rendering section says.
+- `content: target-counter(attr(href url), page)` computes instead of being dropped.
+- `@container (a), (b)` matches when any condition in the list holds (Conditional 5); each item may name its own container.
 - Container query units inside gradients and other image values (`background-image`, `mask-image`, `border-image-source`, `list-style-image`) are resolved against the element's containers when their sizes are known.
 - A container query unit in `font-size` measures the element's containers instead of the small viewport.
 - `css.ParseColor` no longer panics on a font- or viewport-relative length in a

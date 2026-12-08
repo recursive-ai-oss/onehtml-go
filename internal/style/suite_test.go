@@ -8,22 +8,22 @@ import (
 	"testing"
 )
 
-// The kit's cascade cases that name one element with inline declarations (and,
+// The conformance suite's cascade cases that name one element with inline declarations (and,
 // optionally, a parent with its own) can be checked without a document.
-// testdata/kitcascade.py dumps them to JSON; ONEHTML_CASCADE_SIMPLE names the
-// file, and the test skips without it.
+// ONEHTML_CASCADE_SIMPLE names a JSON file of them (the shape of suiteCase), and
+// the test skips without it.
 //
 // Two kinds of case are known not to pass: view-transition-name uses ident(),
 // a CSS Values 5 function not implemented here, and width asks for a used value
 // that needs layout. Any other failure fails the test.
-type kitCase struct {
+type suiteCase struct {
 	ID     string            `json:"id"`
 	Parent string            `json:"parent"`
 	Decl   string            `json:"decl"`
 	Expect map[string]string `json:"expect"`
 }
 
-func TestKitCascadeValues(t *testing.T) {
+func TestSuiteCascadeValues(t *testing.T) {
 	path := os.Getenv("ONEHTML_CASCADE_SIMPLE")
 	if path == "" {
 		t.Skip("ONEHTML_CASCADE_SIMPLE not set")
@@ -32,7 +32,7 @@ func TestKitCascadeValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cases []kitCase
+	var cases []suiteCase
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestKitCascadeValues(t *testing.T) {
 		}
 		byProp[first] = n
 	}
-	t.Logf("kit cascade single-element cases: %d pass, %d fail", pass, fail)
+	t.Logf("suite cascade single-element cases: %d pass, %d fail", pass, fail)
 	var names []string
 	for p := range byProp {
 		names = append(names, p)
