@@ -141,7 +141,10 @@ func (c *StyleContext) env(scripting bool) cond.Env {
 // engine is everything about a document's styles that does not depend on the
 // interaction state: the rules, and the shared table of computed styles.
 type engine struct {
-	env    cond.Env
+	env cond.Env
+	// vw and vh are the viewport the table measures vw and vh units against;
+	// they differ from the media size when that is set.
+	vw, vh float64
 	cfg    *styleConfig // how the sources were gathered, for gathering them again after an edit
 	sheets []SheetInfo
 	diags  []StyleDiagnostic
@@ -281,7 +284,7 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 	g := &gather{doc: d, cfg: cfg, env: env, lim: cfg.limits.effective()}
 	g.run()
 	e := &engine{
-		env: env, cfg: cfg, sheets: g.sheets, diags: g.diags, author: g.author,
+		env: env, vw: ctx.ViewportWidth, vh: ctx.ViewportHeight, cfg: cfg, sheets: g.sheets, diags: g.diags, author: g.author,
 		inline: map[string][]*style.Declaration{},
 		hints:  map[string]*style.Declaration{},
 		cq:     g.hasContainerRules,
@@ -459,12 +462,13 @@ func (s *Styles) Diagnostics() []StyleDiagnostic {
 // WithContext returns the styles under another context. When only the
 // interaction state differs (hover, focus, active, target) the rules and
 // shared styles are reused and elements are computed again on demand; a change
-// of media features gathers the style sources again, using opts.
+// of media features or of the viewport size gathers the style sources again,
+// using opts, because viewport units are measured in the shared styles.
 func (s *Styles) WithContext(ctx StyleContext, opts ...StyleOption) *Styles {
 	if !s.ok() {
 		return nil
 	}
-	if ctx.env(s.doc.scripting) == s.eng.env {
+	if ctx.env(s.doc.scripting) == s.eng.env && ctx.ViewportWidth == s.eng.vw && ctx.ViewportHeight == s.eng.vh {
 		return newStyles(s.doc, ctx, s.eng)
 	}
 	return s.doc.Style(append(opts[:len(opts):len(opts)], WithStyleContext(ctx))...)

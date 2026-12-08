@@ -138,7 +138,7 @@ func gapCommaParts(t *css.Tokens, lo, hi int) ([][2]int, bool) {
 }
 
 // gapEntry computes one entry of a list of kind k.
-func (s *Style) gapEntry(k gapKind, t *css.Tokens, lo, hi int, zero bool) (string, bool) {
+func (s *Style) gapEntry(k gapKind, t *css.Tokens, lo, hi int, zero, keepCC bool) (string, bool) {
 	v := newValue(t, lo, hi)
 	switch k {
 	case gapWidth:
@@ -150,11 +150,21 @@ func (s *Style) gapEntry(k gapKind, t *css.Tokens, lo, hi int, zero bool) (strin
 	case gapStyle:
 		return keywordValue(v, gapStyleWords)
 	}
+	if keepCC && hi == lo+1 && t.Kind(lo) == css.Ident && asciiEq(t.Value(lo), "currentcolor") {
+		return "currentcolor", true
+	}
 	return s.computeValue(pGapBorderColor, v)
 }
 
 // gapListValue computes a rule list property (§4.1-4.3, §4.5).
 func (s *Style) gapListValue(p Prop, v value) (string, bool) {
+	return s.gapListString(p, v, false)
+}
+
+// gapListString is gapListValue; with keepCC a colour entry that is the
+// keyword currentcolor stays the keyword, the form that inherits (Color 4
+// section 4.4).
+func (s *Style) gapListString(p Prop, v value, keepCC bool) (string, bool) {
 	k := gapHandlers[p.Name()]
 	segs, ok := s.gapSegments(v.t, v.lo, v.hi)
 	if !ok {
@@ -174,7 +184,7 @@ func (s *Style) gapListValue(p Prop, v value) (string, bool) {
 	for _, seg := range segs {
 		var es []string
 		for _, e := range seg.entries {
-			str, ok := s.gapEntry(k, v.t, e[0], e[1], zero)
+			str, ok := s.gapEntry(k, v.t, e[0], e[1], zero, keepCC)
 			if !ok {
 				return "", false
 			}
@@ -307,11 +317,11 @@ func (s *Style) gapRuleParts(t *css.Tokens, lo, hi int) (w, st, c string, ok boo
 	for _, r := range cs {
 		text := serializeTokens(t, r[0], r[1])
 		switch {
-		case !gotW && func() bool { _, ok := s.gapEntry(gapWidth, t, r[0], r[1], false); return ok }():
+		case !gotW && func() bool { _, ok := s.gapEntry(gapWidth, t, r[0], r[1], false, false); return ok }():
 			w, gotW = text, true
-		case !gotS && func() bool { _, ok := s.gapEntry(gapStyle, t, r[0], r[1], false); return ok }():
+		case !gotS && func() bool { _, ok := s.gapEntry(gapStyle, t, r[0], r[1], false, false); return ok }():
 			st, gotS = text, true
-		case !gotC && func() bool { _, ok := s.gapEntry(gapColor, t, r[0], r[1], false); return ok }():
+		case !gotC && func() bool { _, ok := s.gapEntry(gapColor, t, r[0], r[1], false, false); return ok }():
 			c, gotC = text, true
 		default:
 			return "", "", "", false
