@@ -4,6 +4,17 @@ All notable changes to this library are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The `::column` pseudo-element (CSS Multi-column 2, section 4.8). The selector is valid, `@supports selector(::column)` is true, and `Styles.PseudoStyle(n, "column")` returns the style the column boxes of a multi-column container share. Only `scroll-margin` (and its longhands), `scroll-snap-align`, `scroll-snap-stop` and custom properties apply; other declarations are ignored. An element that is not a multi-column container has none.
+
+### Fixed
+
+- `Styles.WithContext` reused the shared styles when only the viewport size changed while a media size was set, so `vw` and `vh` kept the old viewport. The viewport size now counts as a change of context (Values 4 section 6.1.2).
+- `currentcolor` inherits as the keyword for `outline-color`, and for the entries of a rule colour list (`column-rule-color: currentcolor, red` and the row and `rule-color` forms): a child that says `inherit` resolves the keyword against its own `color` rather than taking the parent's resolved colour (Color 4 section 4.4).
+
 ## [1.3.0] - 2026-12-08
 
 ### Added

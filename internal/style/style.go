@@ -390,7 +390,7 @@ func (s *Style) getProp(p Prop) string {
 	// property on every element of a deeply nested page is quadratic.
 	st := s
 	var walked []*Style
-	keyword := false
+	kwForm := ""
 	for {
 		if st != s {
 			st.mu.Lock()
@@ -405,9 +405,17 @@ func (s *Style) getProp(p Prop) string {
 		if len(walked) > 0 && keepsCurrentColor(p) && st.isCurrentColor(p, r) {
 			// The keyword is what inherits (Color 4 4.4): each element in
 			// the chain resolves it against its own color.
-			keyword = true
+			kwForm = "currentcolor"
 			out = s.color.String()
 			break
+		}
+		if len(walked) > 0 && r.kind == resValue && !r.e.pending && handlers[p].kind == hGapList && gapHandlers[p.Name()] == gapColor {
+			// A colour list inherits with its currentcolor entries kept.
+			if form, ok := st.gapListString(p, r.e.v, true); ok && strings.Contains(form, "currentcolor") {
+				kwForm = form
+				out = strings.ReplaceAll(form, "currentcolor", s.color.String())
+				break
+			}
 		}
 		if r.kind == resInherit && st.parent != nil && handlers[p].kind == hBorderWidth && p != pOutlineWidth {
 			// Inheriting a border width takes the parent's width before it is
@@ -446,8 +454,8 @@ func (s *Style) getProp(p Prop) string {
 			continue
 		}
 		wout := out
-		if keyword {
-			wout = w.color.String()
+		if kwForm != "" {
+			wout = strings.ReplaceAll(kwForm, "currentcolor", w.color.String())
 		}
 		w.mu.Lock()
 		if w.cache == nil {
@@ -733,7 +741,7 @@ func (s *Style) radiusString(ls []Prop) string {
 // itself whose computed value can be the keyword currentcolor.
 func keepsCurrentColor(p Prop) bool {
 	k := handlers[p].kind
-	return (k == hColor || k == hGapList && gapHandlers[p.Name()] == gapColor) && p != pColor && p != pOutlineColor
+	return (k == hColor || k == hGapList && gapHandlers[p.Name()] == gapColor) && p != pColor
 }
 
 // isCurrentColor reports whether the cascaded result r for p on this element
@@ -741,7 +749,8 @@ func keepsCurrentColor(p Prop) bool {
 func (s *Style) isCurrentColor(p Prop, r resolved) bool {
 	switch r.kind {
 	case resInitial:
-		return p.Initial() == "currentcolor"
+		// outline-color: auto draws in currentcolor (UI 4), so it inherits as such.
+		return p.Initial() == "currentcolor" || p == pOutlineColor
 	case resValue:
 		v := r.e.v
 		return !r.e.pending && v.hi == v.lo+1 && v.t.Kind(v.lo) == css.Ident && asciiEq(v.t.Value(v.lo), "currentcolor")

@@ -74,9 +74,29 @@ var highlightProps = map[string]bool{
 	"fill": true, "stroke": true, "stroke-width": true, "caret-color": true, "paint-order": true,
 }
 
+// columnProps are the properties ::column accepts (CSS Multi-column 2,
+// section 4.8, "Styling Columns"), and custom properties; the column boxes
+// are anonymous, so only what concerns scrolling to a column applies.
+var columnProps = map[string]bool{
+	"scroll-margin": true, "scroll-margin-top": true, "scroll-margin-right": true,
+	"scroll-margin-bottom": true, "scroll-margin-left": true, "scroll-margin-block": true,
+	"scroll-margin-block-start": true, "scroll-margin-block-end": true, "scroll-margin-inline": true,
+	"scroll-margin-inline-start": true, "scroll-margin-inline-end": true,
+	"scroll-snap-align": true, "scroll-snap-stop": true,
+}
+
+// pseudoAllowed is the set of properties a pseudo-element of the kind takes,
+// or nil when it takes all of them.
+func pseudoAllowed(kind string) map[string]bool {
+	if kind == "column" {
+		return columnProps
+	}
+	return nil
+}
+
 // pseudoDecls collects the declarations of the rules whose selector ends in
 // one of the pseudo-element names and matches n, in ascending precedence.
-func (s *Styles) pseudoDecls(n Node, names []string, highlight bool) []*style.Declaration {
+func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*style.Declaration {
 	var es []sentry
 	for _, rs := range s.eng.sets {
 		for _, name := range names {
@@ -103,7 +123,7 @@ func (s *Styles) pseudoDecls(n Node, names []string, highlight bool) []*style.De
 					continue
 				}
 				for _, d := range e.r.decls {
-					if highlight && d.Custom == "" && !highlightProps[d.Prop.Name()] {
+					if allow != nil && d.Custom == "" && !allow[d.Prop.Name()] {
 						continue
 					}
 					es = append(es, sentry{d, skey{d.Group, d.Layer, false, e.spec, prox, e.r.order}})
@@ -143,6 +163,12 @@ func (s *Styles) pseudoDecls(n Node, names []string, highlight bool) []*style.De
 // ::selection of its parent element, so it has a style when any ancestor
 // does.
 //
+// ::column (Multi-column 2, section 4.8) has a style on a multi-column
+// container: all of its column boxes share it, and only scroll-margin,
+// scroll-snap-align, scroll-snap-stop and custom properties apply; other
+// declarations are ignored. It is nil on an element that is not a multicol
+// container.
+//
 // ::scroll-button(dir) takes the rules written for dir, for '*', and for the
 // same direction in the other vocabulary (physical or flow-relative, by the
 // element's writing mode and direction); prev and next match only rules
@@ -166,13 +192,29 @@ func (s *Styles) PseudoStyle(n Node, kind string) *ComputedStyle {
 		}
 		return nil
 	}
-	decls := s.pseudoDecls(n, pseudoNames(kind), false)
+	if kind == "column" && !s.isMulticol(n.id) {
+		return nil
+	}
+	decls := s.pseudoDecls(n, pseudoNames(kind), pseudoAllowed(kind))
 	if len(decls) == 0 {
 		if kind != "marker" || !n.Is("li") && s.get(n.id).Get("display") != "list-item" {
 			return nil
 		}
 	}
 	return &ComputedStyle{s.computeFor(n.id, s.get(n.id), decls, true)}
+}
+
+// isMulticol reports whether the element is a multi-column container: any of
+// column-width, column-count and column-height is not auto (Multicol 2,
+// section 3). The caller holds s.mu.
+func (s *Styles) isMulticol(id int32) bool {
+	cs := s.get(id)
+	for _, p := range []string{"column-width", "column-count", "column-height"} {
+		if v := cs.Get(p); v != "auto" && v != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func names1(k string) []string { return []string{k} }
@@ -201,7 +243,7 @@ func (s *Styles) highlight(id int32, names []string) *style.Style {
 			parentHL = s.hl[p]
 			parent = s.get(p)
 		}
-		decls := s.pseudoDecls(d.h(x), names, true)
+		decls := s.pseudoDecls(d.h(x), names, highlightProps)
 		switch {
 		case len(decls) == 0 && parentHL == nil:
 			s.hl[x] = nil
@@ -234,7 +276,7 @@ func (s *Styles) scrollButtonStyle(n Node, dir string) *ComputedStyle {
 	if alt := s.scrollButtonAlias(n.id, dir); alt != "" {
 		names = append(names, "scroll-button("+alt+")")
 	}
-	decls := s.pseudoDecls(n, names, false)
+	decls := s.pseudoDecls(n, names, nil)
 	if len(decls) == 0 {
 		return nil
 	}
