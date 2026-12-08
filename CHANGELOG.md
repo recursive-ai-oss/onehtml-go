@@ -17,6 +17,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `tab-size` takes only a non-negative number or length (Text 3 section 6.2): a percentage, a negative value or a keyword is invalid, so `tab-size: 0; tab-size: 100%` computes to 0.
+- `column-count` and `columns` are covered by tests for zero, negative and non-integer counts (`2.0` included), which are invalid and leave the earlier declaration in force; `column-rule-color: inherit` takes the parent's `currentcolor` and resolves it against the child's own `color`.
+- `StyleContext.MediaWidth` and `MediaHeight` give the width and height media features a size of their own, so a paged output can show media queries the default page area while `vw` and `vh` measure the actual page area (Paged Media 3 section 6). Zero keeps the viewport for both.
 - A `style()` container query naming `--` alone no longer panics.
 - Container query units in the length of an `@container` condition (`@container (min-width: 30cqw)`) measure the nearest container above the queried one, or the small viewport when there is none, instead of failing the condition.
 - `calc()` multiplies and divides values of different dimensions as Values 4 §10.9 asks: `calc(1px * atan2(1, 1) / 1rad)` is `0.785398px`. A product that no division brings back to a single dimension or a number is invalid.

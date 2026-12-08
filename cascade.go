@@ -61,6 +61,14 @@ type StyleContext struct {
 	// 1280 x 720). They decide the width and height media features and the
 	// viewport units.
 	ViewportWidth, ViewportHeight float64
+	// MediaWidth and MediaHeight, when positive, are the size the width and
+	// height media features (and lengths inside a media query) see instead of
+	// the viewport. A paged output sets them to the default page area, the
+	// page size less the default margins, while ViewportWidth and
+	// ViewportHeight stay the actual page area that vw, vh and the other
+	// viewport units resolve against (Paged Media 3 section 6). Zero, the
+	// default, uses the viewport for both.
+	MediaWidth, MediaHeight float64
 	// DarkScheme is prefers-color-scheme: dark; it also selects the dark side
 	// of light-dark().
 	DarkScheme bool
@@ -112,8 +120,15 @@ type StyleContext struct {
 }
 
 func (c *StyleContext) env(scripting bool) cond.Env {
+	w, h := c.ViewportWidth, c.ViewportHeight
+	if c.MediaWidth > 0 {
+		w = c.MediaWidth
+	}
+	if c.MediaHeight > 0 {
+		h = c.MediaHeight
+	}
 	return cond.Env{
-		Print: c.Print, Width: c.ViewportWidth, Height: c.ViewportHeight, Dark: c.DarkScheme,
+		Print: c.Print, Width: w, Height: h, Dark: c.DarkScheme,
 		ReducedMotion: c.ReducedMotion, Contrast: string(c.Contrast), ForcedColors: c.ForcedColors,
 		Scripting: scripting, DevicePixelRatio: c.DevicePixelRatio,
 		ReducedTransparency: c.ReducedTransparency, ReducedData: c.ReducedData,
