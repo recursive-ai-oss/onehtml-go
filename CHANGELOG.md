@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
 ### Added
 
 - The `::column` pseudo-element (CSS Multi-column 2, section 4.8). The selector is valid, `@supports selector(::column)` is true, and `Styles.PseudoStyle(n, "column")` returns the style the column boxes of a multi-column container share. Only `scroll-margin` (and its longhands), `scroll-snap-align`, `scroll-snap-stop` and custom properties apply; other declarations are ignored. An element that is not a multi-column container has none.
