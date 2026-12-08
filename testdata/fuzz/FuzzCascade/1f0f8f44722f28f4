@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("<div ><C><C><C></div><ul><A0><A0 stYle=X:></ul><A >")
+string("@ContAiner stYle(--:0){A{X:0")
+byte('\x00')

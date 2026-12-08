@@ -250,3 +250,49 @@ func TestXMLAttributeCase(t *testing.T) {
 		t.Errorf("html DATA-W = %q, attributes %d", v, h.AttrCount())
 	}
 }
+
+// TestColumnCountValidity: Multi-column 1 §3.2: a column-count that is not a
+// positive integer (or auto) is invalid and the earlier declaration stays.
+func TestColumnCountValidity(t *testing.T) {
+	for _, c := range []struct{ decl, want string }{
+		{"column-count: 4; column-count: -1", "4"},
+		{"column-count: 4; column-count: 0", "4"},
+		{"column-count: 4; column-count: 2.1", "4"},
+		{"column-count: 4; column-count: 1.0", "4"},
+		{"column-count: 4; columns: 8 normal", "4"},
+		{"column-count: 4; column-count: 3", "3"},
+		{"column-count: 4; column-count: auto", "auto"},
+	} {
+		t.Run(c.decl, func(t *testing.T) {
+			doc, st := styled(t, `<div id=x style="`+c.decl+`">`, onehtml.StyleContext{})
+			if got := st.ComputedStyle(byID(t, doc, "x")).Get("column-count"); got != c.want {
+				t.Errorf("column-count = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// TestColumnsColumnHeight: Multi-column 2, columns:
+// [ <'column-width'> || <'column-count'> ] [ / <'column-height'> ]?
+func TestColumnsColumnHeight(t *testing.T) {
+	for _, c := range []struct{ decl, width, count, height string }{
+		{"columns: 2 / 0", "auto", "2", "0px"},
+		{"columns: 2 / 30px", "auto", "2", "30px"},
+		{"columns: 10px 3 / auto", "10px", "3", "auto"},
+		{"columns: 12em / 5px", "192px", "auto", "5px"},
+		{"columns: 2", "auto", "2", "auto"},
+		{"column-height: 9px; columns: 2", "auto", "2", "auto"},
+		{"columns: 2 / -1px; column-height: 7px", "auto", "auto", "7px"},
+		{"columns: 2 /", "auto", "auto", "auto"},
+		{"columns: / 5px", "auto", "auto", "auto"},
+		{"columns: 2 / 5px 6px", "auto", "auto", "auto"},
+	} {
+		t.Run(c.decl, func(t *testing.T) {
+			doc, st := styled(t, `<div id=x style="`+c.decl+`">`, onehtml.StyleContext{})
+			cs := st.ComputedStyle(byID(t, doc, "x"))
+			if g := [3]string{cs.Get("column-width"), cs.Get("column-count"), cs.Get("column-height")}; g != [3]string{c.width, c.count, c.height} {
+				t.Errorf("width, count, height = %q, want %q", g, [3]string{c.width, c.count, c.height})
+			}
+		})
+	}
+}

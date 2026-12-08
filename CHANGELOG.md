@@ -12,9 +12,11 @@ follows [Semantic Versioning](https://semver.org/).
 - `::scroll-button()` pseudo-elements: the selector takes `*` or a direction (`up`, `down`, `left`, `right`, `block-start`, `block-end`, `inline-start`, `inline-end`, `prev`, `next`) and is otherwise invalid. `Styles.PseudoStyle(n, "scroll-button(block-end)")` returns the style. A direction also matches the rules written for it in the other vocabulary (physical or flow-relative, by the element's writing mode and direction) and for `*`.
 - The `grid-lanes` shorthand (an optional area string, a track list and the orientation, in any order) expands to `grid-template-columns`, `grid-template-rows`, `grid-template-areas` and `grid-lanes-direction`, and reads back from them.
 - `WithXML` and `Document.XML`: for an XML document (XHTML) read with the HTML algorithm, attribute names keep their case and every lookup by name (`Node.Attribute`, `Node.Get`, attribute selectors, `attr()`) is exact. The library still has no XML parser: element names stay lower case and namespace prefixes are not resolved.
+- `column-height` is typed (`auto` or a non-negative length), and `columns` takes a column height after a slash (`columns: 2 / 30px`, Multi-column 2).
 
 ### Fixed
 
+- A `style()` container query naming `--` alone no longer panics.
 - Container query units in the length of an `@container` condition (`@container (min-width: 30cqw)`) measure the nearest container above the queried one, or the small viewport when there is none, instead of failing the condition.
 - `calc()` multiplies and divides values of different dimensions as Values 4 §10.9 asks: `calc(1px * atan2(1, 1) / 1rad)` is `0.785398px`. A product that no division brings back to a single dimension or a number is invalid.
 

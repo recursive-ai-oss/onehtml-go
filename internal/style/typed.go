@@ -147,7 +147,7 @@ func init() {
 	// Grid 3 4.2: normal | <length-percentage [0,inf]> | infinite.
 	set("fit-tolerance", handler{kind: hLength, flags: fNormal | fNonNeg, kws: "infinite"})
 	set("column-count", handler{kind: hColumnCount})
-	set("column-width", handler{kind: hLength, flags: fAuto | fNoPct | fNonNeg})
+	set("column-width column-height", handler{kind: hLength, flags: fAuto | fNoPct | fNonNeg})
 	set("speak", handler{kind: hKeyword, kws: "auto never always normal none spell-out"})
 	set("visibility", handler{kind: hKeyword, kws: "visible hidden collapse"})
 	set("position", handler{kind: hKeyword, kws: "static relative absolute fixed sticky -webkit-sticky"})
