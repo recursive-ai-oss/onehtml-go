@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-08
+
 ### Added
 
 - `FontQuery` carries `WritingMode` and `TextOrientation`. In upright vertical text `ch` is the advance of "0" down the column (CSS Values 4, section 6.1.1), so a `FontMetricsFunc` that has both advances can answer with the vertical one when the query says so. Without a measurement, `ch` there is 1em (the zero is 0.5em wide by 1em tall) instead of half an em.
