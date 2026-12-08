@@ -54,7 +54,7 @@ func hasGrammar(p Prop) bool {
 		return true
 	}
 	switch name {
-	case "columns", "grid-area", "grid-row", "grid-column", "font-variant", "font-synthesis", "container",
+	case "columns", "grid-lanes", "grid-area", "grid-row", "grid-column", "font-variant", "font-synthesis", "container",
 		"border-radius", "font", "background", "transition", "animation", "animation-delay", "list-style", "flex",
 		"flex-flow", "background-position":
 		return true
@@ -108,6 +108,8 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 		return expandColumns(p, v)
 	case "container":
 		return expandContainer(p, v)
+	case "grid-lanes":
+		return expandGridLanes(p, v)
 	case "grid-area", "grid-row", "grid-column":
 		return expandGridLines(p, v)
 	case "font-variant":
@@ -493,7 +495,7 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 			switch {
 			case t.IsDelim(c[0], '/'):
 				afterSlash = true
-			case t.Kind(c[0]) == css.URL || t.Kind(c[0]) == css.Function && isImageFn(t.Value(c[0])) || identIn(pv, "none"):
+			case t.Kind(c[0]) == css.URL || t.Kind(c[0]) == css.Function && (isImageFn(t.Value(c[0])) || isImageLightDark(t, c[0])) || identIn(pv, "none"):
 				l.image = text
 			case identIn(pv, "repeat-x repeat-y repeat no-repeat space round"):
 				l.repeat = strings.TrimSpace(l.repeat + " " + text)

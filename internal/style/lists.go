@@ -523,7 +523,7 @@ func expandListStyle(p Prop, v value) ([]longval, bool) {
 	for _, c := range components(v) {
 		r := c
 		switch {
-		case t.Kind(c[0]) == css.URL || t.Kind(c[0]) == css.Function && isImageFn(t.Value(c[0])) && !identWord("symbols", asciiLower(t.Value(c[0]))):
+		case t.Kind(c[0]) == css.URL || t.Kind(c[0]) == css.Function && (isImageFn(t.Value(c[0])) && !identWord("symbols", asciiLower(t.Value(c[0]))) || isImageLightDark(t, c[0])):
 			if img != nil {
 				return nil, false
 			}
@@ -698,7 +698,7 @@ func (s *Style) imageList(v value) (string, bool) {
 		switch {
 		case c.kind() == css.URL:
 		case c.kind() == css.Ident && asciiEq(v.t.Value(c.i), "none"):
-		case c.kind() == css.Function && (isImageFn(v.t.Value(c.i)) || asciiEq(v.t.Value(c.i), "url")):
+		case c.kind() == css.Function && (isImageFn(v.t.Value(c.i)) || asciiEq(v.t.Value(c.i), "url") || isImageLightDark(v.t, c.i)):
 		default:
 			ok = false
 			return false
@@ -710,7 +710,7 @@ func (s *Style) imageList(v value) (string, bool) {
 	if !ok || n == 0 || v.t.Kind(v.hi-1) == css.Comma {
 		return "", false
 	}
-	return s.resolveContainerUnits(serializeTokens(v.t, v.lo, v.hi)), true
+	return s.resolveContainerUnits(s.resolveLightDark(serializeTokens(v.t, v.lo, v.hi))), true
 }
 
 // resolveContainerUnits replaces the container query units in an image value

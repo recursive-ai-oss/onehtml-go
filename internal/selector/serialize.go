@@ -183,7 +183,7 @@ func (s *Simple) appendArgs(dst []byte, kind argKind) []byte {
 			dst = strconv.AppendInt(dst, int64(a.Int), 10)
 		}
 		return append(dst, ')')
-	case argDir, argIdent, argIdentOrStar, argOptIdent:
+	case argDir, argIdent, argIdentOrStar, argOptIdent, argScrollButton:
 		if len(s.Args) == 0 {
 			return dst
 		}

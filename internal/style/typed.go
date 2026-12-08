@@ -391,7 +391,7 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 	case hImage:
 		return s.imageList(v)
 	case hImageAny:
-		return s.resolveContainerUnits(serializeTokens(v.t, v.lo, v.hi)), true
+		return s.resolveContainerUnits(s.resolveLightDark(serializeTokens(v.t, v.lo, v.hi))), true
 	case hClipPath:
 		return s.clipPathValue(v)
 	case hSpeakAs:

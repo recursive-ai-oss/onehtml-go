@@ -219,6 +219,17 @@ func (p *parser) parseElementArgs(s *Simple, kind argKind, j, lo, hi int, c ctx)
 		default:
 			return p.errAt(j, "invalid argument")
 		}
+	case argScrollButton:
+		// CSS Overflow 5, "Scroll Buttons": ::scroll-button( '*' | <scroll-button-direction> ).
+		a, b := t.TrimWS(lo, hi)
+		switch {
+		case b == a+1 && t.IsDelim(a, '*'):
+			s.Args = []Arg{{Value: "*"}}
+		case b == a+1 && t.Kind(a) == css.Ident && IsScrollButtonDirection(t.Value(a)):
+			s.Args = []Arg{{Value: t.Value(a)}}
+		default:
+			return p.errAt(j, "::scroll-button() takes * or a direction")
+		}
 	case argCompound, argOptSelector:
 		cc, err := p.sub(c)
 		if err != nil {
@@ -389,4 +400,14 @@ func simpleSpecificity(s *Simple) Specificity {
 		return sp
 	}
 	return Specificity{}
+}
+
+// IsScrollButtonDirection reports whether name is a <scroll-button-direction>
+// (CSS Overflow 5, "Scroll Buttons"), ignoring ASCII case.
+func IsScrollButtonDirection(name string) bool {
+	switch css.ASCIILower(name) {
+	case "up", "down", "left", "right", "block-start", "block-end", "inline-start", "inline-end", "prev", "next":
+		return true
+	}
+	return false
 }

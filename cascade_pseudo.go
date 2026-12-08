@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"recursiveai.org/go/onehtml/internal/selector"
 	"recursiveai.org/go/onehtml/internal/style"
 )
 
@@ -18,6 +19,10 @@ func (rs *ruleSet) indexPseudo(r *rule) {
 			rs.pseudo = map[string][]entry{}
 		}
 		name := asciiLowerString(c.pseudo.Name)
+		if name == "scroll-button" && len(c.pseudo.Args) == 1 {
+			// One key per direction: the argument picks the pseudo-element.
+			name += "(" + asciiLowerString(c.pseudo.Args[0].Value) + ")"
+		}
 		rs.pseudo[name] = append(rs.pseudo[name], entry{r, int32(i), c.spec})
 	}
 }
@@ -121,7 +126,10 @@ func (s *Styles) pseudoDecls(n Node, names []string, highlight bool) []*style.De
 // or nil when the element has none. kind is the pseudo-element's name without
 // colons: "before", "after", "marker", "selection", "placeholder",
 // "slider-thumb", "slider-track" or "slider-fill" (the vendor names of the
-// slider parts in selectors, such as ::-webkit-slider-thumb, count too). Only
+// slider parts in selectors, such as ::-webkit-slider-thumb, count too), or
+// "scroll-button(direction)" for one of the ::scroll-button() pseudo-elements
+// (up, down, left, right, block-start, block-end, inline-start, inline-end,
+// prev or next; see the rules below). Only
 // rules whose selector ends in exactly that pseudo-element apply, and the
 // pseudo-element inherits from its element. A pseudo-element that generates
 // no box (its content is none or normal) still has a style here; the caller
@@ -134,11 +142,19 @@ func (s *Styles) pseudoDecls(n Node, names []string, highlight bool) []*style.De
 // takes only the properties highlights accept, and inherits from the
 // ::selection of its parent element, so it has a style when any ancestor
 // does.
+//
+// ::scroll-button(dir) takes the rules written for dir, for '*', and for the
+// same direction in the other vocabulary (physical or flow-relative, by the
+// element's writing mode and direction); prev and next match only rules
+// written with that keyword, since which axis they mean depends on layout.
 func (s *Styles) PseudoStyle(n Node, kind string) *ComputedStyle {
 	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
 		return nil
 	}
 	kind = asciiLowerString(strings.TrimLeft(kind, ":"))
+	if strings.HasPrefix(kind, "scroll-button(") && strings.HasSuffix(kind, ")") {
+		return s.scrollButtonStyle(n, strings.TrimSpace(kind[len("scroll-button("):len(kind)-1]))
+	}
 	if !pseudoExists(n, kind) {
 		return nil
 	}
@@ -197,4 +213,71 @@ func (s *Styles) highlight(id int32, names []string) *style.Style {
 		}
 	}
 	return s.hl[id]
+}
+
+// scrollButtonStyle computes ::scroll-button(dir) of n (CSS Overflow 5,
+// "Scroll Buttons"). The rules that apply are those written for the
+// direction itself, for the same direction in the other vocabulary (a
+// physical one for a flow-relative one under n's writing mode and direction,
+// and the reverse), and for '*'. prev and next depend on how far each axis
+// scrolls, which only layout knows; they match only rules written with that
+// very keyword, so a renderer that has resolved them asks for the direction
+// they chose and for prev or next separately. Like ::before, it has a style
+// only when a rule styles it.
+func (s *Styles) scrollButtonStyle(n Node, dir string) *ComputedStyle {
+	if !selector.IsScrollButtonDirection(dir) {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := []string{"scroll-button(*)", "scroll-button(" + dir + ")"}
+	if alt := s.scrollButtonAlias(n.id, dir); alt != "" {
+		names = append(names, "scroll-button("+alt+")")
+	}
+	decls := s.pseudoDecls(n, names, false)
+	if len(decls) == 0 {
+		return nil
+	}
+	return &ComputedStyle{s.computeFor(n.id, s.get(n.id), decls, true)}
+}
+
+// scrollButtonAlias names direction dir in the other vocabulary for element
+// id: the physical direction of a flow-relative one and the other way round.
+// It is empty for prev and next, and for a direction that no flow-relative
+// one maps to.
+func (s *Styles) scrollButtonAlias(id int32, dir string) string {
+	st := s.get(id)
+	wm, rtl := st.Get("writing-mode"), st.Get("direction") == "rtl"
+	// Physical sides in order block-start, block-end, inline-start, inline-end.
+	var phys [4]string
+	switch {
+	case strings.HasPrefix(wm, "vertical-rl") || wm == "sideways-rl":
+		phys = [4]string{"right", "left", "up", "down"}
+		if rtl {
+			phys[2], phys[3] = "down", "up"
+		}
+	case strings.HasPrefix(wm, "vertical-lr") || wm == "sideways-lr":
+		phys = [4]string{"left", "right", "up", "down"}
+		if wm == "sideways-lr" {
+			phys[2], phys[3] = "down", "up"
+		}
+		if rtl {
+			phys[2], phys[3] = phys[3], phys[2]
+		}
+	default:
+		phys = [4]string{"up", "down", "left", "right"}
+		if rtl {
+			phys[2], phys[3] = "right", "left"
+		}
+	}
+	logical := [4]string{"block-start", "block-end", "inline-start", "inline-end"}
+	for i := range logical {
+		switch dir {
+		case logical[i]:
+			return phys[i]
+		case phys[i]:
+			return logical[i]
+		}
+	}
+	return ""
 }

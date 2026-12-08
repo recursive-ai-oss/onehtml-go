@@ -25,6 +25,14 @@ type ContainerEnv struct {
 	// "--flag", against the container's computed style. ok is false when the
 	// feature is not valid, which makes it unknown.
 	StyleFeature func(t *css.Tokens, lo, hi int) (match, ok bool)
+	// QueryAxis measures the container query units that appear in the
+	// condition's lengths. They do not refer to the container being queried
+	// but to the nearest container above it (Containment 3, "Container
+	// Relative Lengths"; Conditional 5, "Container Queries"). It returns the
+	// size in px of that container along axis 0 (width), 1 (height), 2
+	// (inline) or 3 (block), and ok false when no container answers, in which
+	// case the small viewport stands in. Nil means no container anywhere.
+	QueryAxis func(axis int) (px float64, ok bool)
 }
 
 func (c *ContainerEnv) fontSize() float64 {
@@ -39,6 +47,40 @@ func (c *ContainerEnv) rootFontSize() float64 {
 		return c.RootFontSize
 	}
 	return 16
+}
+
+// cqPx converts a container query unit in a condition's length to px, against
+// the container above the queried one (see QueryAxis).
+func (c *ContainerEnv) cqPx(n float64, unit string, env *Env) (float64, bool) {
+	u := css.ASCIILower(unit)
+	if len(u) < 3 || u[0] != 'c' || u[1] != 'q' {
+		return 0, false
+	}
+	vw, vh := env.width(), env.height()
+	fallback := [4]float64{vw, vh, vw, vh}
+	get := func(axis int) float64 {
+		if c.QueryAxis != nil {
+			if px, ok := c.QueryAxis(axis); ok && !math.IsNaN(px) && !math.IsInf(px, 0) {
+				return px
+			}
+		}
+		return fallback[axis]
+	}
+	switch u[2:] {
+	case "w":
+		return n * get(0) / 100, true
+	case "h":
+		return n * get(1) / 100, true
+	case "i":
+		return n * get(2) / 100, true
+	case "b":
+		return n * get(3) / 100, true
+	case "min":
+		return n * math.Min(get(2), get(3)) / 100, true
+	case "max":
+		return n * math.Max(get(2), get(3)) / 100, true
+	}
+	return 0, false
 }
 
 var containerFeatures = map[string]feature{
@@ -84,6 +126,9 @@ func lengthPxEnv(n float64, unit string, env *Env) (float64, bool) {
 			return n * env.Container.fontSize(), true
 		case "rem":
 			return n * env.Container.rootFontSize(), true
+		}
+		if px, ok := env.Container.cqPx(n, unit, env); ok {
+			return px, true
 		}
 	}
 	return lengthPx(n, unit)

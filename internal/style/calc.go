@@ -22,7 +22,17 @@ const (
 	dkFreq
 	dkRes
 	dkFlex
+	// dkMulti is the product or quotient of different dimensions, such as
+	// length times angle: it exists between operations of a calculation and
+	// is valid in no property (Values 4 §10.9, "Type Checking": a type is a
+	// map from base types to exponents), until a division brings it back to
+	// a single dimension or a number.
+	dkMulti
 )
+
+// dimVec holds the exponents of the base types length, angle, time, frequency,
+// resolution and flex in a multiplied value.
+type dimVec [6]int8
 
 // cv is a calculation result: a number in canonical units (number; px; deg; s;
 // Hz; dppx; fr) plus an optional percentage part. A percentage alone is kind
@@ -37,6 +47,39 @@ type cv struct {
 	isFn   bool // text is a single function call, needing no calc() wrapper
 	kw     string
 	none   bool
+	ex     dimVec // the dimension, for dkMulti only
+}
+
+// dims returns the dimension of a plain value as exponents.
+func (c cv) dims() dimVec {
+	var d dimVec
+	switch {
+	case c.kind == dkNum:
+	case c.kind == dkMulti:
+		d = c.ex
+	case c.kind <= dkFlex:
+		d[c.kind-1] = 1
+	}
+	return d
+}
+
+// fromDims builds a plain value of the given dimension: a number, a single
+// dimension to the first power, or a dkMulti.
+func fromDims(v float64, d dimVec) cv {
+	nz, at := 0, 0
+	for i, e := range d {
+		if e != 0 {
+			nz++
+			at = i
+		}
+	}
+	switch {
+	case nz == 0:
+		return cv{kind: dkNum, v: v}
+	case nz == 1 && d[at] == 1:
+		return cv{kind: dimKind(at + 1), v: v}
+	}
+	return cv{kind: dkMulti, v: v, ex: d}
 }
 
 func (c cv) pctOnly() bool { return c.hasPct && c.kind == dkNum && c.v == 0 && c.text == "" }
@@ -372,6 +415,9 @@ func (m *mathCtx) parse(t *css.Tokens, i int) (res cv, next int, ok bool) {
 			resume := f.resume
 			stack = stack[:len(stack)-1]
 			if len(stack) == 0 {
+				if v.kind == dkMulti {
+					return cv{}, 0, false // no property takes a product of dimensions
+				}
 				return v, resume, true
 			}
 			p := &stack[len(stack)-1]
@@ -537,6 +583,11 @@ func binop(op byte, a, b cv) (cv, bool) {
 		}
 		var k dimKind
 		switch {
+		case a.kind == dkMulti || b.kind == dkMulti:
+			if a.kind != b.kind || a.ex != b.ex || a.hasPct || b.hasPct {
+				return cv{}, false
+			}
+			k = dkMulti
 		case a.kind == dkNum && b.kind == dkNum:
 			if a.pctOnly() != b.pctOnly() {
 				return cv{}, false // a number and a percentage do not mix (Values 4 §10.1)
@@ -551,7 +602,7 @@ func binop(op byte, a, b cv) (cv, bool) {
 		default:
 			return cv{}, false
 		}
-		r := cv{kind: k, v: a.v + sign*b.v}
+		r := cv{kind: k, v: a.v + sign*b.v, ex: a.ex}
 		if a.hasPct || b.hasPct {
 			r.hasPct = true
 			r.pct = a.pct + sign*b.pct
@@ -563,6 +614,14 @@ func binop(op byte, a, b cv) (cv, bool) {
 				return cv{}, false
 			}
 			return cv{kind: a.kind + b.kind, text: a.factor() + " * " + b.factor(), hasPct: true}, true
+		}
+		if a.plain() && b.plain() && a.kind != dkNum && b.kind != dkNum {
+			// Values 4 §10.9: the exponents add.
+			ad, bd := a.dims(), b.dims()
+			for i := range ad {
+				ad[i] += bd[i]
+			}
+			return fromDims(a.v*b.v, ad), true
 		}
 		if a.plain() && a.kind == dkNum {
 			a, b = b, a
@@ -591,8 +650,13 @@ func binop(op byte, a, b cv) (cv, bool) {
 			r.pct /= b.v
 			return r, true
 		}
-		if a.plain() && b.plain() && a.kind == b.kind {
-			return cv{kind: dkNum, v: a.v / b.v}, true
+		if a.plain() && b.plain() {
+			// Values 4 §10.9: the exponents subtract; equal types give a number.
+			ad, bd := a.dims(), b.dims()
+			for i := range ad {
+				ad[i] -= bd[i]
+			}
+			return fromDims(a.v/b.v, ad), true
 		}
 		return cv{}, false
 	}
@@ -652,6 +716,9 @@ func sameKind(a []cv) bool {
 			return false
 		}
 		if x.kind != a[0].kind && !x.pctOnly() && !a[0].pctOnly() {
+			return false
+		}
+		if x.kind == dkMulti && a[0].kind == dkMulti && x.ex != a[0].ex {
 			return false
 		}
 	}

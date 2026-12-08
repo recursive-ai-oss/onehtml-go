@@ -583,6 +583,9 @@ func (s *Style) shorthandString(p Prop) string {
 		return mode + " " + sty
 	case name == "border-radius" && len(ls) >= 4:
 		return s.radiusString(ls)
+	case name == "grid-lanes" && len(ls) >= 4:
+		// The longhands in table order: rows, columns, areas, orientation.
+		return lanesString(s.GetProp(ls[0]), s.GetProp(ls[1]), s.GetProp(ls[2]), s.GetProp(ls[3]))
 	}
 	st := s
 	seen := false

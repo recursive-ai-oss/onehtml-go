@@ -105,6 +105,7 @@ type tokenizer struct {
 	dtNS, dtNE           int
 	seen                 map[string]struct{} // duplicate detection for tags with many attributes
 	maxAttrs             int
+	keepAttrCase         bool // attribute names keep their case (XML documents)
 	limit                *LimitError
 }
 
@@ -590,9 +591,12 @@ func (t *tokenizer) tag(lt int, end bool) bool {
 			base := len(t.buf)
 			for k := as; k < ne; k++ {
 				ch := src[k]
-				if ch == 0 {
+				switch {
+				case ch == 0:
 					t.buf = append(t.buf, 0xEF, 0xBF, 0xBD)
-				} else {
+				case t.keepAttrCase:
+					t.buf = append(t.buf, ch)
+				default:
 					t.buf = append(t.buf, lowerASCII(ch))
 				}
 			}

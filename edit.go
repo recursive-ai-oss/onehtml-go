@@ -1390,7 +1390,7 @@ func (e *Editor) parseMarkup(op string, container int32, html string) ([]int32, 
 	if !ok {
 		return nil, editErrK(EditKindHierarchy, op, "markup cannot be inserted directly into a document")
 	}
-	frag, err := ParseFragmentBytes([]byte(html), ctx, WithScripting(d.scripting))
+	frag, err := ParseFragmentBytes([]byte(html), ctx, WithScripting(d.scripting), WithXML(d.xml))
 	if err != nil {
 		k := EditKindOther
 		if errors.Is(err, ErrLimit) {

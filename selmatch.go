@@ -422,7 +422,7 @@ var htmlInsensitiveAttrs = map[string]bool{
 
 func (m *matcher) attribute(s *cSimple, r *node) bool {
 	d := m.d
-	html := r.ns == HTML
+	html := r.ns == HTML && !d.xml
 	want, wa := s.Name, s.atom
 	if html {
 		want, wa = s.lname, s.latom
