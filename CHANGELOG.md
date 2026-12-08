@@ -16,6 +16,7 @@ follows [Semantic Versioning](https://semver.org/).
 - `font-synthesis` sets `font-synthesis-position` with the other three, so `font-synthesis: none` turns the position synthesis off too (CSS Fonts 4, section 7).
 - The one-side border shorthands, `border-block-start`, `border-inline-end` and the rest, take width, style and colour in any order, as `border` does (CSS Logical Properties 1, section 4.4); only the order width, style, colour worked.
 - A position set through the `background` shorthand reads back from `background-position` as the pair of its axes (`calc(100% - 358px) 8px`); it read as empty (CSS Backgrounds 3, section 3.6).
+- `currentcolor` inside a colour function is the element's `color`: `color-mix(in oklab, currentColor 10%, #0000)` and `rgb(from currentcolor r g b / 50%)` were invalid, so a declaration such as `border-inline-end: 1px dashed color-mix(...)` was dropped whole, width and style included, and the border vanished (CSS Color 5, sections 3 and 4). In `color` itself it is the inherited color.
 
 ## [1.4.0] - 2026-12-08
 

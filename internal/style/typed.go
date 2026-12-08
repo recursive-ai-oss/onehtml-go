@@ -345,7 +345,7 @@ func parseFloatPrefix(s string, def float64) float64 {
 }
 
 func (s *Style) colorCtx() *colorCtx {
-	return &colorCtx{math: mathCtx{len: s.lenCtx()}, dark: s.dark}
+	return &colorCtx{math: mathCtx{len: s.lenCtx()}, dark: s.dark, current: s.color, hasCurrent: true}
 }
 
 // computeValue turns a value (after substitution) into the serialized computed
@@ -393,7 +393,12 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 			}
 			return s.color.String(), true
 		}
-		col, ok := s.colorCtx().parseColor(c)
+		cc := s.colorCtx()
+		if p == pColor {
+			// currentcolor in color's own value is the inherited color.
+			cc.current = s.inheritedColor()
+		}
+		col, ok := cc.parseColor(c)
 		if !ok || !c.done() {
 			return "", false
 		}
@@ -1525,13 +1530,17 @@ func (s *Style) initScheme() {
 	}
 }
 
+// inheritedColor is the color the parent computed, or the default text colour.
+func (s *Style) inheritedColor() Color {
+	if s.parent != nil {
+		return s.parent.color
+	}
+	return s.systemColor("canvastext")
+}
+
 // initColor resolves the computed color when the style is built.
 func (s *Style) initColor() {
-	if s.parent != nil {
-		s.color = s.parent.color
-	} else {
-		s.color = s.systemColor("canvastext")
-	}
+	s.color = s.inheritedColor()
 	r := s.resolve(pColor)
 	switch r.kind {
 	case resInitial:

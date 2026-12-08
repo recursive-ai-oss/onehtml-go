@@ -60,6 +60,11 @@ type colorCtx struct {
 	math  mathCtx
 	dark  bool
 	depth int
+	// current is what currentcolor stands for inside a colour function (the
+	// element's color; its inherited color while color itself is computed).
+	// hasCurrent is false where there is no element, as in the value probes.
+	current    Color
+	hasCurrent bool
 }
 
 const maxColorDepth = 16
@@ -195,6 +200,12 @@ func (cc *colorCtx) parseColor(c *cur) (Color, bool) {
 		c.i++
 		if name == "transparent" {
 			return Transparent, true
+		}
+		// currentcolor as an operand of color-mix() or the origin of a relative
+		// colour is the element's color (Color 5 sections 3 and 4). Alone it is
+		// a keyword the property handlers deal with, not a colour here.
+		if name == "currentcolor" && cc.hasCurrent && cc.depth > 0 {
+			return cc.current, true
 		}
 		if v, ok := namedColors[name]; ok {
 			return rgb8(v), true
