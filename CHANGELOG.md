@@ -8,7 +8,7 @@ follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- `light-dark()` takes images: `background-image: light-dark(url(a), url(b))`, and in `mask-image`, `border-image-source`, `list-style-image` and the `background` shorthand. The colour scheme in use picks the first or the second image; `light-dark()` inside a gradient resolves too.
+- `light-dark()` takes images: `background-image: light-dark(url(a), url(b))`, and in `mask-image`, `border-image-source`, `list-style-image` and the `background` shorthand. The color scheme in use picks the first or the second image; `light-dark()` inside a gradient resolves too.
 - `::scroll-button()` pseudo-elements: the selector takes `*` or a direction (`up`, `down`, `left`, `right`, `block-start`, `block-end`, `inline-start`, `inline-end`, `prev`, `next`) and is otherwise invalid. `Styles.PseudoStyle(n, "scroll-button(block-end)")` returns the style. A direction also matches the rules written for it in the other vocabulary (physical or flow-relative, by the element's writing mode and direction) and for `*`.
 - The `grid-lanes` shorthand (an optional area string, a track list and the orientation, in any order) expands to `grid-template-columns`, `grid-template-rows`, `grid-template-areas` and `grid-lanes-direction`, and reads back from them.
 - `WithXML` and `Document.XML`: for an XML document (XHTML) read with the HTML algorithm, attribute names keep their case and every lookup by name (`Node.Attribute`, `Node.Get`, attribute selectors, `attr()`) is exact. The library still has no XML parser: element names stay lower case and namespace prefixes are not resolved.
@@ -34,9 +34,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 - `text-transform` accepts `full-width` and `full-size-kana` (Text 3), in canonical order.
 - `column-count` and `column-width` have typed grammars: zero, negative and non-integer counts are invalid, so `columns: 8 normal` is dropped.
-- `column-rule-color: inherit` (and the other colour properties whose initial value is `currentcolor`) inherits the keyword and resolves against the child's `color`.
+- `column-rule-color: inherit` (and the other color properties whose initial value is `currentcolor`) inherits the keyword and resolves against the child's `color`.
 - `grid-template-columns: masonry` is invalid.
-- The default style sheet no longer carries the rules for a drop-down `select` with base appearance (`display: inline-flex`, minimum sizes from `calc-size()`, `::picker(select)`): base appearance is opt-in through `appearance: base-select`, which no selector can see, and the rules reshaped every select.
+- The default style sheet no longer carries the rules for a drop-down `select` with base appearance (minimum sizes from `calc-size()`, `::picker(select)`): base appearance is opt-in through `appearance: base-select`, which no selector can see, and the rules reshaped every select.
 
 ### Fixed
 
@@ -46,11 +46,11 @@ follows [Semantic Versioning](https://semver.org/).
 - Container query units inside gradients and other image values (`background-image`, `mask-image`, `border-image-source`, `list-style-image`) are resolved against the element's containers when their sizes are known.
 - A container query unit in `font-size` measures the element's containers instead of the small viewport.
 - `css.ParseColor` no longer panics on a font- or viewport-relative length in a
-  colour channel (`lch(0em 0 0)`, `rgb(1rem 0 0)`, `lch(1vw 0 0)`, or a unit
-  written with an escape). A length is not valid in a colour channel (CSS Color
+  color channel (`lch(0em 0 0)`, `rgb(1rem 0 0)`, `lch(1vw 0 0)`, or a unit
+  written with an escape). A length is not valid in a color channel (CSS Color
   4 section 4), so the call returns an error, as the cascade already treats
   the same text in a stylesheet or style attribute as an invalid declaration.
-  The same fix covers the colour reader the accessibility checker uses.
+  The same fix covers the color reader the accessibility checker uses.
 
 ## [1.1.1] - 2026-12-03
 
