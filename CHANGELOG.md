@@ -6,12 +6,22 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `FontQuery` carries `WritingMode` and `TextOrientation`. In upright vertical text `ch` is the advance of "0" down the column (CSS Values 4, section 6.1.1), so a `FontMetricsFunc` that has both advances can answer with the vertical one when the query says so. Without a measurement, `ch` there is 1em (the zero is 0.5em wide by 1em tall) instead of half an em.
+
+### Fixed
+
+- The fallback of `anchor()` and `anchor-size()` may hold anchor functions of its own, also inside `calc()`, to a nesting of 8; `top: anchor(top, anchor(--a1 bottom))` was dropped (CSS Anchor Positioning 1, sections 3.2 and 5.1). A deeper one is invalid.
+- `font-synthesis` sets `font-synthesis-position` with the other three, so `font-synthesis: none` turns the position synthesis off too (CSS Fonts 4, section 7).
+- The one-side border shorthands, `border-block-start`, `border-inline-end` and the rest, take width, style and colour in any order, as `border` does (CSS Logical Properties 1, section 4.4); only the order width, style, colour worked.
+- A position set through the `background` shorthand reads back from `background-position` as the pair of its axes (`calc(100% - 358px) 8px`); it read as empty (CSS Backgrounds 3, section 3.6).
+
 ## [1.4.0] - 2026-12-08
 
 ### Added
 
 - The `::column` pseudo-element (CSS Multi-column 2, section 4.8). The selector is valid, `@supports selector(::column)` is true, and `Styles.PseudoStyle(n, "column")` returns the style the column boxes of a multi-column container share. Only `scroll-margin` (and its longhands), `scroll-snap-align`, `scroll-snap-stop` and custom properties apply; other declarations are ignored. An element that is not a multi-column container has none.
-
 - Anchor functions survive the cascade (CSS Anchor Positioning 1, sections 3.2 and 5.1). `anchor()` is a value of the inset properties (`top`, `left`, `right`, `bottom` and the logical insets, `inset` and its shorthands), `anchor-size()` of those, the margin properties and the sizing properties (`width`, `height`, `min-*`, `max-*` and the logical sizes). They are operands of `calc()`, `min()`, `max()` and `clamp()`, and the computed value keeps them as text with the arguments normalised (`calc(anchor(--a right) + 5px)`, `anchor(--a 50%, 16px)`); the fallback length is computed, the function is not, since it needs layout. A bad argument, or a function in another property, drops the declaration.
 - `Styles.PositionTry(name)` returns the winning `@position-try` rule of a dashed name as a `PositionTryRule`: its declarations of the properties the draft allows (position-anchor, position-area, insets, margins, sizes and the self-alignment properties) with shorthands split into longhands, its origin and layer. `!important` declarations and other properties are left out. `anchor-name`, `anchor-scope`, `position-anchor`, `position-area`, `position-try-*` and `position-visibility` were already known properties.
 - `line-clamp` and `-webkit-line-clamp` expand to `max-lines`, `block-ellipsis` and `continue` (CSS Overflow 4, sections 5.1 and 5.1.1), so when both are set the one later in the cascade order decides all three, and either reads back from the longhands. `max-lines` and `block-ellipsis` are typed.

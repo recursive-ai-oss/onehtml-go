@@ -229,7 +229,11 @@ func expandUnordered(p Prop, v value) ([]longval, bool) {
 	name := p.Name()
 	var slots []Prop // the longhands that take a component, in table order
 	leaves := p.leaves(nil)
-	if name == "border" || name == "border-block" || name == "border-inline" {
+	// Every border shorthand has the grammar of border-top, in any order
+	// (Logical Properties 1 section 4.4 for the logical ones); the slots stand
+	// for it and are mapped to the shorthand's own longhands below.
+	sideBorder := isSideBorder(name)
+	if name == "border" || name == "border-block" || name == "border-inline" || sideBorder {
 		slots = []Prop{mustProp("border-top-width"), mustProp("border-top-style"), mustProp("border-top-color")}
 	} else {
 		slots = append(slots, p.Longhands()...)
@@ -276,6 +280,10 @@ func expandUnordered(p Prop, v value) ([]longval, bool) {
 			continue
 		}
 		pv := pieceValue(v, got[k][0], got[k][1])
+		if sideBorder {
+			vals[mustProp(name+strings.TrimPrefix(sl.Name(), "border-top"))] = pv
+			continue
+		}
 		if name == "border" || name == "border-block" || name == "border-inline" {
 			suffix := strings.TrimPrefix(sl.Name(), "border-top")
 			sides := []string{"top", "right", "bottom", "left"}
@@ -301,6 +309,17 @@ func expandUnordered(p Prop, v value) ([]longval, bool) {
 		}
 	}
 	return out, true
+}
+
+// isSideBorder reports the shorthands for one side of the border, physical or
+// logical.
+func isSideBorder(name string) bool {
+	switch name {
+	case "border-top", "border-right", "border-bottom", "border-left",
+		"border-block-start", "border-block-end", "border-inline-start", "border-inline-end":
+		return true
+	}
+	return false
 }
 
 func isReset(p, l Prop) bool {

@@ -85,9 +85,9 @@ type handler struct {
 var (
 	handlers [len(propTable) + 1]handler
 
-	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme, pLineHeight, pBackgroundImage Prop
-	pBoxShadow                                                                                                                                                                                 Prop
-	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                                                Prop
+	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme, pLineHeight, pBackgroundImage, pBackgroundPosition, pBackgroundPositionX, pBackgroundPositionY Prop
+	pBoxShadow                                                                                                                                                                                                                                                  Prop
+	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                                                                                                                 Prop
 )
 
 func init() {
@@ -192,6 +192,7 @@ func init() {
 	pFontFamily = mustProp("font-family")
 	pLineHeight = mustProp("line-height")
 	pBackgroundImage = mustProp("background-image")
+	pBackgroundPosition, pBackgroundPositionX, pBackgroundPositionY = mustProp("background-position"), mustProp("background-position-x"), mustProp("background-position-y")
 	pAnimationDelay, pAnimationDelayStart = mustProp("animation-delay"), mustProp("animation-delay-start")
 	pPosition, pFloat = mustProp("position"), mustProp("float")
 	pOverflowX, pOverflowY = mustProp("overflow-x"), mustProp("overflow-y")
@@ -224,7 +225,32 @@ func (s *Style) lenCtx() *lenCtx {
 		ctx := s.ctx
 		lc.fm = func(root bool) [4]float64 { return measureFont(ctx, st, root) }
 	}
+	// ch is the advance of "0" along the inline axis; in upright vertical text
+	// that is its height (Values 4 section 6.1.1).
+	lc.up = func(root bool) bool {
+		st := s
+		if s.id == 0 {
+			st = s.parent
+		}
+		if root && st != nil {
+			st = st.root
+		}
+		return uprightVertical(st)
+	}
 	return lc
+}
+
+// uprightVertical reports a style in a vertical writing mode whose text is
+// set upright, so that its inline advance runs down the page.
+func uprightVertical(st *Style) bool {
+	if st == nil {
+		return false
+	}
+	switch st.Get("writing-mode") {
+	case "vertical-rl", "vertical-lr":
+		return st.Get("text-orientation") == "upright"
+	}
+	return false
 }
 
 // measure asks the context's metrics hook for the font of the style, or of
@@ -232,6 +258,7 @@ func (s *Style) lenCtx() *lenCtx {
 // the initial font. Answers are kept per font, since many elements share one.
 func measureFont(c *Context, s *Style, root bool) [4]float64 {
 	families, weight, style, stretch := []string{"serif"}, 400.0, "normal", 100.0
+	wm, orient := "horizontal-tb", "mixed"
 	st := s
 	if root && st != nil {
 		st = st.root
@@ -241,15 +268,16 @@ func measureFont(c *Context, s *Style, root bool) [4]float64 {
 		weight = parseFloatPrefix(st.GetProp(pFontWeight), weight)
 		style = st.Get("font-style")
 		stretch = parseFloatPrefix(st.Get("font-stretch"), stretch)
+		wm, orient = st.Get("writing-mode"), st.Get("text-orientation")
 	}
-	key := strings.Join(families, "\x00") + "\x01" + fmtNum(weight) + "\x01" + style + "\x01" + fmtNum(stretch)
+	key := strings.Join(families, "\x00") + "\x01" + fmtNum(weight) + "\x01" + style + "\x01" + fmtNum(stretch) + "\x01" + wm + "\x01" + orient
 	c.metricsMu.Lock()
 	if v, ok := c.metricsCache[key]; ok {
 		c.metricsMu.Unlock()
 		return v
 	}
 	c.metricsMu.Unlock()
-	v := c.Metrics(families, weight, style, stretch)
+	v := c.Metrics(FontSpec{Families: families, Weight: weight, Style: style, Stretch: stretch, WritingMode: wm, TextOrientation: orient})
 	for i := range v {
 		if !(v[i] > 0) || math.IsInf(v[i], 0) {
 			v[i] = 0
@@ -565,11 +593,16 @@ func (s *Style) numeric(c *cur) (cv, bool, bool) { return s.numericA(c, 0) }
 
 // numericA is numeric with the anchor functions in anchors as operands.
 func (s *Style) numericA(c *cur, anchors uint8) (cv, bool, bool) {
+	return s.numericAD(c, anchors, 0)
+}
+
+// numericAD is numericA inside depth anchor functions.
+func (s *Style) numericAD(c *cur, anchors uint8, depth int) (cv, bool, bool) {
 	c.ws()
 	if c.i >= c.hi {
 		return cv{}, false, false
 	}
-	m := mathCtx{len: s.lenCtx(), anchors: anchors, sty: s}
+	m := mathCtx{len: s.lenCtx(), anchors: anchors, sty: s, anchorDepth: depth}
 	k := c.t.Kind(c.i)
 	switch k {
 	case css.Function:

@@ -102,6 +102,7 @@ type lenCtx struct {
 	// caller supplied metrics: x-height, zero advance, cap height and
 	// ideographic advance in em, a zero meaning unknown.
 	fm                                         func(root bool) [4]float64
+	up                                         func(root bool) bool // upright vertical text: ch falls back to 1em
 	smallW, smallH, largeW, largeH, dynW, dynH float64
 	contW, contH                               float64
 	vertical                                   bool // vertical writing mode: the inline axis is the height
@@ -125,6 +126,9 @@ func (c *lenCtx) ratio(k int, root bool) float64 {
 		if v := c.fm(root)[k]; v > 0 {
 			return v
 		}
+	}
+	if k == mCh && c.up != nil && c.up(root) {
+		return 1 // "0" is 0.5em wide by 1em tall when unmeasured
 	}
 	switch k {
 	case mEx, mCh:
@@ -279,6 +283,9 @@ type mathCtx struct {
 	// computes their fallback lengths.
 	anchors uint8
 	sty     *Style
+	// anchorDepth counts the anchor functions around this expression: the
+	// fallback of one is itself a length-percentage and may hold another.
+	anchorDepth int
 }
 
 // maxMathOps bounds the nodes of one expression.

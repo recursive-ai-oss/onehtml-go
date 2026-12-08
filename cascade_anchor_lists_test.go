@@ -72,7 +72,6 @@ func TestAnchorFunctionsInvalid(t *testing.T) {
 		{"top", "anchor(a top)"}, // names are dashed idents
 		{"top", "anchor(top bottom)"},
 		{"top", "anchor(top,)"},
-		{"top", "anchor(top, anchor(bottom))"}, // the fallback is a plain length
 		{"top", "anchor(top, red)"},
 		{"width", "anchor-size(top)"},
 		{"width", "anchor-size(width height)"},

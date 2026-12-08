@@ -14,6 +14,16 @@ import (
 // light-dark() and the system colors follow. The zero value is a 1280 x 720
 // light-scheme screen with a 16px default font size. Container query units
 // need layout and are not supported.
+// FontSpec is the font a measurement is asked for.
+type FontSpec struct {
+	Families        []string
+	Weight          float64
+	Style           string
+	Stretch         float64
+	WritingMode     string
+	TextOrientation string
+}
+
 type Context struct {
 	ViewportWidth, ViewportHeight float64
 	DefaultFontSize               float64
@@ -22,11 +32,12 @@ type Context struct {
 	// change once styles are computed from the context.
 	Registered map[string]*Registration
 	// Metrics measures a font for the ex, ch, cap and ic units: it gets the
-	// computed font-family list, weight, style and stretch, and returns the
+	// computed font-family list, weight, style, stretch, writing mode and text
+	// orientation, and returns the
 	// x-height, the advance of "0", the cap height and the advance of an
 	// ideograph, each in em, with 0 for what it does not know. Nil means no
 	// font is measured. It must be safe for concurrent use.
-	Metrics func(families []string, weight float64, style string, stretch float64) [4]float64
+	Metrics func(FontSpec) [4]float64
 
 	metricsMu    sync.Mutex
 	metricsCache map[string][4]float64
@@ -343,7 +354,30 @@ func (s *Style) GetProp(p Prop) string {
 	if bgLayerProps[p] {
 		return fitLayers(s.getProp(p), s.getProp(pBackgroundImage))
 	}
-	return s.getProp(p)
+	v := s.getProp(p)
+	if v == "" && p == pBackgroundPosition {
+		// Set through the background shorthand, the position is held only as
+		// its two axes; the shorthand reads as the pair of them, layer by layer
+		// (Backgrounds 3 section 3.6).
+		return s.joinBackgroundPosition()
+	}
+	return v
+}
+
+// joinBackgroundPosition writes the x and y position lists as one list of
+// "x y" layers; "" when either axis has no value.
+func (s *Style) joinBackgroundPosition() string {
+	bgImages := s.getProp(pBackgroundImage)
+	xs := splitTopLevel(fitLayers(s.getProp(pBackgroundPositionX), bgImages))
+	ys := splitTopLevel(fitLayers(s.getProp(pBackgroundPositionY), bgImages))
+	if len(xs) == 0 || len(xs) != len(ys) {
+		return ""
+	}
+	out := make([]string, len(xs))
+	for i := range xs {
+		out[i] = xs[i] + " " + ys[i]
+	}
+	return strings.Join(out, ", ")
 }
 
 // getProp computes a property's value without cutting layer lists.

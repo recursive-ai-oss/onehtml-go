@@ -32,6 +32,31 @@ func isAnchorFn(name string) (kind uint8, ok bool) {
 	return 0, false
 }
 
+// maxAnchorNesting is how many anchor functions may sit inside one another;
+// a deeper one is invalid.
+const maxAnchorNesting = 8
+
+// fallback computes the fallback length of an anchor function.
+func (m *mathCtx) fallback(fb value) (string, bool) {
+	if m.anchorDepth+1 >= maxAnchorNesting {
+		return "", false
+	}
+	c := fb.cursor()
+	c.ws()
+	if c.kind() == css.Number && c.t.Number(c.i) == 0 {
+		c.i++
+		if !c.done() {
+			return "", false
+		}
+		return "0px", true
+	}
+	r, ok, _ := m.sty.numericAD(c, m.anchors, m.anchorDepth+1)
+	if !ok || !c.done() || r.kind != dkLen && !r.pctOnly() {
+		return "", false
+	}
+	return lengthString(r), true
+}
+
 // anchorOperand validates the anchor function at token i and returns it as an
 // opaque length term of the enclosing calculation.
 func (m *mathCtx) anchorOperand(t *css.Tokens, i int) (cv, int, bool) {
@@ -94,9 +119,10 @@ func (m *mathCtx) anchorOperand(t *css.Tokens, i int) (cv, int, bool) {
 		if fb.empty() {
 			return cv{}, 0, false
 		}
-		// The fallback is a plain <length-percentage>; it never nests another
-		// anchor function, so input depth does not become recursion depth.
-		out, ok := m.sty.lengthValue(fb, handler{kind: hLength})
+		// The fallback is a <length-percentage>, which may hold anchor
+		// functions of its own (Anchor Positioning 1 sections 3.2 and 5.1);
+		// the nesting is bounded so input depth stays a small recursion depth.
+		out, ok := m.fallback(fb)
 		if !ok {
 			return cv{}, 0, false
 		}

@@ -49,6 +49,10 @@ func init() {
 			specLonghands[propTable[i].name] = propTable[i].longhands
 		}
 		switch propTable[i].name {
+		case "font-synthesis":
+			// Fonts 4 section 7 names four longhands; the generated row lacks
+			// the position one.
+			propTable[i].longhands = "font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position"
 		case "column-width":
 			// Multicol 1 gives auto; the generated row carries no value.
 			propTable[i].initial = "auto"

@@ -74,3 +74,20 @@ func TestColumnPseudoElement(t *testing.T) {
 		t.Errorf("@supports selector(::column) false: color %q", got)
 	}
 }
+
+// TestFontSynthesisSetsPosition: Fonts 4 section 7, the font-synthesis
+// shorthand covers font-synthesis-position as well as weight, style and
+// small-caps.
+func TestFontSynthesisSetsPosition(t *testing.T) {
+	for _, c := range []struct{ decl, want string }{
+		{"font-variant-position:sub;font-synthesis:none", "none"},
+		{"font-synthesis:weight", "none"},
+		{"font-synthesis:weight position", "auto"},
+		{"font-synthesis-position:none;font-synthesis:position", "auto"},
+	} {
+		doc, st := styled(t, `<div id=x style="`+c.decl+`"></div>`, onehtml.StyleContext{})
+		if got := st.ComputedStyle(byID(t, doc, "x")).Get("font-synthesis-position"); got != c.want {
+			t.Errorf("%s: font-synthesis-position = %q, want %q", c.decl, got, c.want)
+		}
+	}
+}
