@@ -56,7 +56,7 @@ func hasGrammar(p Prop) bool {
 	switch name {
 	case "columns", "grid-lanes", "grid-area", "grid-row", "grid-column", "font-variant", "font-synthesis", "container",
 		"border-radius", "font", "background", "transition", "animation", "animation-delay", "list-style", "flex",
-		"flex-flow", "background-position":
+		"flex-flow", "background-position", "line-clamp", "-webkit-line-clamp":
 		return true
 	}
 	return false
@@ -106,6 +106,8 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 		return expandGap(p, v)
 	}
 	switch name {
+	case "line-clamp", "-webkit-line-clamp":
+		return expandLineClamp(p, v)
 	case "columns":
 		return expandColumns(p, v)
 	case "container":
@@ -480,7 +482,7 @@ sizeStage:
 // color only on the last layer (Backgrounds 3 §2.10).
 func expandBackground(p Prop, v value) ([]longval, bool) {
 	t := v.t
-	type layer struct{ image, pos, size, repeat, attach, origin, clip string }
+	type layer struct{ image, pos, px, py, size, repeat, attach, origin, clip string }
 	var layers []layer
 	color := ""
 	ok := true
@@ -521,6 +523,17 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 				}
 			}
 		}
+		if l.pos != "" {
+			// Backgrounds 3 section 3.6: a three-value position is valid only
+			// when keywords lead it, which positionPair checks.
+			pt, _ := textValue(l.pos)
+			x, y, good := positionPair(pt)
+			if !good {
+				ok = false
+				return false
+			}
+			l.px, l.py = x, y
+		}
 		switch len(boxes) {
 		case 1:
 			l.origin, l.clip = boxes[0], boxes[0]
@@ -555,8 +568,8 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 	cv, _ := textValue(color)
 	out := []longval{
 		{mustProp("background-image"), join(func(l layer) string { return l.image }, "none")},
-		{mustProp("background-position-x"), join(func(l layer) string { return firstWord(l.pos, 0) }, "0%")},
-		{mustProp("background-position-y"), join(func(l layer) string { return firstWord(l.pos, 1) }, "0%")},
+		{mustProp("background-position-x"), join(func(l layer) string { return l.px }, "0%")},
+		{mustProp("background-position-y"), join(func(l layer) string { return l.py }, "0%")},
 		{mustProp("background-size"), join(func(l layer) string { return l.size }, "auto")},
 		{mustProp("background-repeat"), join(func(l layer) string { return l.repeat }, "repeat")},
 		{mustProp("background-attachment"), join(func(l layer) string { return l.attach }, "scroll")},
@@ -580,34 +593,6 @@ func isImageFn(name string) bool {
 		return true
 	}
 	return false
-}
-
-// firstWord returns the i-th word of a background position, filling the omitted
-// second value as Backgrounds 3 §3.6 does ("left" alone means "left center").
-func firstWord(pos string, i int) string {
-	ws := splitSpace(pos)
-	switch len(ws) {
-	case 0:
-		return ""
-	case 1:
-		if i == 0 {
-			if ws[0] == "top" || ws[0] == "bottom" {
-				return "center"
-			}
-			return ws[0]
-		}
-		if ws[0] == "top" || ws[0] == "bottom" {
-			return ws[0]
-		}
-		return "center"
-	}
-	if i == 0 && (ws[0] == "top" || ws[0] == "bottom") {
-		return ws[1]
-	}
-	if i == 1 && (ws[0] == "top" || ws[0] == "bottom") {
-		return ws[0]
-	}
-	return ws[i]
 }
 
 // keywordLong makes a longhand value from a keyword.

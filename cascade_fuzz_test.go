@@ -57,6 +57,7 @@ func FuzzCascade(f *testing.F) {
 		`<table><tr><td id=t>a<td lang=fr>b</table><svg><rect stroke-width=2></svg><font color=red size=3>f</font><body bgcolor=blue>`,
 	}
 	sheets := []string{
+		`@position-try --a{top:anchor(--x bottom, 3px);width:anchor-size(self-block);margin:calc(anchor-size(width)*2);position-area:top span-all} @position-try --a{inset:anchor(top) anchor(left)} p{left:max(anchor(--a right),calc(10% + anchor(left)));min-width:anchor-size(--b inline, 5%);line-clamp:3 "x" -webkit-legacy;-webkit-line-clamp:2;list-style-type:symbols(numeric "a" "b");background:0 0 1em url(a) repeat-x;box-shadow:1px 1px;text-shadow:inherit}`,
 		`p{color:red} .y{margin:1px!important} #a>p:nth-child(2){color:blue} @layer a,b; @layer b{p{color:green}} @layer a{p{color:red!important}}`,
 		`div{ & p{color:red} .y &{color:blue} > span{color:green} @media (min-width:500px){color:red} color:blue }`,
 		`@import "x.css" layer(z); @supports (display:grid){li{display:grid}} @media (400px<=width<=2000px){a{color:red}} :is(ul,ol)>li:has(+ .m){color:blue}`,

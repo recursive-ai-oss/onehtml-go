@@ -101,6 +101,11 @@ type Style struct {
 
 	mu    sync.Mutex
 	cache map[Prop]string
+	// kwc holds, for the properties whose computed value can keep the keyword
+	// currentcolor (keywordForm), the form that children inherit; "" says there
+	// is none. It is read where the plain cache would give a colour already
+	// resolved against this element.
+	kwc map[Prop]string
 }
 
 // Compute builds the style of an element. decls are its winning declarations in
@@ -395,23 +400,23 @@ func (s *Style) getProp(p Prop) string {
 		if st != s {
 			st.mu.Lock()
 			v, ok := st.cache[p]
+			form, hasForm := st.kwc[p]
 			st.mu.Unlock()
-			if ok {
+			if hasForm && form != "" {
+				kwForm = form
+				out = strings.ReplaceAll(form, "currentcolor", s.color.String())
+				break
+			}
+			if ok && (hasForm || !keepsKeyword(p)) {
 				out = v
 				break
 			}
 		}
 		r := st.resolve(p)
-		if len(walked) > 0 && keepsCurrentColor(p) && st.isCurrentColor(p, r) {
+		if len(walked) > 0 {
 			// The keyword is what inherits (Color 4 4.4): each element in
 			// the chain resolves it against its own color.
-			kwForm = "currentcolor"
-			out = s.color.String()
-			break
-		}
-		if len(walked) > 0 && r.kind == resValue && !r.e.pending && handlers[p].kind == hGapList && gapHandlers[p.Name()] == gapColor {
-			// A colour list inherits with its currentcolor entries kept.
-			if form, ok := st.gapListString(p, r.e.v, true); ok && strings.Contains(form, "currentcolor") {
+			if form := st.keywordForm(p, r); form != "" {
 				kwForm = form
 				out = strings.ReplaceAll(form, "currentcolor", s.color.String())
 				break
@@ -470,6 +475,22 @@ func (s *Style) getProp(p Prop) string {
 	}
 	s.cache[p] = out
 	s.mu.Unlock()
+	if keepsKeyword(p) {
+		// Remember the form children inherit: this element's own value when
+		// it has one, else the form it inherited.
+		form := kwForm
+		if len(walked) == 0 {
+			form = s.keywordForm(p, s.resolve(p))
+		}
+		for _, w := range append(walked, s) {
+			w.mu.Lock()
+			if w.kwc == nil {
+				w.kwc = make(map[Prop]string, 2)
+			}
+			w.kwc[p] = form
+			w.mu.Unlock()
+		}
+	}
 	return out
 }
 
@@ -591,6 +612,8 @@ func (s *Style) shorthandString(p Prop) string {
 			return sty
 		}
 		return mode + " " + sty
+	case (name == "line-clamp" || name == "-webkit-line-clamp") && len(ls) >= 3:
+		return lineClampString(name[0] == '-', s.GetProp(ls[0]), s.GetProp(ls[1]), s.GetProp(ls[2]))
 	case name == "border-radius" && len(ls) >= 4:
 		return s.radiusString(ls)
 	case name == "grid-lanes" && len(ls) >= 4:
@@ -612,6 +635,13 @@ func (s *Style) shorthandString(p Prop) string {
 		r := st.resolveHist(i, p.Inherited(), true)
 		switch r.kind {
 		case resValue:
+			if st != s && p == pBoxShadow && !r.e.needsSubst() {
+				// An inherited shadow list keeps currentcolor, which this
+				// element's own color resolves (Color 4 section 4.4).
+				if form, ok := st.shadowString(r.e.v, true, true); ok {
+					return strings.ReplaceAll(form, "currentcolor", s.color.String())
+				}
+			}
 			if !r.e.needsSubst() {
 				return st.shorthandText(p, r.e.v)
 			}
@@ -735,6 +765,37 @@ func (s *Style) radiusString(ls []Prop) string {
 		return short(h)
 	}
 	return short(h) + " / " + short(v)
+}
+
+// keepsKeyword reports whether the computed value of p can keep the keyword
+// currentcolor for its children to inherit: the colour properties, the colour
+// lists of the gap rules and text-shadow.
+func keepsKeyword(p Prop) bool {
+	return keepsCurrentColor(p) || handlers[p].kind == hTextShadow
+}
+
+// keywordForm returns the form of this element's cascaded value r of p that
+// children inherit, with currentcolor kept as the keyword, or "" when the
+// value has none (Color 4 section 4.4).
+func (s *Style) keywordForm(p Prop, r resolved) string {
+	switch {
+	case keepsCurrentColor(p):
+		if s.isCurrentColor(p, r) {
+			return "currentcolor"
+		}
+		if r.kind == resValue && !r.e.pending && handlers[p].kind == hGapList {
+			if form, ok := s.gapListString(p, r.e.v, true); ok && strings.Contains(form, "currentcolor") {
+				return form
+			}
+		}
+	case handlers[p].kind == hTextShadow:
+		if r.kind == resValue && !r.e.pending {
+			if form, ok := s.shadowString(r.e.v, false, true); ok && strings.Contains(form, "currentcolor") {
+				return form
+			}
+		}
+	}
+	return ""
 }
 
 // keepsCurrentColor reports whether p is a colour property other than color

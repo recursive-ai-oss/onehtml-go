@@ -160,6 +160,9 @@ type engine struct {
 	kfOnce sync.Once
 	kf     map[string]*kfRule // winning @keyframes rule of each name, built on first use
 
+	ptOnce sync.Once
+	pt     map[string]*ptRule // winning @position-try rule of each name, built on first use
+
 	sensOnce sync.Once
 	sens     *sensitivity // what the rules read; built by the first restyle
 }

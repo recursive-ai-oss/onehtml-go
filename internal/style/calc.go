@@ -274,6 +274,11 @@ type mathCtx struct {
 	// pctKind, a base in canonical units: the percentage of a length is a length.
 	pctBase *float64
 	pctKind dimKind
+
+	// anchors says which anchor functions are operands here (anchor.go); sty
+	// computes their fallback lengths.
+	anchors uint8
+	sty     *Style
 }
 
 // maxMathOps bounds the nodes of one expression.
@@ -443,6 +448,16 @@ func (m *mathCtx) parse(t *css.Tokens, i int) (res cv, next int, ok bool) {
 			}
 			fn := ""
 			if k == css.Function {
+				if _, isA := isAnchorFn(t.Value(f.pos)); isA {
+					a, next, good := m.anchorOperand(t, f.pos)
+					if !good {
+						return cv{}, 0, false
+					}
+					f.vals = append(f.vals, a)
+					f.expect = false
+					f.pos = next
+					continue
+				}
 				fn = asciiLower(t.Value(f.pos))
 				if !isMathFn(fn) {
 					return cv{}, 0, false
@@ -568,7 +583,7 @@ func binop(op byte, a, b cv) (cv, bool) {
 			sign = -1
 		}
 		if a.opaque() || b.opaque() {
-			if a.kind != b.kind {
+			if a.kind != b.kind && !a.pctOnly() && !b.pctOnly() {
 				return cv{}, false
 			}
 			s := " + "
@@ -579,7 +594,11 @@ func binop(op byte, a, b cv) (cv, bool) {
 					rhs = "(" + rhs + ")"
 				}
 			}
-			return cv{kind: a.kind, text: a.term() + s + rhs, hasPct: true}, true
+			k := a.kind
+			if a.pctOnly() {
+				k = b.kind
+			}
+			return cv{kind: k, text: a.term() + s + rhs, hasPct: true}, true
 		}
 		var k dimKind
 		switch {

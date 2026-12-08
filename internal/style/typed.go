@@ -56,6 +56,9 @@ const (
 	hLanesDirection // normal | [ row | column ] [ fill-reverse || track-reverse ]?
 	hTextTransform  // none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana
 	hTabSize        // <number [0,inf]> | <length [0,inf]>
+	hListStyleType  // none | <counter-style-name> | symbols() | <string>
+	hMaxLines       // max-lines: [ <integer [1,inf]> || auto ]
+	hBlockEllipsis  // no-ellipsis | ellipsis | <string>
 	hGapList        // column-rule-width, -style and -color and the row forms: lists with repeat() (gap.go)
 )
 
@@ -66,8 +69,10 @@ const (
 	fNonNeg
 	fNormal
 	fVertical
-	fLeading // hReject: only a leading identifier is rejected
-	fSizing  // a sizing property: fit-content() and calc-size() are values
+	fLeading    // hReject: only a leading identifier is rejected
+	fSizing     // a sizing property: fit-content() and calc-size() are values
+	fAnchor     // anchor() and anchor-size() are values (inset properties)
+	fAnchorSize // anchor-size() is a value (sizes and margins)
 )
 
 type handler struct {
@@ -81,6 +86,7 @@ var (
 	handlers [len(propTable) + 1]handler
 
 	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme, pLineHeight, pBackgroundImage Prop
+	pBoxShadow                                                                                                                                                                                 Prop
 	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                                                Prop
 )
 
@@ -172,6 +178,16 @@ func init() {
 	set("page", handler{kind: hIdent})
 	set("color-scheme", handler{kind: hScheme})
 	set("object-position", handler{kind: hPosition})
+	set("max-lines", handler{kind: hMaxLines})
+	set("list-style-type", handler{kind: hListStyleType})
+	set("block-ellipsis", handler{kind: hBlockEllipsis})
+	// Anchor Positioning 1 3.2 and 5.1.
+	for _, n := range splitSpace("top right bottom left inset-block-start inset-block-end inset-inline-start inset-inline-end") {
+		handlers[mustProp(n)].flags |= fAnchor
+	}
+	for _, n := range splitSpace("margin-top margin-right margin-bottom margin-left margin-block-start margin-block-end margin-inline-start margin-inline-end width height min-width min-height max-width max-height") {
+		handlers[mustProp(n)].flags |= fAnchorSize
+	}
 	pColor, pFontSize, pFontWeight, pDisplay = mustProp("color"), mustProp("font-size"), mustProp("font-weight"), mustProp("display")
 	pFontFamily = mustProp("font-family")
 	pLineHeight = mustProp("line-height")
@@ -181,6 +197,7 @@ func init() {
 	pOverflowX, pOverflowY = mustProp("overflow-x"), mustProp("overflow-y")
 	pAll = mustProp("all")
 	pColorScheme = mustProp("color-scheme")
+	pBoxShadow = mustProp("box-shadow")
 	pOutlineColor, pOutlineStyle, pOutlineWidth = mustProp("outline-color"), mustProp("outline-style"), mustProp("outline-width")
 }
 
@@ -407,6 +424,15 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.positionValue(v)
 	case hGapList:
 		return s.gapListValue(p, v)
+	case hListStyleType:
+		if id, ok := peekIdent(v.cursor()); ok && id == "none" {
+			return keywordValue(v, "none")
+		}
+		return listStyleTypeValue(v)
+	case hMaxLines:
+		return maxLinesValue(v)
+	case hBlockEllipsis:
+		return blockEllipsisValue(v)
 	case hLanesDirection:
 		return lanesDirectionValue(v)
 	case hTextTransform:
@@ -535,15 +561,25 @@ func keywordValue(v value, kws string) (string, bool) {
 
 // numeric evaluates a single numeric component (number, percentage, dimension
 // or math function) with the element's length context.
-func (s *Style) numeric(c *cur) (cv, bool, bool) {
+func (s *Style) numeric(c *cur) (cv, bool, bool) { return s.numericA(c, 0) }
+
+// numericA is numeric with the anchor functions in anchors as operands.
+func (s *Style) numericA(c *cur, anchors uint8) (cv, bool, bool) {
 	c.ws()
 	if c.i >= c.hi {
 		return cv{}, false, false
 	}
-	m := mathCtx{len: s.lenCtx()}
+	m := mathCtx{len: s.lenCtx(), anchors: anchors, sty: s}
 	k := c.t.Kind(c.i)
 	switch k {
 	case css.Function:
+		if _, isA := isAnchorFn(c.t.Value(c.i)); isA {
+			v, next, ok := m.anchorOperand(c.t, c.i)
+			if ok {
+				c.i = next
+			}
+			return v, ok, true
+		}
 		if !isMathFn(c.t.Value(c.i)) {
 			return cv{}, false, false
 		}
@@ -636,7 +672,13 @@ func (s *Style) lengthValue(v value, h handler) (string, bool) {
 		}
 		return "0px", true
 	}
-	r, ok, isFn := s.numeric(c)
+	var anchors uint8
+	if h.flags&fAnchor != 0 {
+		anchors = anchorFn | anchorSize
+	} else if h.flags&fAnchorSize != 0 {
+		anchors = anchorSize
+	}
+	r, ok, isFn := s.numericA(c, anchors)
 	if !ok || !c.done() {
 		return "", false
 	}
@@ -1591,7 +1633,16 @@ func (s *Style) integerValue(v value, auto bool) (string, bool) {
 // each as the color (currentcolor resolved), the offsets, blur and spread in
 // px, then inset (Backgrounds 3 §7.1, CSS Text Decoration 3 §4.1, CSSOM
 // serialization of the computed value).
-func (s *Style) shadowValue(v value, box bool) (string, bool) {
+func (s *Style) shadowValue(v value, box bool) (string, bool) { return s.shadowString(v, box, false) }
+
+// shadowString is shadowValue; with keepCC a shadow whose colour is
+// currentcolor, written or implied, keeps the keyword, the form that inherits
+// (Color 4 section 4.4).
+func (s *Style) shadowString(v value, box, keepCC bool) (string, bool) {
+	current := s.color.String()
+	if keepCC {
+		current = "currentcolor"
+	}
 	if id, ok := keywordValue(v, "none"); ok {
 		return id, true
 	}
@@ -1612,7 +1663,7 @@ func (s *Style) shadowValue(v value, box bool) (string, bool) {
 					continue
 				case id == "currentcolor" && col == "":
 					c.ident()
-					col = s.color.String()
+					col = current
 					continue
 				}
 			}
@@ -1648,7 +1699,7 @@ func (s *Style) shadowValue(v value, box bool) (string, bool) {
 			return false
 		}
 		if col == "" {
-			col = s.color.String()
+			col = current
 		}
 		parts := []string{col}
 		for _, l := range lens {

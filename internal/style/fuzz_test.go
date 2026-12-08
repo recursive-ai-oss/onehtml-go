@@ -16,6 +16,8 @@ func FuzzDeclarations(f *testing.F) {
 		"opacity: calc(sin(1deg) * 2); z-index: round(up, 1.5, 1); clip: rect(auto, 1px, 2px, 3px)",
 		"writing-mode: vertical-rl; direction: rtl; margin-inline: 1px 2px; border-block: 2px solid red; border-start-end-radius: 3px",
 		"rule: repeat(auto, 5px solid red, thin dotted), 3px double blue; column-rule-width: repeat(2, 1px), repeat(auto, 2px); row-rule-inset: 1px 2% / overlap-join",
+		"top: anchor(--a top, calc(1px + 2%)); width: calc(anchor-size(--a width) * 2); inset: anchor(left) max(anchor(top), 1px); margin: anchor-size()",
+		"line-clamp: 3 auto 'x' -webkit-legacy; -webkit-line-clamp: 2; list-style: symbols(cyclic 'a') inside; background: left 1px top 2px url(a); box-shadow: 1px 1px; text-shadow: inherit",
 		"white-space: pre nowrap; text-wrap: balance wrap; text-align: center; vertical-align: middle; border-radius: 1px 2px / 3px",
 	} {
 		f.Add(s)

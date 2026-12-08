@@ -569,6 +569,9 @@ func expandListStyle(p Prop, v value) ([]longval, bool) {
 	if len(components(v)) == 0 {
 		return nil, false
 	}
+	if typ != nil && !accepts(mustProp("list-style-type"), pieceValue(v, typ[0], typ[1])) {
+		return nil, false
+	}
 	pv := func(r *[2]int, name string) longval {
 		if r == nil {
 			if nones > 0 && (name == "list-style-type" || name == "list-style-image") {

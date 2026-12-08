@@ -166,6 +166,7 @@ type ruleSet struct {
 	nlayer int
 	order  int32
 	kfs    []*kfRule // @keyframes rules in order of appearance
+	pts    []*ptRule // @position-try rules in order of appearance
 	// maxLayers bounds nlayer; layerOver records that a layer was refused.
 	maxLayers int
 	layerOver bool
@@ -481,6 +482,11 @@ func (b *builder) atRule(n int, name string, parent *selector.List, layer *layer
 	case "keyframes", "-webkit-keyframes":
 		if parent == nil { // inside a style rule it is not a keyframes rule
 			b.keyframes(n, name == "-webkit-keyframes", layer)
+		}
+		return
+	case "position-try":
+		if parent == nil {
+			b.positionTry(n, layer)
 		}
 		return
 	case "property":
