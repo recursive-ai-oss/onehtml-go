@@ -58,6 +58,7 @@ type Limits struct {
 
 type config struct {
 	scripting     bool
+	xml           bool
 	transport     string
 	maxInput      int
 	maxDepth      int
@@ -79,6 +80,19 @@ type ParseOption func(*config)
 // content parses: as markup (the default, false) or as raw text (true, as in
 // a browser that runs script). The library never runs script either way.
 func WithScripting(enabled bool) ParseOption { return func(c *config) { c.scripting = enabled } }
+
+// WithXML says the input is an XML document, an XHTML page for instance, that
+// is read with the HTML parsing algorithm: this library has no XML parser. The
+// document keeps what that algorithm gives (element names in lower case, no
+// namespace prefixes, HTML error recovery), with one difference where case
+// matters: attribute names keep the case they were written in, and every
+// lookup of an attribute by name ([Node.Attribute], [Node.Get], attribute
+// selectors, attr() in style sheets) compares it exactly, as in an XML
+// document, not ignoring ASCII case as for an HTML element. Attribute values
+// that HTML compares ignoring case in selectors are compared exactly too.
+// [Document.XML] reports the flag. It is false by default, and fragments
+// parsed for an edit take the flag of their document.
+func WithXML(enabled bool) ParseOption { return func(c *config) { c.xml = enabled } }
 
 // WithEncoding names the encoding the transport layer declared (the charset
 // of a Content-Type header), by any label of the Encoding Standard. It is
@@ -280,7 +294,7 @@ func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *Fragment
 	if over {
 		return nil, nil, &LimitError{LimitOffsetRuns, cfg.maxRuns}
 	}
-	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, lin: &lineage{}}
+	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, xml: cfg.xml, lin: &lineage{}}
 	// Size the arena from the number of tags: real markup has about 1.4 nodes
 	// per "<" (elements, and the text between them). Growing by doubling
 	// would copy the arena and allocate twice what it holds. The estimate is
@@ -298,6 +312,7 @@ func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *Fragment
 	p.errs.max = cfg.maxErrors
 	p.tk = newTokenizer(text, &p.errs)
 	p.tk.maxAttrs = cfg.maxAttrs
+	p.tk.keepAttrCase = cfg.xml
 	if frag != nil {
 		d.fragment = true
 		p.initFragment(frag)

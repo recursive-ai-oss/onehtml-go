@@ -414,6 +414,7 @@ var propTable = [...]propInfo{
 	{"grid-column-gap", 2, "", "column-gap", "", "", "", ""},
 	{"grid-column-start", 0, "auto", "", "", "", "", ""},
 	{"grid-gap", 2, "", "gap", "row-gap column-gap", "", "", ""},
+	{"grid-lanes", 0, "see individual properties", "", "grid-template-rows grid-template-columns grid-template-areas grid-lanes-direction", "", "", ""},
 	{"grid-lanes-direction", 0, "normal", "", "", "", "", ""},
 	{"grid-lanes-pack", 0, "normal", "", "", "", "normal dense", ""},
 	{"grid-row", 0, "auto", "", "grid-row-start grid-row-end", "", "", ""},

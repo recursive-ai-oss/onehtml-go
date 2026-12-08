@@ -218,6 +218,7 @@ type Document struct {
 	quirks    QuirksMode
 	enc       encoding.Encoding
 	scripting bool
+	xml       bool
 	fragment  bool
 	errors    []ParseError
 	errCount  int
@@ -608,13 +609,14 @@ func (n Node) Attrs() iter.Seq[Attr] {
 }
 
 // Attribute returns the attribute with the given name and no namespace.
-// For an HTML element the name is compared ASCII case-insensitively.
+// For an HTML element the name is compared ASCII case-insensitively, unless
+// the document was parsed with [WithXML].
 func (n Node) Attribute(name string) (Attr, bool) {
 	if n.Kind() != ElementNode {
 		return Attr{}, false
 	}
 	r := n.rec()
-	fold := r.ns == HTML
+	fold := r.ns == HTML && !n.doc.xml
 	for i := int32(0); i < int32(r.nattr); i++ {
 		a := &n.doc.attrs[r.attr+i]
 		if a.ns == NoNamespace {
@@ -700,6 +702,10 @@ func (d *Document) Encoding() string {
 	}
 	return d.enc.Name()
 }
+
+// XML reports whether the document was parsed with [WithXML]: attribute names
+// keep their case and are compared exactly.
+func (d *Document) XML() bool { return d != nil && d.xml }
 
 // Scripting reports the scripting flag the document was parsed with.
 func (d *Document) Scripting() bool { return d != nil && d.scripting }

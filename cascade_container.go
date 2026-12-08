@@ -251,6 +251,9 @@ func (s *Styles) evalContainer(c *cqCond, id int32, ci *cqInfo) bool {
 	nan := math.NaN()
 	ce := &cond.ContainerEnv{Width: nan, Height: nan, InlineSize: nan, BlockSize: nan, StyleFeature: ci.st.StyleFeature}
 	ce.FontSize = ci.st.FontSize()
+	// Container units in the condition measure the container above this one.
+	up := s.containerFunc(id, false)
+	ce.QueryAxis = func(axis int) (float64, bool) { return up(style.CQAxis(axis)) }
 	if root := s.rootElement(); root >= 0 {
 		ce.RootFontSize = s.get(root).FontSize()
 	}

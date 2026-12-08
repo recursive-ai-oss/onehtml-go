@@ -94,11 +94,27 @@ func expandGridLines(p Prop, v value) ([]longval, bool) {
 // expandColumns: <'column-width'> || <'column-count'> (Multicol 1, section 3).
 // auto stands for whichever of the two the other component leaves unset.
 func expandColumns(p Prop, v value) ([]longval, bool) {
-	cs := components(v)
+	// Multi-column 2: [ <'column-width'> || <'column-count'> ] [ / <'column-height'> ]?
+	all := components(v)
+	var height *value
+	cs := all
+	for i, c := range all {
+		if v.t.IsDelim(c[0], '/') {
+			if i != len(all)-2 || i == 0 {
+				return nil, false
+			}
+			hv := pieceValue(v, all[i+1][0], all[i+1][1])
+			if hv.kw != wideNone || !accepts(mustProp("column-height"), hv) {
+				return nil, false
+			}
+			height, cs = &hv, all[:i]
+			break
+		}
+	}
 	if len(cs) < 1 || len(cs) > 2 {
 		return nil, false
 	}
-	pw, pc := mustProp("column-width"), mustProp("column-count")
+	pw, pc, ph := mustProp("column-width"), mustProp("column-count"), mustProp("column-height")
 	var width, count *value
 	autos := 0
 	for _, c := range cs {
@@ -131,8 +147,11 @@ func expandColumns(p Prop, v value) ([]longval, bool) {
 		count = &auto
 	}
 	out := []longval{{pw, *width}, {pc, *count}}
+	if height != nil {
+		out = append(out, longval{ph, *height})
+	}
 	for _, l := range p.leaves(nil) {
-		if l != pw && l != pc {
+		if l != pw && l != pc && (l != ph || height == nil) {
 			out = append(out, initialLong(l))
 		}
 	}

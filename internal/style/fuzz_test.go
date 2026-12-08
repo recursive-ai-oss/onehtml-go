@@ -15,13 +15,14 @@ func FuzzDeclarations(f *testing.F) {
 		"border: 1px solid; outline: auto; border-radius: 1px / 2px; text-decoration: underline wavy red",
 		"opacity: calc(sin(1deg) * 2); z-index: round(up, 1.5, 1); clip: rect(auto, 1px, 2px, 3px)",
 		"writing-mode: vertical-rl; direction: rtl; margin-inline: 1px 2px; border-block: 2px solid red; border-start-end-radius: 3px",
+		"rule: repeat(auto, 5px solid red, thin dotted), 3px double blue; column-rule-width: repeat(2, 1px), repeat(auto, 2px); row-rule-inset: 1px 2% / overlap-join",
 		"white-space: pre nowrap; text-wrap: balance wrap; text-align: center; vertical-align: middle; border-radius: 1px 2px / 3px",
 	} {
 		f.Add(s)
 	}
 	probe := []string{"color", "background-color", "font-size", "font-weight", "font-family", "display", "margin", "margin-left",
 		"width", "opacity", "line-height", "outline-width", "overflow", "clip", "border-top-width", "border", "background-image",
-		"margin-inline-start", "inline-size", "white-space", "text-wrap", "border-radius", "text-align", "vertical-align"}
+		"margin-inline-start", "column-rule", "row-rule", "rule", "column-rule-width", "row-rule-color", "rule-inset", "column-rule-inset-cap", "inline-size", "white-space", "text-wrap", "border-radius", "text-align", "vertical-align"}
 	f.Fuzz(func(t *testing.T, src string) {
 		ds := ParseInline(src)
 		root := Compute(nil, nil, ds)

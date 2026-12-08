@@ -4,7 +4,25 @@ All notable changes to this library are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-08
+
+### Added
+
+- `light-dark()` takes images: `background-image: light-dark(url(a), url(b))`, and in `mask-image`, `border-image-source`, `list-style-image` and the `background` shorthand. The color scheme in use picks the first or the second image; `light-dark()` inside a gradient resolves too.
+- `::scroll-button()` pseudo-elements: the selector takes `*` or a direction (`up`, `down`, `left`, `right`, `block-start`, `block-end`, `inline-start`, `inline-end`, `prev`, `next`) and is otherwise invalid. `Styles.PseudoStyle(n, "scroll-button(block-end)")` returns the style. A direction also matches the rules written for it in the other vocabulary (physical or flow-relative, by the element's writing mode and direction) and for `*`.
+- The `grid-lanes` shorthand (an optional area string, a track list and the orientation, in any order) expands to `grid-template-columns`, `grid-template-rows`, `grid-template-areas` and `grid-lanes-direction`, and reads back from them.
+- `WithXML` and `Document.XML`: for an XML document (XHTML) read with the HTML algorithm, attribute names keep their case and every lookup by name (`Node.Attribute`, `Node.Get`, attribute selectors, `attr()`) is exact. The library still has no XML parser: element names stay lower case and namespace prefixes are not resolved.
+- `column-height` is typed (`auto` or a non-negative length), and `columns` takes a column height after a slash (`columns: 2 / 30px`, Multi-column 2).
+- CSS Gap Decorations: `column-rule-width`, `-style` and `-color`, and the `row-rule-*` forms, are lists with `repeat(<integer>, ...)` and `repeat(auto, ...)` (at most one auto repeater, counts fold from `calc()` and are bounded at 1048576). The shorthands `column-rule`, `row-rule`, `rule`, `rule-width`, `rule-style`, `rule-color`, `rule-break` and `rule-visibility-items` expand to the longhands and read back when the longhands agree. The inset family (`column-rule-inset`, `-cap`, `-junction`, `-start`, `-end` and the `row-` and axis-less forms) accepts a length, a percentage or `overlap-join`, with the draft's one-slash two-part form. Typed reads: `ComputedStyle.GapRuleWidths`, `GapRuleStyles`, `GapRuleColors` (generic `GapList` with `Expand(n)`, the draft's assignment of values to gaps), `GapRules(axis, n)` (width, style and colour of each gap) and `GapRuleInsets`. Rule lists do not interpolate item by item in keyframes yet.
+
+### Fixed
+
+- `tab-size` takes only a non-negative number or length (Text 3 section 6.2): a percentage, a negative value or a keyword is invalid, so `tab-size: 0; tab-size: 100%` computes to 0.
+- `column-count` and `columns` are covered by tests for zero, negative and non-integer counts (`2.0` included), which are invalid and leave the earlier declaration in force; `column-rule-color: inherit` takes the parent's `currentcolor` and resolves it against the child's own `color`.
+- `StyleContext.MediaWidth` and `MediaHeight` give the width and height media features a size of their own, so a paged output can show media queries the default page area while `vw` and `vh` measure the actual page area (Paged Media 3 section 6). Zero keeps the viewport for both.
+- A `style()` container query naming `--` alone no longer panics.
+- Container query units in the length of an `@container` condition (`@container (min-width: 30cqw)`) measure the nearest container above the queried one, or the small viewport when there is none, instead of failing the condition.
+- `calc()` multiplies and divides values of different dimensions as Values 4 §10.9 asks: `calc(1px * atan2(1, 1) / 1rad)` is `0.785398px`. A product that no division brings back to a single dimension or a number is invalid.
 
 ## [1.2.0] - 2026-12-07
 
@@ -20,9 +38,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 - `text-transform` accepts `full-width` and `full-size-kana` (Text 3), in canonical order.
 - `column-count` and `column-width` have typed grammars: zero, negative and non-integer counts are invalid, so `columns: 8 normal` is dropped.
-- `column-rule-color: inherit` (and the other colour properties whose initial value is `currentcolor`) inherits the keyword and resolves against the child's `color`.
+- `column-rule-color: inherit` (and the other color properties whose initial value is `currentcolor`) inherits the keyword and resolves against the child's `color`.
 - `grid-template-columns: masonry` is invalid.
-- The default style sheet no longer carries the rules for a drop-down `select` with base appearance (`display: inline-flex`, minimum sizes from `calc-size()`, `::picker(select)`): base appearance is opt-in through `appearance: base-select`, which no selector can see, and the rules reshaped every select.
+- The default style sheet no longer carries the rules for a drop-down `select` with base appearance (minimum sizes from `calc-size()`, `::picker(select)`): base appearance is opt-in through `appearance: base-select`, which no selector can see, and the rules reshaped every select.
 
 ### Fixed
 
@@ -33,11 +51,11 @@ follows [Semantic Versioning](https://semver.org/).
 - Container query units inside gradients and other image values (`background-image`, `mask-image`, `border-image-source`, `list-style-image`) are resolved against the element's containers when their sizes are known.
 - A container query unit in `font-size` measures the element's containers instead of the small viewport.
 - `css.ParseColor` no longer panics on a font- or viewport-relative length in a
-  colour channel (`lch(0em 0 0)`, `rgb(1rem 0 0)`, `lch(1vw 0 0)`, or a unit
-  written with an escape). A length is not valid in a colour channel (CSS Color
+  color channel (`lch(0em 0 0)`, `rgb(1rem 0 0)`, `lch(1vw 0 0)`, or a unit
+  written with an escape). A length is not valid in a color channel (CSS Color
   4 section 4), so the call returns an error, as the cascade already treats
   the same text in a stylesheet or style attribute as an invalid declaration.
-  The same fix covers the colour reader the accessibility checker uses.
+  The same fix covers the color reader the accessibility checker uses.
 
 ## [1.1.1] - 2026-12-03
 

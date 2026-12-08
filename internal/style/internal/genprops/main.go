@@ -34,10 +34,12 @@ type prop struct {
 // extras are properties the WPT grid-lanes tests use under names the current
 // editor's draft no longer has, or never defined: flow-tolerance is the name
 // fit-tolerance had before it was renamed, and grid-lanes-direction and
-// grid-lanes-pack are the controls that draft left to a later decision. A name
+// grid-lanes-pack are the controls that draft left to a later decision, and
+// grid-lanes is the shorthand over the template properties and the direction. A name
 // the index does define wins.
 var extras = []prop{
 	{Name: "flow-tolerance", LegacyAliasOf: "fit-tolerance"},
+	{Name: "grid-lanes", Inherited: "no", Initial: "see individual properties", Longhands: []string{"grid-template-rows", "grid-template-columns", "grid-template-areas", "grid-lanes-direction"}},
 	{Name: "grid-lanes-direction", Initial: "normal", Inherited: "no", Syntax: "normal | [ row | column ] [ fill-reverse || track-reverse ]?"},
 	{Name: "grid-lanes-pack", Initial: "normal", Inherited: "no", Syntax: "normal | dense"},
 }

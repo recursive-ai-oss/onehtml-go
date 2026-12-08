@@ -55,6 +55,8 @@ const (
 	hColumnCount    // auto | <integer [1,inf]>
 	hLanesDirection // normal | [ row | column ] [ fill-reverse || track-reverse ]?
 	hTextTransform  // none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana
+	hTabSize        // <number [0,inf]> | <length [0,inf]>
+	hGapList        // column-rule-width, -style and -color and the row forms: lists with repeat() (gap.go)
 )
 
 const (
@@ -93,7 +95,7 @@ func init() {
 			handlers[mustProp(n)] = h
 		}
 	}
-	set("color background-color caret-color text-decoration-color border-top-color border-right-color border-bottom-color border-left-color column-rule-color", handler{kind: hColor})
+	set("color background-color caret-color text-decoration-color border-top-color border-right-color border-bottom-color border-left-color", handler{kind: hColor})
 	handlers[mustProp("caret-color")].flags = fAuto
 	handlers[mustProp("outline-color")] = handler{kind: hColor, flags: fAuto}
 	set("opacity fill-opacity stroke-opacity flood-opacity stop-opacity shape-image-threshold", handler{kind: hOpacity})
@@ -110,7 +112,7 @@ func init() {
 	// stays a percentage in the computed value; letter-spacing takes lengths only.
 	set("word-spacing", handler{kind: hLength, flags: fNormal})
 	set("row-gap column-gap", handler{kind: hLength, flags: fNormal | fNonNeg})
-	set("outline-width border-top-width border-right-width border-bottom-width border-left-width column-rule-width", handler{kind: hBorderWidth})
+	set("outline-width border-top-width border-right-width border-bottom-width border-left-width", handler{kind: hBorderWidth})
 	set("text-shadow", handler{kind: hTextShadow})
 	set("font-size", handler{kind: hFontSize})
 	set("font-weight", handler{kind: hFontWeight})
@@ -147,14 +149,15 @@ func init() {
 	// Grid 3 4.2: normal | <length-percentage [0,inf]> | infinite.
 	set("fit-tolerance", handler{kind: hLength, flags: fNormal | fNonNeg, kws: "infinite"})
 	set("column-count", handler{kind: hColumnCount})
-	set("column-width", handler{kind: hLength, flags: fAuto | fNoPct | fNonNeg})
+	set("tab-size", handler{kind: hTabSize})
+	set("column-width column-height", handler{kind: hLength, flags: fAuto | fNoPct | fNonNeg})
 	set("speak", handler{kind: hKeyword, kws: "auto never always normal none spell-out"})
 	set("visibility", handler{kind: hKeyword, kws: "visible hidden collapse"})
 	set("position", handler{kind: hKeyword, kws: "static relative absolute fixed sticky -webkit-sticky"})
 	set("float", handler{kind: hKeyword, kws: "none left right inline-start inline-end"})
 	set("clear", handler{kind: hKeyword, kws: "none left right both inline-start inline-end"})
 	set("pointer-events", handler{kind: hKeyword, kws: "auto none visiblepainted visiblefill visiblestroke visible painted fill stroke all bounding-box"})
-	set("outline-style border-top-style border-right-style border-bottom-style border-left-style column-rule-style", handler{kind: hKeyword, kws: "none hidden dotted dashed solid double groove ridge inset outset"})
+	set("outline-style border-top-style border-right-style border-bottom-style border-left-style", handler{kind: hKeyword, kws: "none hidden dotted dashed solid double groove ridge inset outset"})
 	handlers[mustProp("outline-style")].kws = strings.Replace(handlers[mustProp("outline-style")].kws, " hidden", "", 1) + " auto"
 	// Text 3 2.1, in full: the case keyword, full-width and full-size-kana
 	// combine in any order and compute in the order of the grammar.
@@ -391,7 +394,7 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 	case hImage:
 		return s.imageList(v)
 	case hImageAny:
-		return s.resolveContainerUnits(serializeTokens(v.t, v.lo, v.hi)), true
+		return s.resolveContainerUnits(s.resolveLightDark(serializeTokens(v.t, v.lo, v.hi))), true
 	case hClipPath:
 		return s.clipPathValue(v)
 	case hSpeakAs:
@@ -402,6 +405,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.textIndentValue(v)
 	case hPosition:
 		return s.positionValue(v)
+	case hGapList:
+		return s.gapListValue(p, v)
 	case hLanesDirection:
 		return lanesDirectionValue(v)
 	case hTextTransform:
@@ -410,6 +415,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return containerNameValue(v)
 	case hContainerType:
 		return containerTypeValue(v)
+	case hTabSize:
+		return s.tabSizeValue(v)
 	case hColumnCount:
 		// Multicol 1 3.1: a literal below 1 is invalid; a calculation is
 		// clamped to the range (Values 4 10.9).
@@ -653,6 +660,22 @@ func (s *Style) lengthValue(v value, h handler) (string, bool) {
 		}
 	}
 	return lengthString(r), true
+}
+
+// tabSizeValue computes tab-size: a non-negative <number> or <length> (Text 3
+// section 6.2). A percentage, a negative value and any keyword are invalid.
+func (s *Style) tabSizeValue(v value) (string, bool) {
+	c := v.cursor()
+	c.ws()
+	if c.kind() == css.Number {
+		n := c.t.Number(c.i)
+		c.i++
+		if !c.done() || n < 0 {
+			return "", false
+		}
+		return fmtNum(n), true
+	}
+	return s.lengthValue(v, handler{kind: hLength, flags: fNoPct | fNonNeg})
 }
 
 // borderWidthPx computes a border width as the cascade holds it: snapped to

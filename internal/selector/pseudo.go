@@ -157,7 +157,8 @@ const (
 	argCompoundList                // :current()
 	argIdentOrStar                 // ::view-transition-group()
 	argOptSelector                 // ::cue(), ::cue-region()
-	argOptIdent                    // ::picker(), ::scroll-button()
+	argOptIdent                    // ::picker()
+	argScrollButton                // ::scroll-button()
 )
 
 const (
@@ -276,7 +277,7 @@ var elementInfo = [elementCount]pseudoInfo{
 	ElementPicker:                  {"picker", argOptIdent, 0},
 	ElementScrollMarker:            {"scroll-marker", argNone, 0},
 	ElementScrollMarkerGroup:       {"scroll-marker-group", argNone, 0},
-	ElementScrollButton:            {"scroll-button", argOptIdent, 0},
+	ElementScrollButton:            {"scroll-button", argScrollButton, 0},
 	ElementHighlight:               {"highlight", argIdent, 0},
 	ElementPart:                    {"part", argIdents, 0},
 	ElementSlotted:                 {"slotted", argCompound, 0},
