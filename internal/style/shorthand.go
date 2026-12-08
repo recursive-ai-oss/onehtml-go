@@ -10,7 +10,7 @@ import (
 // shorthand sets all its longhands; the ones it does not mention are reset to
 // their initial value. Grammars exist for the box shorthands (margin, padding,
 // inset, border-width ...), the paired ones (overflow, gap, place-*, the logical
-// pairs), border, its sides, outline and column-rule, border-radius,
+// pairs), border, its sides, outline, the gap decoration rules, border-radius,
 // text-decoration, font, font-variant, font-synthesis, columns, the grid
 // placement shorthands and background. Any other shorthand keeps its text
 // under its own name and sets none of its longhands.
@@ -32,7 +32,7 @@ var unordered = map[string]bool{
 	"border-block": true, "border-inline": true,
 	"border": true, "border-top": true, "border-right": true, "border-bottom": true, "border-left": true,
 	"border-block-start": true, "border-block-end": true, "border-inline-start": true, "border-inline-end": true,
-	"outline": true, "column-rule": true, "text-decoration": true,
+	"outline": true, "text-decoration": true,
 }
 
 // textKept lists the shorthands that have a grammar but whose written value is
@@ -50,7 +50,7 @@ func keepsText(p Prop) bool { return !hasGrammar(p) || textKept[p.Name()] }
 // hasGrammar reports whether expandShorthand knows the shorthand's longhands.
 func hasGrammar(p Prop) bool {
 	name := p.Name()
-	if box4[name] || pair2[name] || unordered[name] {
+	if box4[name] || pair2[name] || unordered[name] || isGapShorthand(name) {
 		return true
 	}
 	switch name {
@@ -102,6 +102,8 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 		return expandPair(p, v)
 	case unordered[name]:
 		return expandUnordered(p, v)
+	case isGapShorthand(name):
+		return expandGap(p, v)
 	}
 	switch name {
 	case "columns":

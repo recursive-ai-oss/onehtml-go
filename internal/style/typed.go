@@ -55,6 +55,7 @@ const (
 	hColumnCount    // auto | <integer [1,inf]>
 	hLanesDirection // normal | [ row | column ] [ fill-reverse || track-reverse ]?
 	hTextTransform  // none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana
+	hGapList        // column-rule-width, -style and -color and the row forms: lists with repeat() (gap.go)
 )
 
 const (
@@ -93,7 +94,7 @@ func init() {
 			handlers[mustProp(n)] = h
 		}
 	}
-	set("color background-color caret-color text-decoration-color border-top-color border-right-color border-bottom-color border-left-color column-rule-color", handler{kind: hColor})
+	set("color background-color caret-color text-decoration-color border-top-color border-right-color border-bottom-color border-left-color", handler{kind: hColor})
 	handlers[mustProp("caret-color")].flags = fAuto
 	handlers[mustProp("outline-color")] = handler{kind: hColor, flags: fAuto}
 	set("opacity fill-opacity stroke-opacity flood-opacity stop-opacity shape-image-threshold", handler{kind: hOpacity})
@@ -110,7 +111,7 @@ func init() {
 	// stays a percentage in the computed value; letter-spacing takes lengths only.
 	set("word-spacing", handler{kind: hLength, flags: fNormal})
 	set("row-gap column-gap", handler{kind: hLength, flags: fNormal | fNonNeg})
-	set("outline-width border-top-width border-right-width border-bottom-width border-left-width column-rule-width", handler{kind: hBorderWidth})
+	set("outline-width border-top-width border-right-width border-bottom-width border-left-width", handler{kind: hBorderWidth})
 	set("text-shadow", handler{kind: hTextShadow})
 	set("font-size", handler{kind: hFontSize})
 	set("font-weight", handler{kind: hFontWeight})
@@ -154,7 +155,7 @@ func init() {
 	set("float", handler{kind: hKeyword, kws: "none left right inline-start inline-end"})
 	set("clear", handler{kind: hKeyword, kws: "none left right both inline-start inline-end"})
 	set("pointer-events", handler{kind: hKeyword, kws: "auto none visiblepainted visiblefill visiblestroke visible painted fill stroke all bounding-box"})
-	set("outline-style border-top-style border-right-style border-bottom-style border-left-style column-rule-style", handler{kind: hKeyword, kws: "none hidden dotted dashed solid double groove ridge inset outset"})
+	set("outline-style border-top-style border-right-style border-bottom-style border-left-style", handler{kind: hKeyword, kws: "none hidden dotted dashed solid double groove ridge inset outset"})
 	handlers[mustProp("outline-style")].kws = strings.Replace(handlers[mustProp("outline-style")].kws, " hidden", "", 1) + " auto"
 	// Text 3 2.1, in full: the case keyword, full-width and full-size-kana
 	// combine in any order and compute in the order of the grammar.
@@ -402,6 +403,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.textIndentValue(v)
 	case hPosition:
 		return s.positionValue(v)
+	case hGapList:
+		return s.gapListValue(p, v)
 	case hLanesDirection:
 		return lanesDirectionValue(v)
 	case hTextTransform:

@@ -564,6 +564,8 @@ func (s *Style) shorthandString(p Prop) string {
 			return a + " " + b + " " + c
 		}
 		return a + " " + b + " " + c + " " + d
+	case isGapShorthand(name) && len(ls) >= 2:
+		return s.gapShorthandString(p)
 	case pair2[name] && len(ls) >= 2:
 		a, b := s.GetProp(ls[0]), s.GetProp(ls[1])
 		if a == b {
@@ -730,7 +732,8 @@ func (s *Style) radiusString(ls []Prop) string {
 // keepsCurrentColor reports whether p is a colour property other than color
 // itself whose computed value can be the keyword currentcolor.
 func keepsCurrentColor(p Prop) bool {
-	return handlers[p].kind == hColor && p != pColor && p != pOutlineColor
+	k := handlers[p].kind
+	return (k == hColor || k == hGapList && gapHandlers[p.Name()] == gapColor) && p != pColor && p != pOutlineColor
 }
 
 // isCurrentColor reports whether the cascaded result r for p on this element
