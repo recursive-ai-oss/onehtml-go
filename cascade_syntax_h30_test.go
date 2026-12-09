@@ -256,3 +256,24 @@ func TestScopeStartInNestedRule(t *testing.T) {
 		t.Errorf("root color = %q: the scope root was the document element", got)
 	}
 }
+
+// TestLangNumberRangeInvalid: :lang() takes identifiers and strings
+// (Selectors 4 section 9.1), so a bare number makes the selector invalid and
+// drops its rule.
+func TestLangNumberRangeInvalid(t *testing.T) {
+	for _, c := range []struct {
+		sel  string
+		want string
+	}{
+		{`:lang(0)`, "rgb(0, 128, 0)"},
+		{`:lang(de, nl, 0, fr)`, "rgb(0, 128, 0)"},
+		{`:lang(fr)`, "rgb(255, 0, 0)"},
+		{`:lang("0")`, "rgb(255, 0, 0)"},
+		{`:lang(*-1996)`, "rgb(0, 128, 0)"},
+	} {
+		doc, st := styled(t, `<style>p{color:green} `+c.sel+`{color:red}</style><p id=x lang="`+map[bool]string{true: "fr", false: "0"}[c.sel != `:lang("0")`]+`">`, onehtml.StyleContext{})
+		if got := st.ComputedStyle(byID(t, doc, "x")).Get("color"); got != c.want {
+			t.Errorf("%s: color = %q, want %q", c.sel, got, c.want)
+		}
+	}
+}

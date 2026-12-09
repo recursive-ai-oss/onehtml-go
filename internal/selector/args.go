@@ -286,7 +286,9 @@ func (p *parser) parseLang(s *Simple, j, lo, hi int) error {
 				case css.Ident:
 					v = append(v, t.Value(k)...)
 				case css.Number:
-					if !t.IsInteger(k) {
+					// A range starts with an identifier or "*": a number
+					// alone is not an <ident> (Selectors 4 section 9.1).
+					if k == a || !t.IsInteger(k) {
 						return p.errAt(k, "invalid language range")
 					}
 					v = append(v, t.Raw(k)...)
