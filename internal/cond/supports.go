@@ -121,6 +121,12 @@ func (s *sp) inParens() (tri, bool) {
 		case "selector":
 			a, b := s.t.TrimWS(lo, hi)
 			return boolTri(a < b && s.p != nil && s.p.Selector != nil && s.p.Selector(s.t, a, b)), true
+		case "at-rule":
+			// at-rule(<at-keyword-token>): true for an at-rule the engine
+			// handles; anything else in the parentheses is general-enclosed
+			// (Conditional 5 section 2.3.1).
+			a, b := s.t.TrimWS(lo, hi)
+			return boolTri(b == a+1 && s.t.Kind(a) == css.AtKeyword && supportedAtRule(css.ASCIILower(s.t.Value(a)))), true
 		case "font-tech":
 			return boolTri(fontKeyword(s.t, lo, hi, supportedFontTech)), true
 		case "font-format":
@@ -154,6 +160,18 @@ func declProbe(t *css.Tokens, lo, hi int, p *Probes) tri {
 		return triFalse
 	}
 	return boolTri(p.Declaration(t.Value(lo), t, a, b))
+}
+
+// supportedAtRule lists the at-rules the engine reads, by lower-case name.
+func supportedAtRule(name string) bool {
+	switch name {
+	case "media", "supports", "layer", "import", "container", "namespace", "charset",
+		"font-face", "keyframes", "page", "scope", "property", "counter-style",
+		"font-feature-values", "font-palette-values", "starting-style", "position-try",
+		"view-transition":
+		return true
+	}
+	return false
 }
 
 // The font technologies and formats the engine reports as supported by

@@ -240,3 +240,30 @@ func (o *Options) limit(get func(*Options) int, def int) int {
 // section 17) from its compounds, for a selector built or rewritten after
 // parsing, such as one with its nesting selectors resolved.
 func SpecificityOf(c *Complex) Specificity { return specificityOf(c) }
+
+// HasInvalid reports whether the list, or a list nested in any of its
+// pseudo-class arguments, holds an item a forgiving list dropped as invalid.
+// Matching ignores such items; @supports selector() does not forgive them
+// (Conditional 4 section 2.3.2).
+func (l *List) HasInvalid() bool {
+	stack := []*List{l}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if cur == nil {
+			continue
+		}
+		for i := range cur.Items {
+			c := &cur.Items[i]
+			if c.Invalid {
+				return true
+			}
+			for j := range c.Compounds {
+				for k := range c.Compounds[j].Simples {
+					stack = append(stack, c.Compounds[j].Simples[k].Sub)
+				}
+			}
+		}
+	}
+	return false
+}

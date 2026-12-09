@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/css"
 )
 
 // TestURLSyntaxCases: CSS Syntax 3 section 4. An escape can spell the name of
@@ -112,6 +113,49 @@ func TestRevertLayerInKeyframe(t *testing.T) {
 		last := anims[0].Keyframes[len(anims[0].Keyframes)-1]
 		if got := last.Values[0].Value; got != c.want {
 			t.Errorf("%s: to width = %q, want %q", c.kw, got, c.want)
+		}
+	}
+}
+
+// TestSupportsAtRuleAndForgivenSelector: Conditional 5 section 2.3.1 defines
+// at-rule(); Conditional 4 section 2.3.2 does not forgive an invalid selector
+// inside :is(), :where(), :has() or :not() in selector().
+func TestSupportsAtRuleAndForgivenSelector(t *testing.T) {
+	for _, c := range []struct {
+		cond string
+		want bool
+	}{
+		{`at-rule(@supports)`, true},
+		{`at-rule( @media )`, true},
+		{`at-rule(@MEDIA)`, true},
+		{`at-rule(@support\73)`, true},
+		{`at-rule(@doesnotexist)`, false},
+		{`not at-rule(@doesnotexist)`, true},
+		{`at-rule(@supports) and at-rule( @media )`, true},
+		{`at-rule(@supports) and (background: green)`, true},
+		{`at-rule(@supports) and at-rule(@doesnotexist)`, false},
+		{`at-rule(@doesnotexist) or (color: red)`, true},
+		{`at-rule(supports)`, false},
+		{`at-rule(@media @media)`, false},
+		{`at-rule()`, false},
+		{`selector(:is(.a))`, true},
+		{`selector(:is(:foo, .a))`, false},
+		{`selector(:where(:foo, .a))`, false},
+		{`selector(:has(:foo, .a))`, false},
+		{`selector(:not(:foo, .a))`, false},
+		{`selector(:is(.a, :not(:foo)))`, false},
+		{`selector(:is(.a, .b))`, true},
+	} {
+		if sc, err := css.ParseSupports(c.cond); err != nil || sc.Evaluate() != c.want {
+			t.Errorf("@supports %s = %v, want %v", c.cond, !c.want, c.want)
+		}
+		doc, st := styled(t, `<style>p{color:red} @supports `+c.cond+` {p{color:green}}</style><p id=x>`, onehtml.StyleContext{})
+		want := "rgb(255, 0, 0)"
+		if c.want {
+			want = "rgb(0, 128, 0)"
+		}
+		if got := st.ComputedStyle(byID(t, doc, "x")).Get("color"); got != want {
+			t.Errorf("sheet @supports %s: color = %q, want %q", c.cond, got, want)
 		}
 	}
 }

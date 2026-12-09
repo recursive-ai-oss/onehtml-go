@@ -36,7 +36,7 @@ func declSupported(name string, t *icss.Tokens, lo, hi int) bool {
 
 func defaultSelector(t *icss.Tokens, lo, hi int) bool {
 	l, err := selector.ParseTokens(t, lo, hi, &selector.Options{}, false)
-	return err == nil && len(l.Items) == 1 && !l.Items[0].Invalid
+	return err == nil && len(l.Items) == 1 && !l.HasInvalid()
 }
 
 // SupportsCondition is a parsed @supports condition (CSS Conditional 3 and 4):

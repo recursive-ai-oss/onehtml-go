@@ -235,7 +235,7 @@ func probes(ns map[string]string) *cond.Probes {
 		},
 		Selector: func(t *css.Tokens, lo, hi int) bool {
 			l, err := selector.ParseTokens(t, lo, hi, &selector.Options{Namespaces: ns}, false)
-			return err == nil && len(l.Items) == 1 && !l.Items[0].Invalid
+			return err == nil && len(l.Items) == 1 && !l.HasInvalid()
 		},
 	}
 }
