@@ -289,6 +289,9 @@ func TestGamutMapExtremeLightness(t *testing.T) {
 	}{
 		{"lch(100% 150 40)", color.NRGBA{255, 255, 255, 255}},
 		{"lch(0% 150 40)", color.NRGBA{0, 0, 0, 255}},
+		{"lch(100% 10 75)", color.NRGBA{255, 255, 255, 255}},
+		{"lch(100% 10 135)", color.NRGBA{255, 255, 255, 255}},
+		{"lch(0 230 300)", color.NRGBA{0, 0, 0, 255}},
 		{"lab(100% 120 -90)", color.NRGBA{255, 255, 255, 255}},
 		{"lab(0% 120 90)", color.NRGBA{0, 0, 0, 255}},
 		{"oklch(100% 0.4 40)", color.NRGBA{255, 255, 255, 255}},
