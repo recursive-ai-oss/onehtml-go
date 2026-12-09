@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-09
+
+Bug fixes only; the exported API is unchanged.
+
 ### Fixed
 - `--x: inherit` on a custom property registered with `inherits: false` takes the parent's computed value. It used to compute to the initial value. `unset` on such a property still gives the initial value (CSS Cascade 5, section 7.3).
 - `display: math` computes to `math` (an inline-level math box), and to `block math` when blockified, instead of `block math` always (CSS Display 3, section 2).
