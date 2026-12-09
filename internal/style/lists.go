@@ -98,7 +98,8 @@ func nameItem(c *cur, allowString bool) bool {
 	}
 	switch c.kind() {
 	case css.String:
-		if !allowString {
+		// An empty string is not a <keyframes-name> (Animations 1 section 3.2).
+		if !allowString || c.t.Value(c.i) == "" {
 			return false
 		}
 		c.i++
@@ -429,8 +430,9 @@ func expandAnimation(p Prop, v value) ([]longval, bool) {
 					ok = l.set("name", start, c.i)
 				}
 			case c.kind() == css.String:
+				ok = t.Value(c.i) != ""
 				c.i++
-				ok = l.set("name", start, c.i)
+				ok = ok && l.set("name", start, c.i)
 			case c.kind() == css.Function && !isMathFn(t.Value(c.i)):
 				ok = s.easing(c) && l.set("timing", start, c.i)
 			case c.kind() == css.Number:
@@ -716,7 +718,7 @@ func (s *Style) imageList(v value) (string, bool) {
 			return false
 		}
 		c.i = c.t.Next(c.i)
-		ok = c.done()
+		ok = c.done() && gradientsValid(v.t, lo, hi)
 		return ok
 	})
 	if !ok || n == 0 || v.t.Kind(v.hi-1) == css.Comma {

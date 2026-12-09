@@ -118,10 +118,10 @@ func init() {
 	set("max-width max-height", handler{kind: hLength, flags: fNone | fNonNeg | fSizing, kws: "min-content max-content fit-content stretch -webkit-fill-available"})
 	set("outline-offset", handler{kind: hLength, flags: fNoPct, kws: "inset"})
 	set("text-indent", handler{kind: hTextIndent})
-	set("letter-spacing", handler{kind: hLength, flags: fNormal | fNoPct})
 	// Text 4, word-spacing: a percentage is of the width of a space, so it
-	// stays a percentage in the computed value; letter-spacing takes lengths only.
-	set("word-spacing", handler{kind: hLength, flags: fNormal})
+	// stays a percentage in the computed value; letter-spacing's is of the used
+	// font size and also stays (Text 4 section 7.2).
+	set("word-spacing letter-spacing", handler{kind: hLength, flags: fNormal})
 	set("row-gap column-gap", handler{kind: hLength, flags: fNormal | fNonNeg})
 	set("outline-width border-top-width border-right-width border-bottom-width border-left-width", handler{kind: hBorderWidth})
 	set("text-shadow", handler{kind: hTextShadow})
@@ -451,6 +451,9 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 	case hImage:
 		return s.imageList(v)
 	case hImageAny:
+		if !gradientsValid(v.t, v.lo, v.hi) {
+			return "", false
+		}
 		return s.resolveContainerUnits(s.resolveLightDark(serializeTokens(v.t, v.lo, v.hi))), true
 	case hClipPath:
 		return s.clipPathValue(v)

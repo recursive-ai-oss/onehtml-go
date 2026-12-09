@@ -520,6 +520,10 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 			case t.IsDelim(c[0], '/'):
 				afterSlash = true
 			case t.Kind(c[0]) == css.URL || t.Kind(c[0]) == css.Function && (isImageFn(t.Value(c[0])) || isImageLightDark(t, c[0])) || identIn(pv, "none"):
+				if !gradientsValid(t, c[0], c[1]) {
+					ok = false
+					return false
+				}
 				l.image = text
 			case identIn(pv, "repeat-x repeat-y repeat no-repeat space round"):
 				l.repeat = strings.TrimSpace(l.repeat + " " + text)

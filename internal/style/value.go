@@ -76,8 +76,12 @@ func serializeTokens(t *css.Tokens, lo, hi int) string {
 	lo, hi = t.TrimWS(lo, hi)
 	prevEnd := int32(-1)
 	space := false // a space is owed before the next token
+	var open []int // openers whose block has not ended yet
 	for i := lo; i < hi; i++ {
 		tok := &t.Toks[i]
+		for len(open) > 0 && int(t.Toks[open[len(open)-1]].B) <= i {
+			open = open[:len(open)-1]
+		}
 		switch tok.Kind {
 		case css.Whitespace:
 			space = b.Len() > 0
@@ -98,7 +102,34 @@ func serializeTokens(t *css.Tokens, lo, hi int) string {
 		} else if prevEnd >= 0 && tok.Start > prevEnd && b.Len() > 0 && !strings.HasSuffix(b.String(), " ") {
 			b.WriteString("/**/") // a comment sat between two tokens: keep them apart
 		}
+		if len(open) > 0 && tok.Kind == css.RParen && int(t.Toks[open[len(open)-1]].B) == i+1 && isURLFunction(t, open[len(open)-1]) {
+			// Whitespace inside url( ... ) is not part of the value.
+			s0 := b.String()
+			b.Reset()
+			b.WriteString(strings.TrimRight(s0, " "))
+		}
 		switch tok.Kind {
+		case css.Function:
+			// An escaped name is written plainly, so consumers see url( and
+			// the like however the source spelled it (Syntax 3 section 4.3.4).
+			if isURLFunction(t, i) {
+				b.WriteString("url(")
+			} else if tok.Flags&css.FlagEscaped != 0 {
+				b.WriteString(css.SerializeIdent(t.Value(i)) + "(")
+			} else {
+				b.WriteString(t.Raw(i))
+			}
+			open = append(open, i)
+			if isURLFunction(t, i) {
+				for i+1 < hi && t.Kind(i+1) == css.Whitespace {
+					i++
+				}
+				prevEnd = t.Toks[i].End
+				continue
+			}
+		case css.LParen, css.LBracket, css.LBrace:
+			b.WriteString(t.Raw(i))
+			open = append(open, i)
 		case css.String:
 			b.WriteString(css.SerializeString(t.Value(i)))
 		case css.URL:
@@ -108,5 +139,27 @@ func serializeTokens(t *css.Tokens, lo, hi int) string {
 		}
 		prevEnd = tok.End
 	}
-	return strings.TrimRight(b.String(), " ")
+	// Blocks still open at the end of the input are closed there
+	// (Syntax 3 section 5.4.7).
+	out := strings.TrimRight(b.String(), " ")
+	for k := len(open) - 1; k >= 0; k-- {
+		o := open[k]
+		if t.Toks[o].Flags&css.FlagClosed != 0 {
+			continue
+		}
+		switch t.Toks[o].Kind {
+		case css.LBracket:
+			out += "]"
+		case css.LBrace:
+			out += "}"
+		default:
+			out += ")"
+		}
+	}
+	return out
+}
+
+// isURLFunction reports whether token i is the quoted form of url(...).
+func isURLFunction(t *css.Tokens, i int) bool {
+	return t.Kind(i) == css.Function && asciiEq(t.Value(i), "url")
 }
