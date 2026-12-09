@@ -518,6 +518,19 @@ func (c *ComputedStyle) Get(name string) string {
 	return c.st.Get(name)
 }
 
+// GetExact is [ComputedStyle.Get] with resolved lengths and numbers at full
+// float64 precision instead of the six significant digits the CSSOM
+// serializes (an em, ch or calc() length that resolves to 13.333333333333334px
+// reads so, not 13.3333px). A consumer that lays text out should read lengths
+// through it. Everything else is as Get gives it; a nil or zero ComputedStyle
+// gives "".
+func (c *ComputedStyle) GetExact(name string) string {
+	if c == nil || c.st == nil {
+		return ""
+	}
+	return c.st.GetExact(name)
+}
+
 // SpecifiedDisplay returns the element's display as declared, in the short form
 // [ComputedStyle.Get] uses ("inline-flex", "table-cell", "block"), before the
 // blockification a float, an absolutely positioned element, the root element or

@@ -636,7 +636,7 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 func isImageFn(name string) bool {
 	switch asciiLower(name) {
 	case "linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient",
-		"repeating-radial-gradient", "repeating-conic-gradient", "url", "image", "image-set", "cross-fade", "-webkit-image-set", "element", "paint":
+		"repeating-radial-gradient", "repeating-conic-gradient", "url", "image", "image-set", "cross-fade", "-webkit-image-set", "element", "paint", "filter":
 		return true
 	}
 	return false

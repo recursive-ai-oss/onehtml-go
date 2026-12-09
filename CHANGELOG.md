@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `ComputedStyle.GetExact` reads a computed value with resolved lengths and numbers at full float64 precision. `Get` keeps the CSSOM serialization (six significant digits for px lengths), so a consumer that lays text out no longer loses sub-pixel amounts from `em`, `ch` and `calc()` lengths.
+
+### Fixed
+- `currentcolor` inside `color-mix()` or as the origin of a relative colour stays tied to the element that inherits the value: `background-color: inherit` under a parent whose colour is `color-mix(in srgb, currentcolor, green)` mixes with the child's own `color` (CSS Color 4, section 4.4; CSS Color 5, sections 3 and 4).
+- `filter()` is accepted as an image in `background-image`, `background` and the other image properties (Filter Effects 1, section 13). The declaration used to be dropped.
+
 ## [1.6.1] - 2026-12-09
 
 Bug fixes only; the exported API is unchanged.

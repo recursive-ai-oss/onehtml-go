@@ -361,6 +361,15 @@ func (s *Style) Get(name string) string {
 	if len(name) >= 2 && name[0] == '-' && name[1] == '-' {
 		return s.Custom(name)
 	}
+	return roundCSSOM(s.GetExact(name))
+}
+
+// GetExact is Get with every length and number at full float64 precision:
+// the value layout should use, where Get gives the rounded serialization.
+func (s *Style) GetExact(name string) string {
+	if len(name) >= 2 && name[0] == '-' && name[1] == '-' {
+		return s.Custom(name)
+	}
 	p, ok := Lookup(name)
 	if !ok {
 		return ""
@@ -468,7 +477,7 @@ func (s *Style) getProp(p Prop) string {
 			st.mu.Unlock()
 			if hasForm && form != "" {
 				kwForm = form
-				out = strings.ReplaceAll(form, "currentcolor", s.color.String())
+				out = s.expandForm(p, form)
 				break
 			}
 			if ok && (hasForm || !keepsKeyword(p)) {
@@ -482,7 +491,7 @@ func (s *Style) getProp(p Prop) string {
 			// the chain resolves it against its own color.
 			if form := st.keywordForm(p, r); form != "" {
 				kwForm = form
-				out = strings.ReplaceAll(form, "currentcolor", s.color.String())
+				out = s.expandForm(p, form)
 				break
 			}
 		}
@@ -524,7 +533,7 @@ func (s *Style) getProp(p Prop) string {
 		}
 		wout := out
 		if kwForm != "" {
-			wout = strings.ReplaceAll(kwForm, "currentcolor", w.color.String())
+			wout = w.expandForm(p, kwForm)
 		}
 		w.mu.Lock()
 		if w.cache == nil {
@@ -847,6 +856,11 @@ func (s *Style) keywordForm(p Prop, r resolved) string {
 		if s.isCurrentColor(p, r) {
 			return "currentcolor"
 		}
+		if r.kind == resValue && !r.e.pending && !r.e.needsSubst() && handlers[p].kind == hColor {
+			if form, ok := s.colorFnForm(r.e.v); ok {
+				return form
+			}
+		}
 		if r.kind == resValue && !r.e.pending && handlers[p].kind == hGapList {
 			if form, ok := s.gapListString(p, r.e.v, true); ok && strings.Contains(form, "currentcolor") {
 				return form
@@ -881,4 +895,39 @@ func (s *Style) isCurrentColor(p Prop, r resolved) bool {
 		return !r.e.pending && v.hi == v.lo+1 && v.t.Kind(v.lo) == css.Ident && asciiEq(v.t.Value(v.lo), "currentcolor")
 	}
 	return false
+}
+
+// colorFnForm returns the text of a colour function that uses currentcolor
+// as a mix operand or relative-colour origin. Its computed value keeps the
+// keyword, so a child that inherits it resolves it against its own color
+// (Color 5 sections 3 and 4, Color 4 section 4.4).
+func (s *Style) colorFnForm(v value) (string, bool) {
+	lo, hi := v.t.TrimWS(v.lo, v.hi)
+	if lo >= hi || v.t.Kind(lo) != css.Function || v.t.Next(lo) != hi {
+		return "", false
+	}
+	text := serializeTokens(v.t, lo, hi)
+	if !strings.Contains(asciiLower(text), "currentcolor") {
+		return "", false
+	}
+	c := v.cursor()
+	if _, ok := s.colorCtx().parseColor(c); !ok || !c.done() {
+		return "", false
+	}
+	return text, true
+}
+
+// expandForm resolves an inherited keyword form of p against this element's
+// color: the keyword itself, a text list with currentcolor in it, or a colour
+// function that is parsed again under this element's color.
+func (s *Style) expandForm(p Prop, form string) string {
+	if handlers[p].kind == hColor && form != "currentcolor" {
+		if v, ok := textValue(form); ok {
+			c := v.cursor()
+			if col, ok := s.colorCtx().parseColor(c); ok && c.done() {
+				return col.String()
+			}
+		}
+	}
+	return strings.ReplaceAll(form, "currentcolor", s.color.String())
 }

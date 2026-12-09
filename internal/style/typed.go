@@ -562,9 +562,14 @@ func (s *Style) foldMath(v value) string {
 	return serializeTokens(v.t, v.lo, v.hi)
 }
 
-// pxString writes a length in px with six significant digits, as browsers do
-// (13.3333px, 37.7953px); fmtNum's six decimals would keep more digits.
-func pxString(px float64) string {
+// pxString writes a length in px at full precision. The computed value keeps
+// every digit so that layout sees the length the cascade resolved; Get rounds
+// it for serialization (see roundCSSOM).
+func pxString(px float64) string { return fmtNumFull(px) + "px" }
+
+// pxRounded is a length in px with six significant digits, as browsers
+// serialize it (13.3333px, 37.7953px); fmtNum's six decimals would keep more.
+func pxRounded(px float64) string {
 	if a := math.Abs(px); a >= 1e-4 && a < 1e15 && px != math.Trunc(px) {
 		px, _ = strconv.ParseFloat(strconv.FormatFloat(px, 'e', 5, 64), 64)
 	}

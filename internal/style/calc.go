@@ -550,21 +550,21 @@ func unitName(k dimKind) string {
 // §10.13), without the calc() wrapper.
 func (c cv) rawString() string {
 	if c.kind == dkNum && !c.hasPct {
-		return fmtNum(c.v)
+		return fmtNumFull(c.v)
 	}
 	if c.pctOnly() {
-		return fmtNum(c.pct) + "%"
+		return fmtNumFull(c.pct) + "%"
 	}
 	if !c.hasPct {
-		return fmtNum(c.v) + unitName(c.kind)
+		return fmtNumFull(c.v) + unitName(c.kind)
 	}
 	var b strings.Builder
-	b.WriteString(fmtNum(c.pct) + "%")
+	b.WriteString(fmtNumFull(c.pct) + "%")
 	if c.v != 0 || math.IsNaN(c.v) {
 		if c.v < 0 {
-			b.WriteString(" - " + fmtNum(-c.v) + unitName(c.kind))
+			b.WriteString(" - " + fmtNumFull(-c.v) + unitName(c.kind))
 		} else {
-			b.WriteString(" + " + fmtNum(c.v) + unitName(c.kind))
+			b.WriteString(" + " + fmtNumFull(c.v) + unitName(c.kind))
 		}
 	}
 	return b.String()
