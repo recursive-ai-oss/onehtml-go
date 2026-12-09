@@ -26,7 +26,8 @@ follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 - `flex-basis` with a unitless non-zero number or a negative length, and a negative `flex-grow` or `flex-shrink`, are invalid and dropped.
 - A `flex` shorthand with an invalid component is dropped whole (`flex: 0 0 4` is two factors and a bad basis), and a `calc()` that resolves to a number is a flex factor: a negative result clamps to zero and `calc(infinity)` to the largest supported value (CSS Values 4, section 10.7).
-- `var()` is checked as the CSS specifications define it. A fallback with a top-level `;` or `!`, a bad string or a bad url (also `!important` inside the fallback, or a doubled `!important`) makes the declaration invalid, so an earlier declaration wins and `@supports` reports it unsupported; an empty fallback and brackets that hold a `;` or `!` stay valid. The name argument may be any value (`var(1px)`): it parses and names no custom property, so the fallback applies. `--` alone is not a custom property name. A registered `<color>` custom property that holds `light-dark()` follows the element's used `color-scheme`, including one the element sets itself.
+- A declaration with a bad `var()` fallback is now invalid, as the CSS specifications say, so an earlier declaration of the property wins and `@supports` reports it unsupported. Bad means a top-level `;` or `!`, a bad string or url, or `!important` inside the fallback. An empty fallback, or a `;` or `!` inside brackets, stays valid. `var(1px)` parses and names no custom property, so its fallback applies; `--` alone is not a custom property name.
+- A registered `<color>` custom property that holds `light-dark()` now follows the element's used `color-scheme`, including a scheme the element sets itself.
 
 ## [1.5.0] - 2026-12-08
 
