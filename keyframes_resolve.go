@@ -188,6 +188,9 @@ type kfMerged struct {
 
 func (s *Styles) resolveRule(el elementStyle, rule *kfRule, timing, comp string) *ResolvedKeyframes {
 	wm, dir := el.st.Get("writing-mode"), el.st.Get("direction")
+	if el.st.Get("text-orientation") == "upright" && (wm == "vertical-rl" || wm == "vertical-lr") {
+		dir = "ltr" // Writing Modes 4, section 5.1: upright text uses ltr
+	}
 	res := &ResolvedKeyframes{Name: rule.Name, TimingFunction: timing, Composition: comp}
 
 	// Cascade the blocks of one offset into one keyframe (section 3.2): in the

@@ -59,12 +59,14 @@ var (
 	logicalMap               []*logicalInfo
 	cornerProps              [4]Prop // top-left, top-right, bottom-right, bottom-left
 	pWritingMode, pDirection Prop
+	pTextOrientation         Prop
 )
 
 func initLogical() {
 	logicalOnce.Do(func() {
 		logicalMap = make([]*logicalInfo, NumProps)
 		pWritingMode, pDirection = mustProp("writing-mode"), mustProp("direction")
+		pTextOrientation = mustProp("text-orientation")
 		add := func(name string, li *logicalInfo) {
 			if p, ok := Lookup(name); ok {
 				logicalMap[p] = li
@@ -220,10 +222,10 @@ func physical(p Prop, wm uint8, rtl bool) Prop {
 // modeOf reads the writing mode and direction a list of winning declarations
 // (ascending precedence) gives an element, taking what it inherits from its
 // parent. A value held in var() is not looked into: it counts as not set.
-func modeOf(parent *Style, decls []*Declaration) (wm uint8, rtl bool) {
+func modeOf(parent *Style, decls []*Declaration) (wm uint8, rtl, upright bool) {
 	initLogical()
 	if parent != nil {
-		wm, rtl = parent.mode()
+		wm, rtl, upright = parent.rawMode()
 	}
 	for _, d := range decls {
 		if d.Custom != "" || d.hasVar {
@@ -236,7 +238,7 @@ func modeOf(parent *Style, decls []*Declaration) (wm uint8, rtl bool) {
 				wm = wmHorizontal
 			case wideInherit, wideUnset:
 				if parent != nil {
-					wm, _ = parent.mode()
+					wm, _, _ = parent.rawMode()
 				} else {
 					wm = wmHorizontal
 				}
@@ -251,7 +253,7 @@ func modeOf(parent *Style, decls []*Declaration) (wm uint8, rtl bool) {
 				rtl = false
 			case wideInherit, wideUnset:
 				if parent != nil {
-					_, rtl = parent.mode()
+					_, rtl, _ = parent.rawMode()
 				} else {
 					rtl = false
 				}
@@ -261,6 +263,23 @@ func modeOf(parent *Style, decls []*Declaration) (wm uint8, rtl bool) {
 					rtl = true
 				case "ltr":
 					rtl = false
+				}
+			}
+		case pTextOrientation:
+			switch d.val.kw {
+			case wideInitial, wideRevert, wideRevertLayer:
+				upright = false
+			case wideInherit, wideUnset:
+				upright = false
+				if parent != nil {
+					_, _, upright = parent.rawMode()
+				}
+			default:
+				switch asciiLower(d.val.text()) {
+				case "upright":
+					upright = true
+				case "mixed", "sideways":
+					upright = false
 				}
 			}
 		}
@@ -284,16 +303,33 @@ func writingModeOf(s string) (uint8, bool) {
 	return 0, false
 }
 
-// mode returns the element's writing mode and direction.
+// mode returns the element's writing mode and its used direction. Upright
+// text in a vertical writing mode is laid out as ltr whatever direction
+// computes to (CSS Writing Modes 4, section 5.1), so logical properties map
+// as for ltr there.
 func (s *Style) mode() (wm uint8, rtl bool) {
-	b := uint8(s.id >> 56)
-	return b & 0x7f, b&0x80 != 0
+	wm, rtl, upright := s.rawMode()
+	if upright && wm != wmHorizontal {
+		rtl = false
+	}
+	return
 }
 
-func (s *Style) setMode(wm uint8, rtl bool) {
-	b := wm & 0x7f
+// rawMode returns the writing mode, the computed direction and whether
+// text-orientation computes to upright; children inherit these, not the used
+// direction.
+func (s *Style) rawMode() (wm uint8, rtl, upright bool) {
+	b := uint8(s.id >> 56)
+	return b & 0x3f, b&0x80 != 0, b&0x40 != 0
+}
+
+func (s *Style) setMode(wm uint8, rtl, upright bool) {
+	b := wm & 0x3f
 	if rtl {
 		b |= 0x80
+	}
+	if upright {
+		b |= 0x40
 	}
 	s.id = s.id&(1<<56-1) | uint64(b)<<56
 }

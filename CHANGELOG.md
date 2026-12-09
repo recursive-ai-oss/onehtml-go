@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The `background` shorthand accepts `text` and `border-area` as the clip, before or after an origin box. A lone clip-only value sets `background-origin` to `border-box` (CSS Backgrounds 4). The whole declaration used to be dropped.
+- With `text-orientation: upright` in a vertical writing mode the used direction is `ltr`, so logical properties, including logical keyframe properties, map as for `ltr` there whatever `direction` computes to (CSS Writing Modes 4, section 5.1). Children still inherit the computed `direction`.
+
 ## [1.6.0] - 2026-12-09
 
 ### Added

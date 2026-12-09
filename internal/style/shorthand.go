@@ -511,6 +511,7 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 		var l layer
 		cs := components(newValue(t, lo, hi))
 		var boxes []string
+		textClip := ""
 		posStart, afterSlash := -1, false
 		for _, c := range cs {
 			text := t.Text(c[0], c[1])
@@ -526,6 +527,14 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 				l.attach = text
 			case identIn(pv, "border-box padding-box content-box"):
 				boxes = append(boxes, text)
+			case identIn(pv, "text border-area"):
+				// Backgrounds 4: a value valid only in background-clip sets the
+				// clip; it may come before or after the origin box.
+				if textClip != "" {
+					ok = false
+					return false
+				}
+				textClip = text
 			case afterSlash && (identIn(pv, "auto cover contain") || accepts(mustProp("margin-top"), pv)):
 				l.size = strings.TrimSpace(l.size + " " + text)
 			case identIn(pv, "left right top bottom center") || accepts(mustProp("margin-top"), pv):
@@ -553,9 +562,24 @@ func expandBackground(p Prop, v value) ([]longval, bool) {
 			}
 			l.px, l.py = x, y
 		}
+		switch {
+		case textClip != "":
+			// With no <visual-box> beside it the origin is border-box.
+			l.origin = "border-box"
+			if len(boxes) > 1 {
+				ok = false
+				return false
+			}
+			if len(boxes) == 1 {
+				l.origin = boxes[0]
+			}
+			l.clip = textClip
+		}
 		switch len(boxes) {
 		case 1:
-			l.origin, l.clip = boxes[0], boxes[0]
+			if textClip == "" {
+				l.origin, l.clip = boxes[0], boxes[0]
+			}
 		case 2:
 			l.origin, l.clip = boxes[0], boxes[1]
 		case 0:
