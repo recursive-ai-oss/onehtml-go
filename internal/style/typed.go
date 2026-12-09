@@ -22,6 +22,7 @@ const (
 	hLength
 	hBorderWidth
 	hOpacity
+	hFlexFactor // flex-grow, flex-shrink: <number [0,inf]>
 	hFontSize
 	hFontWeight
 	hFontStyle
@@ -104,6 +105,10 @@ func init() {
 	set("color background-color caret-color text-decoration-color border-top-color border-right-color border-bottom-color border-left-color", handler{kind: hColor})
 	handlers[mustProp("caret-color")].flags = fAuto
 	handlers[mustProp("outline-color")] = handler{kind: hColor, flags: fAuto}
+	set("flex-grow flex-shrink", handler{kind: hFlexFactor})
+	// Flexbox 1, 7.2: content | <'width'>. A bare non-zero number or a
+	// negative length is invalid, as it is for width.
+	set("flex-basis", handler{kind: hLength, flags: fAuto | fNonNeg | fSizing, kws: "content min-content max-content fit-content stretch -webkit-fill-available"})
 	set("opacity fill-opacity stroke-opacity flood-opacity stop-opacity shape-image-threshold", handler{kind: hOpacity})
 	set("top right bottom left inset-block-start inset-block-end inset-inline-start inset-inline-end margin-top margin-right margin-bottom margin-left margin-block-start margin-block-end margin-inline-start margin-inline-end",
 		handler{kind: hLength, flags: fAuto})
@@ -409,6 +414,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.borderWidth(p, v)
 	case hOpacity:
 		return s.opacityValue(v)
+	case hFlexFactor:
+		return s.flexFactorValue(v)
 	case hFontSize:
 		px, ok := s.fontSizeValue(v)
 		return pxString(px), ok
@@ -872,6 +879,27 @@ func parsePx(s string) float64 {
 		v = -v
 	}
 	return v
+}
+
+// flexFactorValue reads a <number [0,inf]> (Flexbox 1, 7.2 and 7.3): a negative
+// literal is invalid, and a calc() result below zero is clamped to zero.
+func (s *Style) flexFactorValue(v value) (string, bool) {
+	c := v.cursor()
+	r, ok, _ := s.numeric(c)
+	if !ok || !c.done() || r.kind != dkNum || r.hasPct || !r.plain() {
+		return "", false
+	}
+	x := r.v
+	if math.IsNaN(x) {
+		x = 0
+	}
+	if x < 0 {
+		if !strings.HasPrefix(asciiLower(serializeTokens(v.t, v.lo, v.hi)), "calc(") {
+			return "", false
+		}
+		x = 0
+	}
+	return fmtNum(x), true
 }
 
 func (s *Style) opacityValue(v value) (string, bool) {

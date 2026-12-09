@@ -84,7 +84,7 @@ func (t *AXTree) editableState(n onehtml.Node) string {
 	// element.
 	var path []int
 	state := uint8(1)
-	for p := n; p.IsElement(); p = p.Parent() {
+	for p := n; p.IsElement(); p = parentOf(p) {
 		if m := t.editMemo[p.Index()]; m != 0 {
 			state = m
 			break
@@ -119,7 +119,7 @@ func (t *AXTree) editableState(n onehtml.Node) string {
 
 func (t *AXTree) fillTextProps(ax *axNode) {
 	n := t.doc.NodeAt(int(ax.dom))
-	if e := t.editableState(n.Parent()); e != "" {
+	if e := t.editableState(parentOf(n)); e != "" {
 		ax.props = append(ax.props, pStr("editable", e))
 	}
 }
@@ -329,7 +329,7 @@ func (t *AXTree) isDisabledState(n onehtml.Node, role string) bool {
 			if n.Has("disabled") {
 				return true
 			}
-			for p := n.Parent(); p.IsElement(); p = p.Parent() {
+			for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 				if (p.Is("select") || p.Is("optgroup")) && p.Has("disabled") {
 					return true
 				}
@@ -347,7 +347,7 @@ func (t *AXTree) isDisabledState(n onehtml.Node, role string) bool {
 	if !(t.focusableByMarkup(n) || t.nativeControl(n)) {
 		return false
 	}
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		if v, set := ariaBoolAttr(p, "aria-disabled"); set {
 			return v
 		}
@@ -581,7 +581,7 @@ func (t *AXTree) expandedState(n onehtml.Node, role string) (bool, bool) {
 		return false, true
 	}
 	if t.chromeRoleOf(n) == "DisclosureTriangle" {
-		return n.Parent().Has("open"), true
+		return parentOf(n).Has("open"), true
 	}
 	return false, false
 }
@@ -627,7 +627,7 @@ func (t *AXTree) selectedState(n onehtml.Node, role string) (bool, bool) {
 }
 
 func (t *AXTree) enclosingSelect(n onehtml.Node) onehtml.Node {
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		if p.Is("select") {
 			return p
 		}
@@ -642,7 +642,7 @@ func (t *AXTree) enclosingSelect(n onehtml.Node) onehtml.Node {
 // or tree carries an aria-selected attribute (profile: selected-states).
 func (t *AXTree) containerHasSelected(n onehtml.Node) bool {
 	var cont onehtml.Node
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		switch t.roles[p.Index()].role {
 		case "listbox", "tablist", "tree", "treegrid":
 			cont = p

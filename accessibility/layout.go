@@ -256,7 +256,7 @@ func (t *AXTree) applyLayoutTables() {
 }
 
 func nearestTable(n onehtml.Node) onehtml.Node {
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		if p.Is("table") {
 			return p
 		}

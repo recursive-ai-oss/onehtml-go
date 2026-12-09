@@ -717,7 +717,7 @@ func (rw *rewriter) build(include []bool, levels []int) (out []byte, ranges []Ed
 func (rw *rewriter) verify(out []byte, w *Document) bool {
 	rw.verifs++
 	lim := Limits{MaxInputBytes: -1, MaxDepth: -1, MaxAttributes: 65535, MaxNodes: -1, MaxErrors: 1}
-	nd, err := ParseBytes(out, WithEncoding(rw.d.enc.Name()), WithScripting(rw.d.scripting), WithLimits(lim))
+	nd, err := ParseBytes(out, WithEncoding(rw.d.enc.Name()), WithScripting(rw.d.scripting), WithDeclarativeShadowRoots(!rw.d.declShadowOff), WithLimits(lim))
 	if err != nil {
 		return false
 	}
@@ -791,7 +791,7 @@ func (rw *rewriter) checkInline(out []byte) bool {
 		return true
 	}
 	lim := Limits{MaxInputBytes: -1, MaxDepth: -1, MaxAttributes: 65535, MaxNodes: -1, MaxErrors: 1}
-	nd, err := ParseBytes(out, WithEncoding(rw.d.enc.Name()), WithScripting(rw.d.scripting), WithLimits(lim))
+	nd, err := ParseBytes(out, WithEncoding(rw.d.enc.Name()), WithScripting(rw.d.scripting), WithDeclarativeShadowRoots(!rw.d.declShadowOff), WithLimits(lim))
 	if err != nil {
 		return false
 	}

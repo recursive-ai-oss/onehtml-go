@@ -335,7 +335,7 @@ func (p *parser) mInHead() bool {
 			p.framesetOK = false
 			p.mode = imInTemplate
 			p.tmplModes = append(p.tmplModes, imInTemplate)
-			p.insertHTML()
+			p.insertTemplate()
 			return false
 		case atom.Head:
 			p.perr("unexpected-start-tag")

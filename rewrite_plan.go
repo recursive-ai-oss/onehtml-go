@@ -89,7 +89,7 @@ func (p *planner) pieces(container int32, html string) (frag *Document, pieces [
 	if !ok {
 		return nil, nil, invalidf("markup cannot be inserted directly into a document")
 	}
-	frag, err := ParseFragmentBytes([]byte(html), ctx, WithScripting(p.d.scripting))
+	frag, err := ParseFragmentBytes([]byte(html), ctx, WithScripting(p.d.scripting), WithDeclarativeShadowRoots(false))
 	if err != nil {
 		return nil, nil, &editFail{EditFailed, "markup rejected: " + err.Error()}
 	}

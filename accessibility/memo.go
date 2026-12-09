@@ -13,7 +13,7 @@ import "recursiveai.org/go/onehtml"
 // states an empty lang resets the language.
 func (t *AXTree) langOfDOM(n onehtml.Node) (string, bool) {
 	for n.Valid() && !n.IsElement() {
-		n = n.Parent()
+		n = parentOf(n)
 	}
 	if !n.Valid() {
 		return "", false
@@ -24,7 +24,7 @@ func (t *AXTree) langOfDOM(n onehtml.Node) (string, bool) {
 	}
 	var path []int
 	val := ""
-	for p := n; p.IsElement(); p = p.Parent() {
+	for p := n; p.IsElement(); p = parentOf(p) {
 		if t.langDone[p.Index()] {
 			val = t.langVal[p.Index()]
 			break
@@ -50,7 +50,7 @@ func (t *AXTree) enclosing(n onehtml.Node, kind int, match func(onehtml.Node) bo
 	memo := t.encl[kind]
 	var path []onehtml.Node
 	count := 0
-	for p := n; p.IsElement(); p = p.Parent() {
+	for p := n; p.IsElement(); p = parentOf(p) {
 		if m := memo[p.Index()]; m != 0 {
 			count = int(m) - 1
 			if match(p) {

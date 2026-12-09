@@ -171,6 +171,14 @@ type ruleSet struct {
 	maxLayers int
 	layerOver bool
 
+	// root is the shadow root whose tree the sheets of the set belong to, -1
+	// for the document and for the user agent and user sets; tree is the
+	// set's rank in shadow-including tree order (the document is 0).
+	root, tree int32
+	// cross holds the items that select across a shadow boundary: those
+	// whose pseudo-element is ::slotted() or ::part().
+	cross []entry
+
 	byID, byClass, byAttr, byType map[string][]entry
 	pseudo                        map[string][]entry // selectors ending in a pseudo-element, by its name
 	other                         []entry
@@ -178,7 +186,7 @@ type ruleSet struct {
 }
 
 func newRuleSet(o Origin) *ruleSet {
-	return &ruleSet{origin: o, layers: &layerNode{}, maxLayers: maxLayers}
+	return &ruleSet{origin: o, layers: &layerNode{}, maxLayers: maxLayers, root: -1}
 }
 
 // finish ranks the layers, gives every declaration its group and layer rank,
@@ -198,6 +206,9 @@ func (rs *ruleSet) finish() {
 	for _, r := range rs.rules {
 		rs.indexPseudo(r)
 		for i, c := range r.sel.items {
+			if !c.never && (c.pseudo == c.slotted && c.slotted != nil || c.pseudo == c.part && c.part != nil) {
+				rs.cross = append(rs.cross, entry{r, int32(i), c.spec})
+			}
 			if c.never || c.pseudo != nil {
 				continue
 			}

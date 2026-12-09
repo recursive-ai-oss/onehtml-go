@@ -71,6 +71,7 @@ type config struct {
 	contentType   string
 	defaultEnc    string
 	prescan       int
+	noDeclShadow  bool
 }
 
 // ParseOption configures a parse.
@@ -93,6 +94,21 @@ func WithScripting(enabled bool) ParseOption { return func(c *config) { c.script
 // [Document.XML] reports the flag. It is false by default, and fragments
 // parsed for an edit take the flag of their document.
 func WithXML(enabled bool) ParseOption { return func(c *config) { c.xml = enabled } }
+
+// WithDeclarativeShadowRoots sets whether the parser attaches a shadow root
+// for a <template> that has a shadowrootmode attribute (HTML Standard,
+// 13.2.6.4.4, "in head", the template start tag). It is true by default, as
+// for a page a browser navigates to. With false the template is an ordinary
+// template element, as when the markup is parsed for innerHTML. A template
+// attaches only when its parent, the current node, is an HTML element that
+// can host a shadow root (article, aside, blockquote, body, div, footer,
+// h1 to h6, header, main, nav, p, section, span, or a valid custom element
+// name) and has no shadow root yet, and the mode is "open" or "closed"
+// (ASCII case-insensitive). Anything else leaves an ordinary template. In
+// fragment parsing the template directly under the context never attaches.
+func WithDeclarativeShadowRoots(enabled bool) ParseOption {
+	return func(c *config) { c.noDeclShadow = !enabled }
+}
 
 // WithEncoding names the encoding the transport layer declared (the charset
 // of a Content-Type header), by any label of the Encoding Standard. It is
@@ -284,6 +300,9 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, 
 			continue
 		}
 		p.finish()
+		if p.nroots > 0 {
+			doc.slots = &slotCell{}
+		}
 		doc.updateSelectedContent()
 		return doc, nil
 	}
@@ -294,7 +313,7 @@ func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *Fragment
 	if over {
 		return nil, nil, &LimitError{LimitOffsetRuns, cfg.maxRuns}
 	}
-	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, xml: cfg.xml, lin: &lineage{}}
+	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, xml: cfg.xml, declShadowOff: cfg.noDeclShadow, lin: &lineage{}}
 	// Size the arena from the number of tags: real markup has about 1.4 nodes
 	// per "<" (elements, and the text between them). Growing by doubling
 	// would copy the arena and allocate twice what it holds. The estimate is

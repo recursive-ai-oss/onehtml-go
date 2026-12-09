@@ -153,6 +153,13 @@ type engine struct {
 	table  *style.Table
 	cq     bool // some rule is inside an @container rule
 
+	// shadow is true for a document with shadow roots. ntree counts the trees
+	// (the document and every root), and rootRank gives each root its rank in
+	// shadow-including tree order.
+	shadow   bool
+	ntree    int32
+	rootRank map[int32]int32
+
 	mu     sync.Mutex
 	inline map[string][]*style.Declaration
 	hints  map[string]*style.Declaration
@@ -216,12 +223,19 @@ type skey struct {
 	spec         selector.Specificity
 	prox         int32
 	order        int32
+	// ctx is the context rank (Cascade 5, section 6.1): after the origin and
+	// importance, a declaration from an earlier tree beats one from a later
+	// tree, and for !important declarations the later tree wins. It is 0
+	// everywhere in a document without shadow trees.
+	ctx int32
 }
 
 func cmpKey(a, b *skey) int {
 	switch {
 	case a.group != b.group:
 		return cmp32(a.group, b.group)
+	case a.ctx != b.ctx:
+		return cmp32(a.ctx, b.ctx)
 	case a.inline != b.inline:
 		if b.inline {
 			return -1
@@ -296,6 +310,14 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 	for _, rs := range []*ruleSet{g.ua, g.quirks, g.user, g.author} {
 		if rs != nil {
 			e.sets = append(e.sets, rs)
+		}
+	}
+	if g.shadowTree > 0 {
+		e.shadow, e.ntree = true, g.shadowTree+1
+		e.rootRank = map[int32]int32{}
+		for _, rs := range g.shadowSets {
+			e.sets = append(e.sets, rs)
+			e.rootRank[rs.root] = rs.tree
 		}
 	}
 	return newStyles(d, ctx, e)
@@ -557,13 +579,13 @@ func (s *Styles) get(id int32) *style.Style {
 		return st
 	}
 	var chain []int32
-	for x := id; x >= 0 && d.nodes[x].kind == ElementNode && s.styles[x] == nil; x = d.nodes[x].parent {
+	for x := id; x >= 0 && d.nodes[x].kind == ElementNode && s.styles[x] == nil; x = s.flatParent(x) {
 		chain = append(chain, x)
 	}
 	for i := len(chain) - 1; i >= 0; i-- {
 		x := chain[i]
 		var parent *style.Style
-		if p := d.nodes[x].parent; p >= 0 && d.nodes[p].kind == ElementNode {
+		if p := s.flatParent(x); p >= 0 && d.nodes[p].kind == ElementNode {
 			parent = s.styles[p]
 		}
 		s.styles[x] = s.computeFor(x, parent, s.winners(x), false)
@@ -580,11 +602,11 @@ func (s *Styles) winners(id int32) []*style.Declaration {
 	for _, m := range s.matched {
 		r := m.r
 		for _, d := range r.decls {
-			e = append(e, sentry{d, skey{d.Group, d.Layer, false, m.spec, m.prox, r.order}})
+			e = append(e, sentry{d, skey{d.Group, d.Layer, false, m.spec, m.prox, r.order, s.eng.ctxRank(r.set.tree, d.Important)}})
 		}
 	}
 	e = s.eng.hintEntries(n, e)
-	e = s.eng.inlineEntries(n, e)
+	e = s.eng.inlineEntries(n, e, s.eng.ctxRankOf(s.treeRank(id), false), s.eng.ctxRankOf(s.treeRank(id), true))
 	if len(e) > 1 {
 		slices.SortStableFunc(e, func(a, b sentry) int { return cmpKey(&a.k, &b.k) })
 	}
@@ -603,13 +625,15 @@ func (s *Styles) matchRules(n Node) {
 	s.matched = s.matched[:0]
 	d := s.doc
 	r := &d.nodes[n.id]
+	nr, host := s.shadowPlace(n.id)
 	for si, rs := range s.eng.sets {
 		s.gen++
 		gen := s.gen
 		stamp := s.stamps[si]
 		base := len(s.matched)
 		cand := s.cand[:0]
-		if len(rs.byID) > 0 || len(rs.byClass) > 0 || len(rs.byAttr) > 0 {
+		applies := s.setApplies(rs, nr, host)
+		if applies && (len(rs.byID) > 0 || len(rs.byClass) > 0 || len(rs.byAttr) > 0) {
 			for i := int32(0); i < int32(r.nattr); i++ {
 				at := &d.attrs[r.attr+i]
 				if at.ns == NoNamespace && at.name == atomID && len(rs.byID) > 0 {
@@ -642,10 +666,10 @@ func (s *Styles) matchRules(n Node) {
 				}
 			}
 		}
-		if es := rs.byType[asciiLowerString(d.atomString(r.name))]; len(es) > 0 {
+		if es := rs.byType[asciiLowerString(d.atomString(r.name))]; len(es) > 0 && applies {
 			cand = append(cand, es)
 		}
-		if len(rs.other) > 0 {
+		if len(rs.other) > 0 && applies {
 			cand = append(cand, rs.other)
 		}
 		s.cand = cand
@@ -668,6 +692,9 @@ func (s *Styles) matchRules(n Node) {
 				}
 			}
 		}
+		if len(rs.cross) > 0 {
+			s.matchCross(rs, n, nr, base, gen, stamp)
+		}
 		slices.SortFunc(s.matched[base:], func(a, b matchedRule) int { return cmp32(a.r.order, b.r.order) })
 	}
 }
@@ -686,29 +713,46 @@ func (s *Styles) itemMatches(e *entry, n Node) (bool, int32) {
 func (s *Styles) itemMatchesSelector(e *entry, n Node) (bool, int32) {
 	sc := e.r.scope
 	if sc == nil {
-		return s.matcher.MatchesItem(e.r.sel, int(e.item), n), noScope
+		return s.matcher.matchItemTree(e.r.sel, int(e.item), n, e.r.set.root), noScope
 	}
 	d := s.doc
 	hops := int32(0)
-	for a := n.id; a >= 0 && d.nodes[a].kind == ElementNode && hops <= maxScopeHops; a, hops = d.nodes[a].parent, hops+1 {
-		if !s.isScopeRoot(sc, a) {
+	// A rule from a shadow root also scopes to the host above the root: the
+	// host is the scoping root of @scope (:host).
+	up := func(a int32) int32 {
+		p := d.nodes[a].parent
+		if p >= 0 && p == e.r.set.root && d.nodes[p].kind == ShadowRootNode {
+			return d.nodes[p].aux
+		}
+		return p
+	}
+	for a := n.id; a >= 0 && d.nodes[a].kind == ElementNode && hops <= maxScopeHops; a, hops = up(a), hops+1 {
+		if !s.isScopeRoot(sc, a, e.r.set.root) {
 			continue
 		}
 		if sc.end != nil && s.beyondLimit(sc, a, n.id) {
 			continue
 		}
-		if s.matcher.matchItemScoped(e.r.sel, int(e.item), n, a) {
+		if s.matcher.matchItemScopedTree(e.r.sel, int(e.item), n, a, e.r.set.root) {
 			return true, hops
 		}
 	}
 	return false, noScope
 }
 
-func (s *Styles) isScopeRoot(sc *scopeSpec, a int32) bool {
+// isScopeRoot reports whether a is a scoping root of sc. The start selector is
+// matched as part of the tree whose sheet holds the rule, so a rule inside a
+// shadow root can name its host with :host (CSS Scoping, section 3.1).
+func (s *Styles) isScopeRoot(sc *scopeSpec, a, treeRoot int32) bool {
 	if sc.start == nil {
 		return a == sc.implicit
 	}
-	return s.matcher.Matches(sc.start, s.doc.h(a))
+	for i := range sc.start.items {
+		if s.matcher.matchItemTree(sc.start, i, s.doc.h(a), treeRoot) {
+			return true
+		}
+	}
+	return false
 }
 
 // beyondLimit reports whether the element n, in the subtree of scoping root
@@ -748,7 +792,7 @@ func lookupFold(m map[string][]entry, tok []byte) []entry {
 }
 
 // inlineEntries adds the declarations of the element's style attribute.
-func (e *engine) inlineEntries(n Node, out []sentry) []sentry {
+func (e *engine) inlineEntries(n Node, out []sentry, ctxNormal, ctxImportant int32) []sentry {
 	r := n.rec()
 	var text string
 	found := false
@@ -778,7 +822,11 @@ func (e *engine) inlineEntries(n Node, out []sentry) []sentry {
 	}
 	e.mu.Unlock()
 	for _, d := range ds {
-		out = append(out, sentry{d, skey{d.Group, d.Layer, true, selector.Specificity{}, noScope, 0}})
+		ctx := ctxNormal
+		if d.Important {
+			ctx = ctxImportant
+		}
+		out = append(out, sentry{d, skey{d.Group, d.Layer, true, selector.Specificity{}, noScope, 0, ctx}})
 	}
 	return out
 }
@@ -807,7 +855,7 @@ func (e *engine) hintEntries(n Node, out []sentry) []sentry {
 		}
 		e.mu.Unlock()
 		if d != nil {
-			out = append(out, sentry{d, skey{d.Group, d.Layer, false, selector.Specificity{}, noScope, -1}})
+			out = append(out, sentry{d, skey{d.Group, d.Layer, false, selector.Specificity{}, noScope, -1, 0}})
 		}
 	})
 	return out
@@ -857,8 +905,8 @@ func (s *Styles) MatchedRules(n Node) []MatchedRule {
 	ms := slices.Clone(s.matched)
 	s.mu.Unlock()
 	slices.SortStableFunc(ms, func(a, b matchedRule) int {
-		ka := skey{groupOf(a.r.set.origin, false), a.r.set.layerRank(a.r.layer, false), false, a.spec, a.prox, a.r.order}
-		kb := skey{groupOf(b.r.set.origin, false), b.r.set.layerRank(b.r.layer, false), false, b.spec, b.prox, b.r.order}
+		ka := skey{groupOf(a.r.set.origin, false), a.r.set.layerRank(a.r.layer, false), false, a.spec, a.prox, a.r.order, s.eng.ctxRank(a.r.set.tree, false)}
+		kb := skey{groupOf(b.r.set.origin, false), b.r.set.layerRank(b.r.layer, false), false, b.spec, b.prox, b.r.order, s.eng.ctxRank(b.r.set.tree, false)}
 		return cmpKey(&ka, &kb)
 	})
 	out := make([]MatchedRule, len(ms))

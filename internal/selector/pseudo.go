@@ -82,6 +82,7 @@ const (
 	PseudoDir
 	PseudoHost
 	PseudoHostContext
+	PseudoHasSlotted
 	PseudoState
 	PseudoHeading
 	// PseudoBorderAttr is the one pseudo-class that only the user agent sheet
@@ -246,6 +247,7 @@ var classInfo = [pseudoClassCount]pseudoInfo{
 	PseudoDir:              {"dir", argDir, 0},
 	PseudoHost:             {"host", argCompound, flagOptional | flagNotAfterPart},
 	PseudoHostContext:      {"host-context", argCompound, flagNotAfterPart},
+	PseudoHasSlotted:       {"has-slotted", argNone, 0},
 	PseudoState:            {"state", argIdent, 0},
 	PseudoHeading:          {"heading", argInts, flagOptional | flagNotAfterPart},
 	PseudoBorderAttr:       {"-onehtml-border", argNone, flagInternal},

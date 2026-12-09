@@ -12,7 +12,9 @@ import (
 // pseudo-element under the pseudo-element's name, for [Styles.PseudoStyle].
 func (rs *ruleSet) indexPseudo(r *rule) {
 	for i, c := range r.sel.items {
-		if c.never || c.pseudo == nil {
+		if c.never || c.pseudo == nil || c.slotted != nil || c.part != nil {
+			// ::slotted() and ::part() select the elements themselves, across a
+			// shadow boundary; the cascade matches them with the element rules.
 			continue
 		}
 		if rs.pseudo == nil {
@@ -98,7 +100,11 @@ func pseudoAllowed(kind string) map[string]bool {
 // one of the pseudo-element names and matches n, in ascending precedence.
 func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*style.Declaration {
 	var es []sentry
+	nr, host := s.shadowPlace(n.id)
 	for _, rs := range s.eng.sets {
+		if !s.setApplies(rs, nr, host) {
+			continue
+		}
 		for _, name := range names {
 			list := rs.pseudo[name]
 			if len(list) == 0 {
@@ -126,7 +132,7 @@ func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*s
 					if allow != nil && d.Custom == "" && !allow[d.Prop.Name()] {
 						continue
 					}
-					es = append(es, sentry{d, skey{d.Group, d.Layer, false, e.spec, prox, e.r.order}})
+					es = append(es, sentry{d, skey{d.Group, d.Layer, false, e.spec, prox, e.r.order, s.eng.ctxRank(rs.tree, d.Important)}})
 				}
 			}
 		}
@@ -229,7 +235,7 @@ func (s *Styles) highlight(id int32, names []string) *style.Style {
 		s.hl = map[int32]*style.Style{}
 	}
 	var chain []int32
-	for x := id; x >= 0 && d.nodes[x].kind == ElementNode; x = d.nodes[x].parent {
+	for x := id; x >= 0 && d.nodes[x].kind == ElementNode; x = s.flatParent(x) {
 		if _, ok := s.hl[x]; ok {
 			break
 		}
@@ -239,7 +245,7 @@ func (s *Styles) highlight(id int32, names []string) *style.Style {
 		x := chain[i]
 		var parentHL *style.Style
 		var parent *style.Style
-		if p := d.nodes[x].parent; p >= 0 && d.nodes[p].kind == ElementNode {
+		if p := s.flatParent(x); p >= 0 && d.nodes[p].kind == ElementNode {
 			parentHL = s.hl[p]
 			parent = s.get(p)
 		}

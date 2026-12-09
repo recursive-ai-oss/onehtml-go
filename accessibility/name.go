@@ -59,7 +59,7 @@ func nonEmpty(in []string) []string {
 // transformed applies the parent's text-transform to a text node's data.
 func (t *AXTree) transformed(n onehtml.Node) string {
 	d := n.Data()
-	p := n.Parent()
+	p := parentOf(n)
 	if p.Is("option") {
 		return d // an option's label is not styled by its select
 	}
@@ -105,7 +105,7 @@ func applyTransform(d, tt string) string {
 // aria-owns adopted, then the owned elements.
 func (t *AXTree) childrenForName(n onehtml.Node) []onehtml.Node {
 	var out []onehtml.Node
-	for ch := range n.Children() {
+	for ch := range flatKids(n) {
 		if ch.IsElement() {
 			if _, ok := t.ownerOf(ch.Index()); ok {
 				continue
@@ -150,7 +150,7 @@ func (t *AXTree) displayOf(n onehtml.Node) string {
 		if f := cs.Get("float"); f != "none" && f != "" {
 			return "block"
 		}
-		if p := n.Parent(); p.IsElement() {
+		if p := parentOf(n); p.IsElement() {
 			if pc := t.cstyle(p); pc != nil {
 				switch pc.Get("display") {
 				case "flex", "inline-flex", "grid", "inline-grid", "grid-lanes", "inline-grid-lanes":
@@ -300,7 +300,7 @@ func (t *AXTree) computeSelectedOptions(sel onehtml.Node) []onehtml.Node {
 		}
 		if size <= 1 {
 			for _, o := range opts {
-				if !o.Has("disabled") && !(o.Parent().Is("optgroup") && o.Parent().Has("disabled")) {
+				if !o.Has("disabled") && !(parentOf(o).Is("optgroup") && parentOf(o).Has("disabled")) {
 					return []onehtml.Node{o}
 				}
 			}
@@ -374,12 +374,12 @@ func isEditingHost(n onehtml.Node) bool {
 // figureCaption returns the figcaption of a figure whose only other content is
 // the image (and white space), the case HTML-AAM gives to the image.
 func figureCaption(img onehtml.Node) onehtml.Node {
-	fig := img.Parent()
+	fig := parentOf(img)
 	if !fig.Is("figure") {
 		return onehtml.Node{}
 	}
 	var fc onehtml.Node
-	for c := range fig.Children() {
+	for c := range flatKids(fig) {
 		switch {
 		case c.Kind() == onehtml.TextNode && trimSpace(c.Data()) == "":
 		case c.Index() == img.Index():

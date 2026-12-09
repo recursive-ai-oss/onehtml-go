@@ -275,7 +275,7 @@ func (t *AXTree) Hidden(n onehtml.Node) Hidden {
 		}
 		// The topmost element of the unbroken run of causes above n would
 		// also do; the nearest is the one that states it.
-		for e := n; e.IsElement(); e = e.Parent() {
+		for e := n; e.IsElement(); e = parentOf(e) {
 			if r.own(e) {
 				h.Origin = e
 				break
@@ -290,10 +290,10 @@ func (t *AXTree) ownDisplayNone(e onehtml.Node) bool {
 	if e.Is("template") || e.Is("noscript") || t.cstyle(e).Get("display") == "none" {
 		return true
 	}
-	if p := e.Parent(); p.Is("details") && !p.Has("open") && !t.isFirstSummary(e) {
+	if p := parentOf(e); p.Is("details") && !p.Has("open") && !t.isFirstSummary(e) {
 		return true
 	}
-	return t.hid[e.Index()]&hDisplay != 0 && !e.Parent().IsElement()
+	return t.hid[e.Index()]&hDisplay != 0 && !parentOf(e).IsElement()
 }
 
 // Diagnostic is one finding about the tree.

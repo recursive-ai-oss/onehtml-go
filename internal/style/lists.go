@@ -612,6 +612,10 @@ func expandFlex(p Prop, v value) ([]longval, bool) {
 	}
 	basisOK := func(c [2]int) bool { return accepts(mustProp("flex-basis"), pieceValue(v, c[0], c[1])) }
 	text := func(c [2]int) string { return t.Text(c[0], c[1]) }
+	// A leading basis is a length or keyword, never a bare number: a unitless
+	// zero not preceded by two flex factors is a factor (Flexbox 1, 7.1.1), so
+	// "0 0 4" is factor, factor, invalid basis and the whole declaration drops.
+	lead := func(c [2]int) bool { return t.Kind(c[0]) != css.Number && basisOK(c) }
 	switch len(cs) {
 	case 1:
 		if isNum(cs[0]) {
@@ -627,14 +631,14 @@ func expandFlex(p Prop, v value) ([]longval, bool) {
 		if isNum(cs[0]) && basisOK(cs[1]) {
 			return mk(text(cs[0]), "1", text(cs[1]))
 		}
-		if basisOK(cs[0]) && isNum(cs[1]) {
+		if lead(cs[0]) && isNum(cs[1]) {
 			return mk(text(cs[1]), "1", text(cs[0]))
 		}
 	case 3:
 		if isNum(cs[0]) && isNum(cs[1]) && basisOK(cs[2]) {
 			return mk(text(cs[0]), text(cs[1]), text(cs[2]))
 		}
-		if basisOK(cs[0]) && isNum(cs[1]) && isNum(cs[2]) {
+		if lead(cs[0]) && isNum(cs[1]) && isNum(cs[2]) {
 			return mk(text(cs[1]), text(cs[2]), text(cs[0]))
 		}
 	}

@@ -107,11 +107,11 @@ func (t *AXTree) focusableByMarkup(n onehtml.Node) bool {
 }
 
 func (t *AXTree) isFirstSummary(n onehtml.Node) bool {
-	p := n.Parent()
+	p := parentOf(n)
 	if !p.Is("details") {
 		return false
 	}
-	for c := range p.Children() {
+	for c := range flatKids(p) {
 		if c.Is("summary") {
 			return c.Index() == n.Index()
 		}
@@ -140,11 +140,11 @@ func (t *AXTree) isDisabledNative(n onehtml.Node) bool {
 		return false
 	}
 	child := n
-	for p := n.Parent(); p.IsElement(); child, p = p, p.Parent() {
+	for p := parentOf(n); p.IsElement(); child, p = p, parentOf(p) {
 		if p.Is("fieldset") && p.Has("disabled") {
 			// The first legend child exempts its own contents.
 			var first onehtml.Node
-			for c := range p.Children() {
+			for c := range flatKids(p) {
 				if c.Is("legend") {
 					first = c
 					break
@@ -188,7 +188,7 @@ func explicitRole(n onehtml.Node, hasName func() bool) string {
 
 // ancestorMatching reports whether an HTML ancestor is one of the elements.
 func hasAncestor(n onehtml.Node, names ...string) bool {
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		if p.Namespace() != onehtml.HTML {
 			continue
 		}
@@ -204,7 +204,7 @@ func hasAncestor(n onehtml.Node, names ...string) bool {
 
 // nearestAncestor returns the closest HTML ancestor among names.
 func nearestAncestor(n onehtml.Node, names ...string) string {
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		if p.Namespace() != onehtml.HTML {
 			continue
 		}
@@ -353,7 +353,7 @@ func (t *AXTree) implicitRole(n onehtml.Node, named func() bool) (role, chrome s
 	case "nav":
 		return "navigation", ""
 	case "option":
-		for p := n.Parent(); p.IsElement(); p = p.Parent() {
+		for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 			if p.Is("select") || p.Is("datalist") {
 				return "option", ""
 			}
@@ -427,7 +427,7 @@ func (t *AXTree) implicitRole(n onehtml.Node, named func() bool) (role, chrome s
 }
 
 func (t *AXTree) inGrid(n onehtml.Node) bool {
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		if p.Is("table") {
 			r := t.roles[p.Index()].role
 			return r == "grid" || r == "treegrid"
@@ -443,12 +443,12 @@ func (t *AXTree) thRole(n onehtml.Node) string {
 	case "row", "rowgroup":
 		return "rowheader"
 	}
-	tr := n.Parent()
+	tr := parentOf(n)
 	if tr.Is("tr") {
-		if tr.Parent().Is("thead") {
+		if parentOf(tr).Is("thead") {
 			return "columnheader"
 		}
-		for c := range tr.Children() {
+		for c := range flatKids(tr) {
 			if c.Is("td") {
 				return "rowheader"
 			}
@@ -572,7 +572,7 @@ func (t *AXTree) optionContext(n onehtml.Node) bool {
 	if _, ok := t.ownerOf(n.Index()); ok {
 		return true
 	}
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		r := t.roles[p.Index()].role
 		switch r {
 		case "generic", "group", "none", "", "list", "presentation":
@@ -594,7 +594,7 @@ func (t *AXTree) adjustContext(n onehtml.Node, ri roleInfo) roleInfo {
 	}
 	switch n.Name() {
 	case "li":
-		p := n.Parent()
+		p := parentOf(n)
 		if o, ok := t.ownerOf(n.Index()); ok {
 			// Owned by an aria-owns element: that is its parent in the tree.
 			p = t.doc.NodeAt(int(o))
@@ -611,7 +611,7 @@ func (t *AXTree) adjustContext(n onehtml.Node, ri roleInfo) roleInfo {
 		// Otherwise a list item is one when the nearest ancestor with a role of
 		// its own is a list (profile: li-accessibility-parent).
 		ri.role = "generic"
-		for a := p; a.IsElement(); a = a.Parent() {
+		for a := p; a.IsElement(); a = parentOf(a) {
 			switch t.roles[a.Index()].role {
 			case "generic", "none", "":
 				continue
@@ -677,7 +677,7 @@ func (t *AXTree) applySVG() {
 // svgIsEmpty reports an svg root with no element or text content and nothing
 // that could name it or make it focusable.
 func svgIsEmpty(n onehtml.Node) bool {
-	for c := range n.Children() {
+	for c := range flatKids(n) {
 		if c.IsElement() {
 			return false
 		}

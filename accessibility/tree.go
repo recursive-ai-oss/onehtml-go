@@ -277,15 +277,15 @@ func (t *AXTree) ownerOf(idx int) (int32, bool) {
 // of n are not entered.
 func nextNode(n, root onehtml.Node, skip bool) onehtml.Node {
 	if !skip {
-		if c := n.FirstChild(); c.Valid() {
+		if c := firstKid(n); c.Valid() {
 			return c
 		}
 	}
 	for n.Valid() && n.Index() != root.Index() {
-		if s := n.NextSibling(); s.Valid() {
+		if s := nextOf(n); s.Valid() {
 			return s
 		}
-		n = n.Parent()
+		n = parentOf(n)
 	}
 	return onehtml.Node{}
 }
@@ -326,7 +326,7 @@ func (t *AXTree) passHidden() {
 	root := t.doc.Root()
 	for n := nextNode(root, root, false); n.Valid(); n = nextNode(n, root, false) {
 		idx := n.Index()
-		p := n.Parent()
+		p := parentOf(n)
 		var pb uint8
 		if p.Valid() && p.Index() != root.Index() {
 			pb = t.hid[p.Index()]
@@ -408,7 +408,7 @@ func (t *AXTree) passOwns() {
 				continue
 			}
 			tn := t.doc.NodeAt(int(tg))
-			if tn.Parent().Kind() == onehtml.DocumentNode {
+			if parentOf(tn).Kind() == onehtml.DocumentNode {
 				continue
 			}
 			if t.hid[tg]&(hDisplay|hVis) != 0 {
@@ -429,7 +429,7 @@ func (t *AXTree) passOwns() {
 				}
 				if o := t.owner[a]; o >= 0 {
 					a = o
-				} else if p := t.doc.NodeAt(int(a)).Parent(); p.IsElement() {
+				} else if p := parentOf(t.doc.NodeAt(int(a))); p.IsElement() {
 					a = int32(p.Index())
 				} else {
 					break
@@ -464,7 +464,7 @@ func (t *AXTree) rebaseAria(n onehtml.Node, inherited uint8) {
 			b = hAria
 		}
 		t.hid[cur.Index()] = t.hid[cur.Index()]&^hAria | b
-		for c := range cur.Children() {
+		for c := range flatKids(cur) {
 			bits[c.Index()] = b
 			stack = append(stack, c)
 		}

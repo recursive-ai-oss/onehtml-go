@@ -191,7 +191,7 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 	}
 	// SVG-AAM: an svg element's desc child describes it.
 	if el.Namespace() == onehtml.SVG {
-		for ch := range el.Children() {
+		for ch := range flatKids(el) {
 			if ch.Namespace() == onehtml.SVG && ch.Name() == "desc" {
 				if d := collapse(ch.TextContent()); d != "" {
 					return d
@@ -433,7 +433,7 @@ func (r *nameRun) nativeStart(f *nframe) step {
 	fl := f.fl
 	switch n.Namespace() {
 	case onehtml.SVG:
-		for ch := range n.Children() {
+		for ch := range flatKids(n) {
 			if ch.Namespace() == onehtml.SVG && ch.Name() == "title" {
 				if s := collapse(ch.TextContent()); s != "" {
 					return r.from(f, srcRelated, "", s)
@@ -488,7 +488,7 @@ func (r *nameRun) nativeStart(f *nframe) step {
 		case "table":
 			want = "caption"
 		}
-		for ch := range n.Children() {
+		for ch := range flatKids(n) {
 			if ch.Is(want) {
 				if t.hid[ch.Index()]&hDisplay != 0 {
 					continue
