@@ -505,12 +505,18 @@ func parseValue(t *css.Tokens, lo, hi int, f feature, env *Env) value {
 		if hi == lo+1 && t.Kind(lo) == css.Number && t.IsInteger(lo) {
 			return value{num: t.Number(lo), ok: true, isNum: true}
 		}
+		if r, ok := mediaCalc(t, lo, hi, env); ok && r.d == dimNum && r.v == math.Trunc(r.v) {
+			return value{num: r.v, ok: true, isNum: true}
+		}
 		return value{}
 	case fRatio:
-		return parseRatio(t, lo, hi)
+		return parseRatio(t, lo, hi, env)
 	case fPlainNumber:
 		if hi == lo+1 && t.Kind(lo) == css.Number {
 			return value{num: t.Number(lo), ok: true, isNum: true}
+		}
+		if r, ok := mediaCalc(t, lo, hi, env); ok && r.d == dimNum {
+			return value{num: r.v, ok: true, isNum: true}
 		}
 		return value{}
 	case fRes:
@@ -528,6 +534,9 @@ func parseValue(t *css.Tokens, lo, hi int, f feature, env *Env) value {
 				return value{num: n * 2.54 / 96, ok: true, isNum: true}
 			}
 		}
+		if r, ok := mediaCalc(t, lo, hi, env); ok && r.d == dimRes {
+			return value{num: r.v, ok: true, isNum: true}
+		}
 		return value{}
 	}
 	// A length.
@@ -537,23 +546,49 @@ func parseValue(t *css.Tokens, lo, hi int, f feature, env *Env) value {
 	return value{}
 }
 
-func parseRatio(t *css.Tokens, lo, hi int) value {
-	if t.Kind(lo) != css.Number || t.Number(lo) < 0 {
+// mediaCalc evaluates tokens [lo, hi) when they are exactly one math function.
+func mediaCalc(t *css.Tokens, lo, hi int, env *Env) (mv, bool) {
+	if t.Kind(lo) != css.Function || t.Next(lo) != hi || !isMathFunction(t.Value(lo)) {
+		return mv{}, false
+	}
+	return mathFn(t, lo, env, 0)
+}
+
+// ratioNumber reads one side of a <ratio>: a non-negative number, or a
+// calculation that is one.
+func ratioNumber(t *css.Tokens, lo, hi int, env *Env) (float64, bool) {
+	lo, hi = t.TrimWS(lo, hi)
+	if lo >= hi {
+		return 0, false
+	}
+	if hi == lo+1 && t.Kind(lo) == css.Number {
+		return t.Number(lo), t.Number(lo) >= 0
+	}
+	r, ok := mediaCalc(t, lo, hi, env)
+	return r.v, ok && r.d == dimNum && r.v >= 0
+}
+
+func parseRatio(t *css.Tokens, lo, hi int, env *Env) value {
+	slash := -1
+	for i := lo; i < hi; i = t.Next(i) {
+		if t.IsDelim(i, '/') {
+			if slash >= 0 {
+				return value{}
+			}
+			slash = i
+		}
+	}
+	a, ok := ratioNumber(t, lo, orEnd(slash, hi), env)
+	if !ok {
 		return value{}
 	}
-	a := t.Number(lo)
-	j := t.SkipWS(lo+1, hi)
-	if j >= hi {
+	if slash < 0 {
 		return value{num: a, ok: true, isNum: true}
 	}
-	if !t.IsDelim(j, '/') {
+	b, ok := ratioNumber(t, slash+1, hi, env)
+	if !ok {
 		return value{}
 	}
-	j = t.SkipWS(j+1, hi)
-	if j >= hi-0 || t.Kind(j) != css.Number || t.SkipWS(j+1, hi) < hi {
-		return value{}
-	}
-	b := t.Number(j)
 	if b == 0 {
 		if a == 0 {
 			return value{}
@@ -561,6 +596,13 @@ func parseRatio(t *css.Tokens, lo, hi int) value {
 		return value{num: math.Inf(1), ok: true, isNum: true}
 	}
 	return value{num: a / b, ok: true, isNum: true}
+}
+
+func orEnd(i, end int) int {
+	if i < 0 {
+		return end
+	}
+	return i
 }
 
 // lengthPx converts an absolute or font-relative length to px. Relative

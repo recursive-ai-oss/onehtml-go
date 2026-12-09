@@ -159,3 +159,42 @@ func TestSupportsAtRuleAndForgivenSelector(t *testing.T) {
 		}
 	}
 }
+
+// TestMediaCalc: Media Queries 4 section 2.4.3 and Values 4 section 10: a
+// range value may be a calculation, with resolution units mixed and sign() of
+// lengths that use font-relative units (which resolve against the initial
+// font size in a media query).
+func TestMediaCalc(t *testing.T) {
+	ctx := onehtml.StyleContext{ViewportWidth: 800, ViewportHeight: 600}
+	for _, c := range []struct {
+		query string
+		want  bool
+	}{
+		{`(resolution >= calc(2x - 96dpi))`, true},
+		{`(resolution > calc(2x - 96dpi))`, false},
+		{`(resolution = calc(1dppx))`, true},
+		{`(width > calc(1px * (1 + sign(16px - 1rem))))`, true},
+		{`(width > calc(-1px * sign(15px - 1rem)))`, true},
+		{`(width < calc(-1px * sign(15px - 1rem)))`, false},
+		{`(width > calc(900px * (1 + sign(16px - 1rem))))`, false},
+		{`screen and (aspect-ratio > calc(sign(17px - 1rem) * 59) / calc(79 * sign(17px - 1rem)))`, true},
+		{`(resolution > calc(-1dppx * sign(17px - 1rem)))`, true},
+		{`(resolution < calc(-1dppx * sign(17px - 1rem)))`, false},
+		{`(grid: calc(2 * sign(16px - 1rem)))`, true},
+		{`(grid: calc(2 * sign(17px - 1rem)))`, false},
+		{`(grid: calc(1 - sign(17px - 1rem)))`, true},
+		{`(grid: calc(0.5))`, false},
+		{`(resolution: calc(1dppx + 1px))`, false},
+		{`(aspect-ratio: calc(4 * 2) / 6)`, true},
+		{`(width: calc(1px / 0))`, false},
+	} {
+		doc, st := styled(t, `<style>p{color:red} @media `+c.query+` {p{color:green}}</style><p id=x>`, ctx)
+		want := "rgb(255, 0, 0)"
+		if c.want {
+			want = "rgb(0, 128, 0)"
+		}
+		if got := st.ComputedStyle(byID(t, doc, "x")).Get("color"); got != want {
+			t.Errorf("@media %s: color = %q, want %q", c.query, got, want)
+		}
+	}
+}

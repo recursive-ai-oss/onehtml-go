@@ -12,10 +12,33 @@ import (
 // 10) are evaluated at once because nothing in a media query can leave a
 // percentage or a keyword unresolved.
 
-// mv is a media-query calculation result: a number, or a length in px.
+// dim is the dimension of a calculation result.
+type dim uint8
+
+const (
+	dimNum dim = iota // a number
+	dimLen            // a length, in px
+	dimRes            // a resolution, in dppx
+)
+
+// mv is a media-query calculation result: a number, a length in px or a
+// resolution in dppx.
 type mv struct {
-	v   float64
-	len bool
+	v float64
+	d dim
+}
+
+// resolutionDppx converts a resolution to dppx.
+func resolutionDppx(n float64, unit string) (float64, bool) {
+	switch css.ASCIILower(unit) {
+	case "dppx", "x":
+		return n, true
+	case "dpi":
+		return n / 96, true
+	case "dpcm":
+		return n * 2.54 / 96, true
+	}
+	return 0, false
 }
 
 // viewportUnitPx converts a viewport-relative length to px. The small, large
@@ -54,7 +77,7 @@ func mediaLength(t *css.Tokens, lo, hi int, env *Env) (float64, bool) {
 		}
 	}
 	if t.Kind(lo) == css.Function && t.Next(lo) == hi {
-		if r, ok := mathFn(t, lo, env, 0); ok && r.len {
+		if r, ok := mathFn(t, lo, env, 0); ok && r.d == dimLen {
 			return r.v, true
 		}
 	}
@@ -73,13 +96,31 @@ func mathFn(t *css.Tokens, i int, env *Env, depth int) (mv, bool) {
 	switch css.ASCIILower(t.Value(i)) {
 	case "calc", "-webkit-calc":
 		return sum(t, lo, hi, env, depth+1)
+	case "sign", "abs":
+		// One argument of any dimension. sign() is the number -1, 0 or 1
+		// (Values 4 section 10.5.2); abs() keeps the dimension.
+		a, b := t.TrimWS(lo, hi)
+		r, ok := sum(t, a, b, env, depth+1)
+		if !ok {
+			return mv{}, false
+		}
+		if css.ASCIILower(t.Value(i)) == "abs" {
+			return mv{math.Abs(r.v), r.d}, true
+		}
+		switch {
+		case r.v > 0:
+			return mv{1, dimNum}, true
+		case r.v < 0:
+			return mv{-1, dimNum}, true
+		}
+		return mv{0, dimNum}, true
 	case "min", "max", "clamp":
 		var args []mv
 		bad := false
 		t.SplitComma(lo, hi, func(a, b int) bool {
 			a, b = t.TrimWS(a, b)
 			r, ok := sum(t, a, b, env, depth+1)
-			if !ok || (len(args) > 0 && args[0].len != r.len) {
+			if !ok || (len(args) > 0 && args[0].d != r.d) {
 				bad = true
 				return false
 			}
@@ -96,7 +137,7 @@ func mathFn(t *css.Tokens, i int, env *Env, depth int) (mv, bool) {
 				return mv{}, false
 			}
 			v := math.Max(args[0].v, math.Min(args[1].v, args[2].v))
-			return mv{v, args[0].len}, true
+			return mv{v, args[0].d}, true
 		case "min", "max":
 			r := args[0]
 			for _, a := range args[1:] {
@@ -135,7 +176,7 @@ func sum(t *css.Tokens, lo, hi int, env *Env, depth int) (mv, bool) {
 			return mv{}, false
 		}
 		r, n2, ok := product(t, t.SkipWS(k, hi), hi, env, depth)
-		if !ok || r.len != acc.len {
+		if !ok || r.d != acc.d {
 			return mv{}, false
 		}
 		if t.IsDelim(j, '+') {
@@ -163,12 +204,20 @@ func product(t *css.Tokens, lo, hi int, env *Env, depth int) (mv, int, bool) {
 			return mv{}, 0, false
 		}
 		if t.IsDelim(j, '*') {
-			if acc.len && r.len {
+			if acc.d != dimNum && r.d != dimNum {
 				return mv{}, 0, false
 			}
-			acc = mv{acc.v * r.v, acc.len || r.len}
+			acc = mv{acc.v * r.v, max(acc.d, r.d)}
 		} else {
-			if r.len || r.v == 0 {
+			// A quotient of like dimensions is a number (Values 4 section 10.2).
+			if r.v == 0 {
+				return mv{}, 0, false
+			}
+			switch {
+			case r.d == dimNum:
+			case r.d == acc.d:
+				acc.d = dimNum
+			default:
 				return mv{}, 0, false
 			}
 			acc.v /= r.v
@@ -187,10 +236,13 @@ func factor(t *css.Tokens, i, hi int, env *Env, depth int) (mv, int, bool) {
 		return mv{v: t.Number(i)}, i + 1, true
 	case css.Dimension:
 		if px, ok := lengthPxEnv(t.Number(i), t.Unit(i), env); ok {
-			return mv{px, true}, i + 1, true
+			return mv{px, dimLen}, i + 1, true
 		}
 		if px, ok := viewportUnitPx(t.Number(i), t.Unit(i), env); ok {
-			return mv{px, true}, i + 1, true
+			return mv{px, dimLen}, i + 1, true
+		}
+		if r, ok := resolutionDppx(t.Number(i), t.Unit(i)); ok {
+			return mv{r, dimRes}, i + 1, true
 		}
 	case css.LParen:
 		a, b := t.Inner(i)
@@ -207,7 +259,7 @@ func factor(t *css.Tokens, i, hi int, env *Env, depth int) (mv, int, bool) {
 // feature value in a range test, not a nested condition.
 func isMathFunction(name string) bool {
 	switch css.ASCIILower(name) {
-	case "calc", "-webkit-calc", "min", "max", "clamp":
+	case "calc", "-webkit-calc", "min", "max", "clamp", "sign", "abs":
 		return true
 	}
 	return false
