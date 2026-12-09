@@ -1,6 +1,8 @@
 package onehtml_test
 
 import (
+	"math"
+	"strconv"
 	"testing"
 )
 
@@ -51,5 +53,24 @@ func TestFlexShorthandInvalidDrops(t *testing.T) {
 	cs = st.ComputedStyle(doc.ElementByID("x"))
 	if g, s, b := cs.Get("flex-grow"), cs.Get("flex-shrink"), cs.Get("flex-basis"); g != "0" || s != "0" || b != "0px" {
 		t.Errorf("flex:0 0 0 = %q %q %q", g, s, b)
+	}
+}
+
+// TestFlexFactorInfinity: CSS Values 4, 10.7 clamps infinity in calc() to the
+// largest supported value, and Flexbox 1, 7.2.1 and 7.2.2 accept any
+// non-negative number, so the factor stays infinite rather than turning finite.
+func TestFlexFactorInfinity(t *testing.T) {
+	cases := []struct{ decl, prop string }{
+		{"flex-grow:calc(infinity)", "flex-grow"},
+		{"flex-shrink:calc(infinity)", "flex-shrink"},
+		{"flex:calc(infinity)", "flex-grow"},
+		{"flex:calc(infinity) calc(infinity)", "flex-shrink"},
+	}
+	for _, c := range cases {
+		doc, st := shadowStyled(t, `<div id=x style="`+c.decl+`"></div>`)
+		got := st.ComputedStyle(doc.ElementByID("x")).Get(c.prop)
+		if f, err := strconv.ParseFloat(got, 64); err != nil || f < 1e30 || math.IsInf(f, 0) {
+			t.Errorf("%s: %s = %q, want a huge finite factor", c.decl, c.prop, got)
+		}
 	}
 }

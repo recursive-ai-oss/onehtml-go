@@ -899,6 +899,10 @@ func (s *Style) flexFactorValue(v value) (string, bool) {
 		}
 		x = 0
 	}
+	// Values 4, 10.7: infinity clamps to the largest supported value.
+	if x > maxFloat32 {
+		x = maxFloat32
+	}
 	return fmtNum(x), true
 }
 

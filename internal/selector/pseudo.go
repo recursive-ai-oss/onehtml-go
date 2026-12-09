@@ -247,7 +247,7 @@ var classInfo = [pseudoClassCount]pseudoInfo{
 	PseudoDir:              {"dir", argDir, 0},
 	PseudoHost:             {"host", argCompound, flagOptional | flagNotAfterPart},
 	PseudoHostContext:      {"host-context", argCompound, flagNotAfterPart},
-	PseudoHasSlotted:       {"has-slotted", argNone, 0},
+	PseudoHasSlotted:       {"has-slotted", argList, flagOptional},
 	PseudoState:            {"state", argIdent, 0},
 	PseudoHeading:          {"heading", argInts, flagOptional | flagNotAfterPart},
 	PseudoBorderAttr:       {"-onehtml-border", argNone, flagInternal},
