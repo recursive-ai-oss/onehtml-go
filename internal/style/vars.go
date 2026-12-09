@@ -92,8 +92,18 @@ func (s *Style) initCustoms() {
 	var nodes []customNode
 	index := map[string]int{}
 	for _, n := range names {
-		r := s.resolveHist(s.lastCustom[n], true, false)
+		// unset acts as inherit only for a property that inherits; a registered
+		// property with inherits: false falls back to its initial value
+		// (Cascade 5 section 7.3.5), while an explicit inherit always takes the
+		// parent's computed value (Cascade 5 section 7.3.3).
+		r := s.resolveHist(s.lastCustom[n], s.customInherits(n), false)
 		switch r.kind {
+		case resInherit:
+			if v, ok := s.parentCustom(n); ok {
+				vals[n] = v
+			} else {
+				delete(vals, n)
+			}
 		case resInitial:
 			delete(vals, n)
 		case resValue:
@@ -149,6 +159,27 @@ func (s *Style) initCustoms() {
 	s.customs = &customSet{vals}
 }
 
+// customInherits reports whether the custom property inherits by default: all
+// unregistered ones do, registered ones as their inherits descriptor says.
+func (s *Style) customInherits(name string) bool {
+	if s.ctx != nil {
+		if r, ok := s.ctx.Registered[name]; ok {
+			return r.Inherits
+		}
+	}
+	return true
+}
+
+// parentCustom is the parent's computed value of a custom property, whether or
+// not the property inherits by default.
+func (s *Style) parentCustom(name string) (string, bool) {
+	if s.parent == nil || s.parent.customs == nil {
+		return "", false
+	}
+	v, ok := s.parent.customs.vals[name]
+	return v, ok
+}
+
 // sameMap reports whether two maps are the same map (nothing was dropped).
 func sameMap(a, b map[string]string) bool {
 	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
@@ -177,7 +208,14 @@ func (s *Style) setCustom(vals, inherited map[string]string, n *customNode, env 
 		case wideInitial:
 			delete(vals, n.name)
 			return
-		case wideInherit, wideUnset:
+		case wideInherit:
+			if v, ok := s.parentCustom(n.name); ok {
+				vals[n.name] = v
+			} else {
+				delete(vals, n.name)
+			}
+			return
+		case wideUnset:
 			if v, ok := inherited[n.name]; ok {
 				vals[n.name] = v
 			} else {
@@ -186,12 +224,12 @@ func (s *Style) setCustom(vals, inherited map[string]string, n *customNode, env 
 			return
 		}
 		// revert, revert-layer: take what a lower level gave.
-		r := s.resolveHist(s.revertTarget(e, kw == wideRevertLayer), true, false)
+		r := s.resolveHist(s.revertTarget(e, kw == wideRevertLayer), s.customInherits(n.name), false)
 		switch r.kind {
 		case resValue:
 			e = r.e
 		case resInherit:
-			if v, ok := inherited[n.name]; ok {
+			if v, ok := s.parentCustom(n.name); ok {
 				vals[n.name] = v
 			} else {
 				delete(vals, n.name)

@@ -107,7 +107,7 @@ func (s *Style) displaySpecified(v value) (string, bool) {
 	}
 	if outside == "" {
 		outside = "block"
-		if inside == "ruby" {
+		if inside == "ruby" || inside == "math" {
 			outside = "inline"
 		}
 	}
@@ -187,6 +187,8 @@ func (s *Style) blockify(d string) string {
 		return "grid-lanes"
 	case "inline list-item":
 		return "list-item"
+	case "math":
+		return "block math"
 	case "table-row-group", "table-header-group", "table-footer-group", "table-row", "table-cell",
 		"table-column-group", "table-column", "table-caption":
 		return "block"

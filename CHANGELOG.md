@@ -7,6 +7,8 @@ follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- `--x: inherit` on a custom property registered with `inherits: false` takes the parent's computed value. It used to compute to the initial value. `unset` on such a property still gives the initial value (CSS Cascade 5, section 7.3).
+- `display: math` computes to `math` (an inline-level math box), and to `block math` when blockified, instead of `block math` always (CSS Display 3, section 2).
 - The `background` shorthand accepts `text` and `border-area` as the clip, before or after an origin box. A lone clip-only value sets `background-origin` to `border-box` (CSS Backgrounds 4). The whole declaration used to be dropped.
 - With `text-orientation: upright` in `vertical-rl` or `vertical-lr` the used direction is `ltr`, so logical properties, including logical keyframe properties, map as for `ltr` there whatever `direction` computes to (CSS Writing Modes 4, section 5.1). Children still inherit the computed `direction`.
 
