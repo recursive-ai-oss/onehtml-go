@@ -6,8 +6,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-09
+
 ### Added
-- Declarative shadow roots: a `<template shadowrootmode>` attaches a shadow root to its host while parsing (`WithDeclarativeShadowRoots`, on by default). `Node.ShadowRoot`, `Node.Host`, `Node.ShadowRootInfo`, `Node.ContainingShadowRoot`, `Document.ShadowRoots`, `ShadowRootNode`.
+- Declarative shadow roots: a `<template shadowrootmode>` attaches a shadow root to its host while parsing (`WithDeclarativeShadowRoots`, on by default). `Node.ShadowRoot`, `Node.Host`, `Node.ShadowRootInfo` (a `ShadowRootInfo` with `Mode`, `DelegatesFocus`, `Clonable`, `Serializable` and `ManualSlots`; `ShadowMode` is `ShadowOpen` or `ShadowClosed`), `Node.ContainingShadowRoot`, `Document.ShadowRoots`, `Document.HasShadowRoots`, and the node kind `ShadowRootNode`, which has no parent and is reached only through its host.
 - Slots and the flat tree: `Node.IsSlot`, `Node.AssignedSlot`, `Node.AssignedNodes`, `Node.FlatParent`, `Node.FlatChildren`, `Node.FlatDescendants`.
 - Shadow-scoped cascade: per-tree style sheets, `:host`, `:host()`, `:host-context()`, `::slotted()`, `::part()` with `exportparts`, `:has-slotted`, context ordering, and inheritance through the flat tree.
 - `@scope (:host)` in a shadow root: the host is the scoping root, so `:scope` styles it and rules inside the scope reach the tree.
@@ -18,8 +20,12 @@ follows [Semantic Versioning](https://semver.org/).
 - Tree-scoped names (CSS Shadow 1, section 4.2): a `@keyframes` rule in a shadow root's sheet belongs to that tree and no longer leaks into `Styles.Keyframes`, which now answers for the document's own tree. `Styles.KeyframesFor(n, name)` and `Styles.KeyframesIn(tree, name)` resolve a name from the tree of the declaration that set it, then the tree of the shadow host, outwards; `ResolveAnimations` and `ResolveKeyframes` use that lookup, and `ChangedKeyframes` reports shadow-tree changes too.
 - For tree-scoped `@font-face`, `@counter-style` and the like, which a renderer reads from the sheets: `Styles.ReferenceTree(n, prop)` names the tree a reference such as `font-family` belongs to (inherited references keep the tree they were set in), `Document.TreeScopes(n)` lists the trees to search in order, and `Document.StylesheetsIn(root)` returns the `<style>` sheets of a shadow tree, which `Document.Stylesheets` leaves out.
 
+### Changed
+- `Styles.Keyframes` now answers only for the document's own tree: `@keyframes` rules in a shadow root's style sheets no longer leak into it. Use `Styles.KeyframesFor` or `Styles.KeyframesIn` to find a name from a shadow tree.
+
 ### Fixed
 - `flex-basis` with a unitless non-zero number or a negative length, and a negative `flex-grow` or `flex-shrink`, are invalid and dropped.
+- A `flex` shorthand with an invalid component is dropped whole (`flex: 0 0 4` is two factors and a bad basis), and a `calc()` that resolves to a number is a flex factor: a negative result clamps to zero and `calc(infinity)` to the largest supported value (CSS Values 4, section 10.7).
 
 ## [1.5.0] - 2026-12-08
 
