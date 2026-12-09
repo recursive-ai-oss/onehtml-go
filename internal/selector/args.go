@@ -94,7 +94,11 @@ func (p *parser) parsePseudoClass(j int, cls PseudoClass, function bool, lo, hi 
 			return Simple{}, 0, err
 		}
 		cc.noPseudoElement = true
-		cc.compoundOnly = cc.compoundOnly && cc.pseudoClassOnly
+		if cls == PseudoHasSlotted {
+			// :has-slotted() looks at the slot's assigned nodes, so its argument
+			// is its own selector, whatever encloses it.
+			cc.compoundOnly = cc.compoundOnly && cc.pseudoClassOnly
+		}
 		l, err := p.parseList(lo, hi, cc, info.arg == argForgiving, false)
 		if err != nil {
 			return Simple{}, 0, err

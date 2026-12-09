@@ -103,7 +103,7 @@ func TestInvalid(t *testing.T) {
 		"a:", "a::", ":::before", "a: hover", "a :hover(", ":not", ":not(", ":nth-child(odd of)", ":nth-child(1 of)",
 		":nth-child(of a)", ":nth-of-type(2n of a)", ":lang()", ":lang(1.5)", ":lang(a b)", ":dir(up)", ":dir()", ":state(a b)",
 		"::before::after", "::before a", "::before + a", "::before:first-child", "::part()", "::part(a)::part(b)",
-		"::slotted(a b)", "::slotted(a, b)", ":host(a b)", ":host()", ":host(a, b)", ":not(::before)", ":has(::before)",
+		"::slotted(a b)", "::slotted(a, b)", ":host(a b)", ":host(:not(.a .b))", ":host(:not(.a + .b))", ":host-context(:not(.a .b))", ":host()", ":host(a, b)", ":not(::before)", ":has(::before)",
 		":has(:has(a))", ":is(a) b ::slotted", "a|b", "ns|*", "x|", "|", "a||", "|| a", "a * *b", "a*", "*a", "a&b", "& &c",
 		"a:hover::part(x):first-child", "@a", "a;", "a{", "a)", "(a)", "[a]b", ".a b:c", "a:hover:unknown",
 		":nth-child(1n+)", ":nth-child(n- 1 2)", ":heading(1,)", ":heading(,1)", "a\x00b c d,",
@@ -338,5 +338,21 @@ func BenchmarkSerialize(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		_ = l.String()
+	}
+}
+
+// :host() takes a compound selector, so a forgiving :is() or :where() inside
+// it keeps an entry with a combinator as written instead of reading it as a
+// complex selector.
+func TestHostForgivingKeepsEntryAsWritten(t *testing.T) {
+	for _, in := range []string{":host(:is(.a, .b+.c, .d))", ":host(:where(.a, .b+.c, .d))"} {
+		l, err := Parse(in, nil)
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if got := l.String(); got != in {
+			t.Errorf("%q serialized as %q", in, got)
+		}
 	}
 }
