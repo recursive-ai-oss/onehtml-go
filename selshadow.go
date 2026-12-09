@@ -31,8 +31,20 @@ func (m *matcher) hostAncestor(c *cComplex, j int, h int32) bool {
 // "featureless"; CSS Shadow 1, 3.2.2): a type, class, id, attribute or other
 // pseudo-class never matches it, only the host forms do.
 func (m *matcher) featureless(c *cCompound, id int32) bool {
+	isHost := false
+	for i := range c.simples {
+		isHost = isHost || c.simples[i].hostForm
+	}
 	for i := range c.simples {
 		s := &c.simples[i]
+		// :host:has(x) and :has(x):host: the host is matched against its
+		// shadow tree (hasInternal).
+		if isHost && s.Kind == selector.KindPseudoClass && s.Class == selector.PseudoHas {
+			if !m.hasInternal(s) {
+				return false
+			}
+			continue
+		}
 		// :scope stays available: in @scope (:host) the host is the scoping
 		// root, and the selector asks which element that is, not what the
 		// host looks like.
@@ -80,17 +92,57 @@ func (m *matcher) hostPseudo(s *cSimple, id int32) bool {
 	return false
 }
 
-// hasSlotted matches :has-slotted: a slot with assigned nodes, whitespace text
-// included (CSS Shadow 1, 3.2.5). Fallback content never counts, and a slot
-// assigned to the slot counts as one assigned node; the list is not flattened,
-// which would put the fallback content in it.
-func (m *matcher) hasSlotted(id int32) bool {
+// hasSlotted matches :has-slotted and :has-slotted(<selector>) (CSS Shadow 1,
+// 3.2.5): a slot whose flattened assigned nodes include one, whitespace text
+// included, or with an argument one element that matches it. Flattening means
+// a slot assigned to the slot stands for what it holds in turn, so an empty
+// nested slot counts for nothing. The argument is matched against the
+// assigned element in its own tree, as selectors in that tree would be.
+func (m *matcher) hasSlotted(s *cSimple, id int32) bool {
 	n := Node{m.d, id}
 	if !n.IsSlot() {
 		return false
 	}
-	for range n.AssignedNodes(false) {
-		return true
+	saved := m.treeRoot
+	defer func() { m.treeRoot = saved }()
+	try := func(a Node) bool {
+		if s.sub == nil {
+			return true
+		}
+		if m.d.nodes[a.id].kind != ElementNode {
+			return false
+		}
+		m.treeRoot = m.containingRoot(a.id)
+		return m.list(s.sub, a.id)
+	}
+	// The slot's own fallback content is not assigned, so it never counts;
+	// an assigned slot is replaced by what it flattens to.
+	for a := range n.AssignedNodes(false) {
+		if a.IsSlot() {
+			for f := range a.AssignedNodes(true) {
+				if try(f) {
+					return true
+				}
+			}
+		} else if try(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasInternal evaluates a :has() that shares a compound with :host, on the
+// host id seen from inside its tree. There the host's contents are the shadow
+// tree, so the relative selector looks through the shadow root's children; the
+// host has no siblings in that tree, so sibling combinators find nothing.
+func (m *matcher) hasInternal(s *cSimple) bool {
+	if m.treeRoot < 0 {
+		return false
+	}
+	for _, c := range s.sub.items {
+		if !c.never && m.rel(c, 0, m.treeRoot) {
+			return true
+		}
 	}
 	return false
 }

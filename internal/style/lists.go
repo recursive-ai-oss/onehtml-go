@@ -608,7 +608,12 @@ func expandFlex(p Prop, v value) ([]longval, bool) {
 		}
 	}
 	isNum := func(c [2]int) bool {
-		return t.Kind(c[0]) == css.Number && c[1] == t.Next(c[0]) && t.Number(c[0]) >= 0
+		if t.Kind(c[0]) == css.Number {
+			return c[1] == t.Next(c[0]) && t.Number(c[0]) >= 0
+		}
+		// A calc() that resolves to a number is a flex factor too (Values 4,
+		// 10.1); one that resolves to a length is left for the basis.
+		return t.Kind(c[0]) == css.Function && accepts(mustProp("flex-grow"), pieceValue(v, c[0], c[1]))
 	}
 	basisOK := func(c [2]int) bool { return accepts(mustProp("flex-basis"), pieceValue(v, c[0], c[1])) }
 	text := func(c [2]int) string { return t.Text(c[0], c[1]) }

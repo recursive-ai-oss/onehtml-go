@@ -94,6 +94,7 @@ func (p *parser) parsePseudoClass(j int, cls PseudoClass, function bool, lo, hi 
 			return Simple{}, 0, err
 		}
 		cc.noPseudoElement = true
+		cc.compoundOnly = cc.compoundOnly && cc.pseudoClassOnly
 		l, err := p.parseList(lo, hi, cc, info.arg == argForgiving, false)
 		if err != nil {
 			return Simple{}, 0, err
@@ -108,6 +109,9 @@ func (p *parser) parsePseudoClass(j int, cls PseudoClass, function bool, lo, hi 
 			return Simple{}, 0, err
 		}
 		cc.noPseudoElement, cc.noHas = true, true
+		// The argument is its own selector, so the compound-only limit of an
+		// enclosing :host() does not reach into it (Selectors 4, :has()).
+		cc.compoundOnly = cc.compoundOnly && cc.pseudoClassOnly
 		l, err := p.parseList(lo, hi, cc, false, true)
 		if err != nil {
 			return Simple{}, 0, err

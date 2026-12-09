@@ -23,7 +23,7 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 	case selector.PseudoHost, selector.PseudoHostContext:
 		return m.hostPseudo(s, id)
 	case selector.PseudoHasSlotted:
-		return m.hasSlotted(id)
+		return m.hasSlotted(s, id)
 
 	case selector.PseudoAnyLink, selector.PseudoLink:
 		// HTML, "Pseudo-classes": a and area elements that have an href.
