@@ -33,7 +33,13 @@ func (m *matcher) hostAncestor(c *cComplex, j int, h int32) bool {
 func (m *matcher) featureless(c *cCompound, id int32) bool {
 	for i := range c.simples {
 		s := &c.simples[i]
-		if !s.hostForm || !m.pseudo(s, id) {
+		// :scope stays available: in @scope (:host) the host is the scoping
+		// root, and the selector asks which element that is, not what the
+		// host looks like.
+		// :is() and :where() only forward to their argument, which is
+		// matched featureless in turn (@scope's nesting stand-in is one).
+		scope := s.Kind == selector.KindPseudoClass && (s.Class == selector.PseudoScope || s.Class == selector.PseudoIs || s.Class == selector.PseudoWhere)
+		if !(s.hostForm || scope) || !m.pseudo(s, id) {
 			return false
 		}
 	}
@@ -98,6 +104,20 @@ func (mt *Matcher) matchItemTree(s *Selector, i int, n Node, treeRoot int32) boo
 	mt.m.treeRoot = treeRoot
 	ok := mt.m.top(s.items[i], n.id)
 	mt.m.treeRoot = -1
+	return ok
+}
+
+// matchItemScopedTree is matchItemScoped for a selector from the sheets of the
+// shadow tree whose root is treeRoot, so :host and the host as an ancestor
+// work inside @scope.
+func (mt *Matcher) matchItemScopedTree(s *Selector, i int, n Node, scope, treeRoot int32) bool {
+	if mt == nil || i < 0 || i >= s.Len() || !mt.prepare(n) {
+		return false
+	}
+	old := mt.m.scope
+	mt.m.scope, mt.m.treeRoot = scope, treeRoot
+	ok := mt.m.top(s.items[i], n.id)
+	mt.m.scope, mt.m.treeRoot = old, -1
 	return ok
 }
 

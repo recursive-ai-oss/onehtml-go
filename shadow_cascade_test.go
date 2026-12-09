@@ -186,3 +186,21 @@ x-o::part(never){margin-top:7px}
 		t.Errorf("unknown part matched")
 	}
 }
+
+// @scope (:host) inside a shadow root: the host is the scoping root, so
+// ":scope" styles the host and ".a" styles the tree's descendants of it.
+func TestScopeHostInShadowRoot(t *testing.T) {
+	doc, st := shadowStyled(t, `<div id=h><template shadowrootmode=open><style>
+@scope (:host) { :scope { z-index: 1 } .a { color: red } }
+@scope (:host(span)) { .b { color: blue } }
+</style><div class=a id=a></div><div class=b id=b></div></template></div>`)
+	if got := st.ComputedStyle(find(t, doc, "h")).Get("z-index"); got != "1" {
+		t.Errorf("host z-index = %q", got)
+	}
+	if got := colorOf(t, doc, st, "a"); got != sRed {
+		t.Errorf(".a color = %s", got)
+	}
+	if got := colorOf(t, doc, st, "b"); got != sBlack {
+		t.Errorf(".b color = %s (the :host(span) scope must not match a div host)", got)
+	}
+}

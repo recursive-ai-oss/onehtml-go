@@ -717,25 +717,42 @@ func (s *Styles) itemMatchesSelector(e *entry, n Node) (bool, int32) {
 	}
 	d := s.doc
 	hops := int32(0)
-	for a := n.id; a >= 0 && d.nodes[a].kind == ElementNode && hops <= maxScopeHops; a, hops = d.nodes[a].parent, hops+1 {
-		if !s.isScopeRoot(sc, a) {
+	// A rule from a shadow root also scopes to the host above the root: the
+	// host is the scoping root of @scope (:host).
+	up := func(a int32) int32 {
+		p := d.nodes[a].parent
+		if p >= 0 && p == e.r.set.root && d.nodes[p].kind == ShadowRootNode {
+			return d.nodes[p].aux
+		}
+		return p
+	}
+	for a := n.id; a >= 0 && d.nodes[a].kind == ElementNode && hops <= maxScopeHops; a, hops = up(a), hops+1 {
+		if !s.isScopeRoot(sc, a, e.r.set.root) {
 			continue
 		}
 		if sc.end != nil && s.beyondLimit(sc, a, n.id) {
 			continue
 		}
-		if s.matcher.matchItemScoped(e.r.sel, int(e.item), n, a) {
+		if s.matcher.matchItemScopedTree(e.r.sel, int(e.item), n, a, e.r.set.root) {
 			return true, hops
 		}
 	}
 	return false, noScope
 }
 
-func (s *Styles) isScopeRoot(sc *scopeSpec, a int32) bool {
+// isScopeRoot reports whether a is a scoping root of sc. The start selector is
+// matched as part of the tree whose sheet holds the rule, so a rule inside a
+// shadow root can name its host with :host (CSS Scoping, section 3.1).
+func (s *Styles) isScopeRoot(sc *scopeSpec, a, treeRoot int32) bool {
 	if sc.start == nil {
 		return a == sc.implicit
 	}
-	return s.matcher.Matches(sc.start, s.doc.h(a))
+	for i := range sc.start.items {
+		if s.matcher.matchItemTree(sc.start, i, s.doc.h(a), treeRoot) {
+			return true
+		}
+	}
+	return false
 }
 
 // beyondLimit reports whether the element n, in the subtree of scoping root
