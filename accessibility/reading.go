@@ -639,7 +639,7 @@ func (b *rvBuilder) gapBefore(ax *axNode) {
 		return
 	}
 	n := b.t.doc.NodeAt(int(ax.dom))
-	prev := n.PrevSibling()
+	prev := prevOf(n)
 	if prev.Kind() == onehtml.TextNode && trimSpace(prev.Data()) == "" && b.t.byDOM[prev.Index()] < 0 {
 		b.run.WriteByte(' ')
 	}

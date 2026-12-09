@@ -189,3 +189,42 @@ func TestShadowDepthLimit(t *testing.T) {
 		t.Errorf("depth limit not applied to nested shadow roots")
 	}
 }
+
+// Stepping by flat siblings visits exactly what FlatChildren lists, through
+// slots, hosts and fallback content.
+func TestFlatSiblingsMatchFlatChildren(t *testing.T) {
+	doc := parseStr(t, shadowPage+`<b slot=a>1</b><u>2</u><i slot=a>3</i></div>`)
+	count := 0
+	for n := range doc.Root().FlatDescendants() {
+		var want []onehtml.Node
+		for c := range n.FlatChildren() {
+			want = append(want, c)
+		}
+		var got []onehtml.Node
+		for c := firstOf(n); c.Valid(); c = c.FlatNextSibling() {
+			got = append(got, c)
+			if p := c.FlatPrevSibling(); len(got) > 1 && p != got[len(got)-2] {
+				t.Fatalf("prev of %s disagrees", c.Name())
+			}
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%s: %d by sibling, %d by children", n.Name(), len(got), len(want))
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("%s child %d differs", n.Name(), i)
+			}
+		}
+		count++
+	}
+	if count == 0 {
+		t.Fatal("no nodes")
+	}
+}
+
+func firstOf(n onehtml.Node) onehtml.Node {
+	for c := range n.FlatChildren() {
+		return c
+	}
+	return onehtml.Node{}
+}

@@ -250,6 +250,7 @@ type slotCell struct {
 type slotTable struct {
 	assigned map[int32][]int32 // slot -> its assigned nodes, in host child order
 	slotOf   map[int32]int32   // assigned node -> slot
+	pos      map[int32]int32   // assigned node -> its index in assigned[slot]
 }
 
 func (d *Document) slotTab() *slotTable {
@@ -265,7 +266,7 @@ func (d *Document) slotTab() *slotTable {
 // a slottable, an element or text child of the host, goes to the first slot
 // of the root, in tree order, whose name equals the slottable's name.
 func (d *Document) computeSlots() *slotTable {
-	t := &slotTable{assigned: map[int32][]int32{}, slotOf: map[int32]int32{}}
+	t := &slotTable{assigned: map[int32][]int32{}, slotOf: map[int32]int32{}, pos: map[int32]int32{}}
 	for i := range d.nodes {
 		root := &d.nodes[i]
 		if root.kind != ShadowRootNode || root.nattr&rootManual != 0 {
@@ -296,6 +297,7 @@ func (d *Document) computeSlots() *slotTable {
 				continue
 			}
 			if s, ok := names[nm]; ok {
+				t.pos[c] = int32(len(t.assigned[s]))
 				t.assigned[s] = append(t.assigned[s], c)
 				t.slotOf[c] = s
 			}
@@ -450,6 +452,39 @@ func (n Node) FlatParent() Node {
 		}
 	}
 	return d.h(p)
+}
+
+// FlatNextSibling returns the node after n among its flat parent's children,
+// and the zero Node when n is the last or is not in the flat tree. It takes
+// constant time, so a walk that steps by sibling stays linear.
+func (n Node) FlatNextSibling() Node { return n.flatSibling(true) }
+
+// FlatPrevSibling returns the node before n among its flat parent's children,
+// and the zero Node when n is the first or is not in the flat tree.
+func (n Node) FlatPrevSibling() Node { return n.flatSibling(false) }
+
+func (n Node) flatSibling(next bool) Node {
+	f := n.FlatParent()
+	if !f.Valid() {
+		return Node{}
+	}
+	d := n.doc
+	if t := d.slotTab(); t != nil && t.slotOf[n.id] == f.id && d.nodes[n.id].parent != f.id {
+		l, i := t.assigned[f.id], int(t.pos[n.id])
+		if next {
+			i++
+		} else {
+			i--
+		}
+		if i < 0 || i >= len(l) {
+			return Node{}
+		}
+		return d.h(l[i])
+	}
+	if next {
+		return d.h(d.nodes[n.id].next)
+	}
+	return d.h(d.nodes[n.id].prev)
 }
 
 // FlatChildren iterates over the children of n in the flat tree: a host's

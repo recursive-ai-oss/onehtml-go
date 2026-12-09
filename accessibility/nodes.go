@@ -49,7 +49,7 @@ func (t *AXTree) passNodes() {
 	kidsOf := func(n onehtml.Node) []kid {
 		if n.Kind() == onehtml.DocumentNode {
 			var out []kid
-			for c := range n.Children() {
+			for c := range flatKids(n) {
 				if c.IsElement() {
 					out = append(out, kid{n: c})
 				}
@@ -229,7 +229,7 @@ func (t *AXTree) isLabelForCheck(n onehtml.Node) bool {
 	if !n.Is("label") {
 		return false
 	}
-	for c := range n.Children() {
+	for c := range flatKids(n) {
 		if c.IsElement() {
 			// A wrapped control is the only element child allowed.
 			if !isLabelable(c) {
@@ -270,7 +270,7 @@ func (t *AXTree) addText(parent int32, n onehtml.Node) {
 	if ws && t.facts != nil {
 		// Drawn white space between two inline elements keeps a static text.
 		v := t.facts
-		prev, next := n.PrevSibling(), n.NextSibling()
+		prev, next := prevOf(n), nextOf(n)
 		if !(v.textBoxed(v.lay[n.Index()]) && prev.IsElement() && next.IsElement() &&
 			v.style(prev.Index(), "display") == "inline" && v.style(next.Index(), "display") == "inline") {
 			return
@@ -345,9 +345,9 @@ func (t *AXTree) atBlockEdge(n onehtml.Node, start bool) bool {
 		var sib onehtml.Node
 		for {
 			if start {
-				sib = cur.PrevSibling()
+				sib = prevOf(cur)
 			} else {
-				sib = cur.NextSibling()
+				sib = nextOf(cur)
 			}
 			if !sib.Valid() {
 				break
@@ -368,7 +368,7 @@ func (t *AXTree) atBlockEdge(n onehtml.Node, start bool) bool {
 			}
 			cur = sib
 		}
-		p := cur.Parent()
+		p := parentOf(cur)
 		if !p.IsElement() || t.displayOf(p) != "inline" {
 			return true
 		}

@@ -304,7 +304,7 @@ func (t *AXTree) passSets() {
 }
 
 func nearestFormIdx(n onehtml.Node) int32 {
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		if p.Is("form") {
 			return int32(p.Index()) + 1<<20
 		}

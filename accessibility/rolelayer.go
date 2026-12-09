@@ -164,7 +164,7 @@ func (t *AXTree) childrenPresentationalUnder(n onehtml.Node) bool {
 	if t.focusableByMarkup(n) {
 		return false
 	}
-	for p := n.Parent(); p.IsElement(); p = p.Parent() {
+	for p := parentOf(n); p.IsElement(); p = parentOf(p) {
 		if childrenPresentational[t.roles[p.Index()].role] {
 			return true
 		}

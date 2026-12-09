@@ -11,6 +11,8 @@ follows [Semantic Versioning](https://semver.org/).
 - Slots and the flat tree: `Node.IsSlot`, `Node.AssignedSlot`, `Node.AssignedNodes`, `Node.FlatParent`, `Node.FlatChildren`, `Node.FlatDescendants`.
 - Shadow-scoped cascade: per-tree style sheets, `:host`, `:host()`, `:host-context()`, `::slotted()`, `::part()` with `exportparts`, `:has-slotted`, context ordering, and inheritance through the flat tree.
 - `@scope (:host)` in a shadow root: the host is the scoping root, so `:scope` styles it and rules inside the scope reach the tree.
+- `Node.FlatNextSibling` and `Node.FlatPrevSibling`: constant-time steps along the flat tree.
+- The accessibility tree follows the flat tree: shadow content appears under its host, slotted nodes where their slot is, and light nodes no slot takes are left out. The checker's own DOM walks are not yet flat.
 - `Styles.FirstLineStyle`: the style an element has on the first line of its block, so `em` resolves against the `::first-line` font size.
 
 ### Fixed
