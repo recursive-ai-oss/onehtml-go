@@ -452,10 +452,22 @@ func (c Color) mapToSRGB() Color {
 			ok.C[i] = 0
 		}
 	}
+	// A colour written in a lightness space at or past either end of its range
+	// is white or black whatever its chroma: the CIE spaces' 100 and 0 are the
+	// same extremes as OKLab's 1 and 0, but converting loses the exact end.
+	lt, white, black := ok.C[0], false, false
+	if c.Missing&1 == 0 {
+		switch c.Space {
+		case Lab, LCH:
+			white, black = c.C[0] >= 100, c.C[0] <= 0
+		case OKLab, OKLCH:
+			white, black = c.C[0] >= 1, c.C[0] <= 0
+		}
+	}
 	switch {
-	case ok.C[0] >= 1:
+	case white || lt >= 1 && !black:
 		return Color{Space: SRGB, C: [3]float64{1, 1, 1}, Alpha: c.Alpha, Missing: c.Missing & missingAlpha}
-	case ok.C[0] <= 0:
+	case black || lt <= 0:
 		return Color{Space: SRGB, C: [3]float64{0, 0, 0}, Alpha: c.Alpha, Missing: c.Missing & missingAlpha}
 	}
 	const jnd, eps = 0.02, 0.0001

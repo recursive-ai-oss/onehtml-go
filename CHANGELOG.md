@@ -11,6 +11,16 @@ follows [Semantic Versioning](https://semver.org/).
 - `display: math` computes to `math` (an inline-level math box), and to `block math` when blockified, instead of `block math` always (CSS Display 3, section 2).
 - The `background` shorthand accepts `text` and `border-area` as the clip, before or after an origin box. A lone clip-only value sets `background-origin` to `border-box` (CSS Backgrounds 4). The whole declaration used to be dropped.
 - With `text-orientation: upright` in `vertical-rl` or `vertical-lr` the used direction is `ltr`, so logical properties, including logical keyframe properties, map as for `ltr` there whatever `direction` computes to (CSS Writing Modes 4, section 5.1). Children still inherit the computed `direction`.
+- A gradient that does not match its grammar drops the declaration, in `background`, `background-image`, `mask-image` and the other image properties, so an earlier declaration stands: unknown angle units such as `90degree`, `to` with two sides on one axis, a hint first, last or next to another hint, more than two positions on a stop, a bad `in` interpolation, and the like (CSS Images 3 and 4, section 3). A single colour stop is valid.
+- `url()` written with an escaped name (`U\72 l("a.png")`) is `url()`, and the computed value is written `url("a.png")` in either case. A `url()` or other block left open at the end of the style sheet is closed in the computed value.
+- `letter-spacing` accepts a percentage of the font size and keeps it in the computed value (CSS Text 4, section 7.2).
+- `animation-name: ''`, and an empty string in the `animation` shorthand, are invalid: an empty string is not a keyframes name (CSS Animations 1, section 3.2).
+- An important `revert-layer` rolls back by layer order, so it also skips the important declarations of later layers, which rank below it (CSS Cascade 5, section 7.3). In a keyframe, `revert-layer` gives the element's author-level value and `revert` the user-level one, instead of the initial value.
+- `@supports at-rule(@name)` is supported for the at-rules the library reads, escapes in the name included. `selector()` is unsupported when a forgiving `:is()`, `:where()`, `:has()` or `:not()` holds an invalid item (CSS Conditional 4 and 5, section 2.3).
+- Media queries take calculations for `resolution` (`calc(2x - 96dpi)`), for ratios (`calc(2 * 59) / 79`) and for `grid` and other integer features, and `sign()` and `abs()` work in them, with font-relative lengths at the initial font size (Media Queries 4, section 2.4.3).
+- Nesting: a forgiving list that names `&` in an item it dropped (`:is(.a, !&)`) still makes the selector contain a nesting selector, so it is not made relative to the parent; a nesting selector inside `:has()` is invalid when the parent selector itself holds `:has()` (CSS Nesting 1, section 3); and `&` in `@scope (&)` inside a style rule is that rule's selector instead of the document element.
+- `:lang(0)`, and a `:lang()` list holding a bare number, are invalid selectors (Selectors 4, section 9.1).
+- `css.Color.NRGBA` returns white or black for a `lab()` or `lch()` colour at 100% or 0% lightness (and beyond) whatever its chroma, as for `oklab()` and `oklch()` (CSS Color 4, section 13.2).
 
 ## [1.6.0] - 2026-12-09
 

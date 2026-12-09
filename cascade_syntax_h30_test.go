@@ -1,6 +1,7 @@
 package onehtml_test
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
@@ -274,6 +275,32 @@ func TestLangNumberRangeInvalid(t *testing.T) {
 		doc, st := styled(t, `<style>p{color:green} `+c.sel+`{color:red}</style><p id=x lang="`+map[bool]string{true: "fr", false: "0"}[c.sel != `:lang("0")`]+`">`, onehtml.StyleContext{})
 		if got := st.ComputedStyle(byID(t, doc, "x")).Get("color"); got != c.want {
 			t.Errorf("%s: color = %q, want %q", c.sel, got, c.want)
+		}
+	}
+}
+
+// TestGamutMapExtremeLightness: Color 4 section 13.2. A colour whose lightness
+// is at either end of its range is white or black however large its chroma,
+// including in the CIE spaces.
+func TestGamutMapExtremeLightness(t *testing.T) {
+	for _, c := range []struct {
+		css  string
+		want color.NRGBA
+	}{
+		{"lch(100% 150 40)", color.NRGBA{255, 255, 255, 255}},
+		{"lch(0% 150 40)", color.NRGBA{0, 0, 0, 255}},
+		{"lab(100% 120 -90)", color.NRGBA{255, 255, 255, 255}},
+		{"lab(0% 120 90)", color.NRGBA{0, 0, 0, 255}},
+		{"oklch(100% 0.4 40)", color.NRGBA{255, 255, 255, 255}},
+		{"oklab(0 0.4 0.3)", color.NRGBA{0, 0, 0, 255}},
+		{"lch(120% 150 40 / 0.5)", color.NRGBA{255, 255, 255, 128}},
+	} {
+		col, err := css.ParseColor(c.css)
+		if err != nil {
+			t.Fatalf("%s: %v", c.css, err)
+		}
+		if got := col.NRGBA(); got != c.want {
+			t.Errorf("%s: NRGBA = %v, want %v", c.css, got, c.want)
 		}
 	}
 }
