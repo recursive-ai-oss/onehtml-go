@@ -29,3 +29,27 @@ func TestFlexValuesValidate(t *testing.T) {
 		}
 	}
 }
+
+// TestFlexShorthandInvalidDrops: Flexbox 1, 7.1.1 and Cascade 4. A flex
+// shorthand with an invalid component is ignored whole, so every longhand keeps
+// its earlier or initial value.
+func TestFlexShorthandInvalidDrops(t *testing.T) {
+	for _, decl := range []string{"flex:0 0 4", "flex:0 1 4", "flex:1 1 -5px", "flex:-1 1 0", "flex:1 -1", "flex:0 0 -1px"} {
+		doc, st := shadowStyled(t, `<div id=x style="`+decl+`"></div>`)
+		cs := st.ComputedStyle(doc.ElementByID("x"))
+		g, s, b := cs.Get("flex-grow"), cs.Get("flex-shrink"), cs.Get("flex-basis")
+		if g != "0" || s != "1" || b != "auto" {
+			t.Errorf("%s: grow %q shrink %q basis %q, want 0 1 auto", decl, g, s, b)
+		}
+	}
+	doc, st := shadowStyled(t, `<div id=x style="flex:2 3 10px;flex:0 0 4"></div>`)
+	cs := st.ComputedStyle(doc.ElementByID("x"))
+	if g, s, b := cs.Get("flex-grow"), cs.Get("flex-shrink"), cs.Get("flex-basis"); g != "2" || s != "3" || b != "10px" {
+		t.Errorf("earlier valid flex lost: %q %q %q", g, s, b)
+	}
+	doc, st = shadowStyled(t, `<div id=x style="flex:0 0 0"></div>`)
+	cs = st.ComputedStyle(doc.ElementByID("x"))
+	if g, s, b := cs.Get("flex-grow"), cs.Get("flex-shrink"), cs.Get("flex-basis"); g != "0" || s != "0" || b != "0px" {
+		t.Errorf("flex:0 0 0 = %q %q %q", g, s, b)
+	}
+}
