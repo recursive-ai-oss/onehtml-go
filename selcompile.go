@@ -20,13 +20,33 @@ const (
 	fastSub        // :has(~ <compound>): a later sibling matches
 )
 
+// hasHostForm reports whether any simple selector of l is a host form.
+func (l *cList) hasHostForm() bool {
+	for _, c := range l.items {
+		for i := range c.comps {
+			for j := range c.comps[i].simples {
+				if c.comps[i].simples[j].hostForm {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 type cComplex struct {
 	comps  []cCompound
 	spec   selector.Specificity
 	never  bool             // invalid forgiving item, "||", or a nesting that cannot match
 	pseudo *selector.Simple // the pseudo-element the selector ends in, kept out of comps
-	fast   uint8
-	scoped bool // mentions :scope or &
+	// slotted and part are the ::slotted() and ::part() of the selector, when
+	// it has one; they select across a shadow boundary, so the cascade
+	// matches them apart from the other pseudo-elements. slottedArg is the
+	// compiled argument of ::slotted().
+	slotted, part *selector.Simple
+	slottedArg    *cList
+	fast          uint8
+	scoped        bool // mentions :scope or &
 }
 
 type cCompound struct {
@@ -42,6 +62,10 @@ type cSimple struct {
 	lvalue string    // ASCII-lower-case Value
 	sub    *cList
 	ntype  bool // the -of-type pseudo-classes: positions count same-type siblings only
+	// hostForm is true for :host, :host() and :host-context(), and for :is(),
+	// :where() and :not() with one of them somewhere in their arguments: the
+	// selectors that can match a shadow host seen from its own shadow tree.
+	hostForm bool
 }
 
 type compiler struct{}
@@ -70,6 +94,15 @@ func (c *compiler) complex(x *selector.Complex) *cComplex {
 			if s.Kind == selector.KindPseudoElement {
 				// Only the last compound may carry one; the parser enforces it.
 				out.pseudo = s
+				switch s.Element {
+				case selector.ElementSlotted:
+					out.slotted = s
+					if s.Sub != nil {
+						out.slottedArg = c.list(s.Sub)
+					}
+				case selector.ElementPart:
+					out.part = s
+				}
 				continue
 			}
 			cs := c.simple(s)
@@ -121,6 +154,16 @@ func (c *compiler) simple(s *selector.Simple) cSimple {
 	}
 	if s.Sub != nil && s.Kind == selector.KindPseudoClass {
 		cs.sub = c.list(s.Sub)
+	}
+	if s.Kind == selector.KindPseudoClass {
+		switch s.Class {
+		case selector.PseudoHost, selector.PseudoHostContext:
+			cs.hostForm = true
+		case selector.PseudoIs, selector.PseudoWhere, selector.PseudoNot:
+			if cs.sub != nil {
+				cs.hostForm = cs.sub.hasHostForm()
+			}
+		}
 	}
 	return cs
 }

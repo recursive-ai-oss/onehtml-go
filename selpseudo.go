@@ -9,7 +9,7 @@ import (
 
 // pseudo matches a pseudo-class against element id. Pseudo-classes that
 // depend on state a static document cannot have (playback, fullscreen,
-// shadow trees, user history) never match.
+// user history) never match.
 func (m *matcher) pseudo(s *cSimple, id int32) bool {
 	d := m.d
 	r := &d.nodes[id]
@@ -20,6 +20,10 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 		return !m.list(s.sub, id)
 	case selector.PseudoHas:
 		return m.has(s, id)
+	case selector.PseudoHost, selector.PseudoHostContext:
+		return m.hostPseudo(s, id)
+	case selector.PseudoHasSlotted:
+		return m.hasSlotted(id)
 
 	case selector.PseudoAnyLink, selector.PseudoLink:
 		// HTML, "Pseudo-classes": a and area elements that have an href.
@@ -174,7 +178,7 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 		return ok && v == (s.Class == selector.PseudoInRange)
 	}
 	// :visited, :local-link, :current, :past, :future, media and fullscreen
-	// states, :host and the rest need state or trees a parsed document lacks.
+	// states and the rest need state a parsed document lacks.
 	return false
 }
 

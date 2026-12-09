@@ -212,6 +212,9 @@ func (e *Editor) begin() *Document {
 	w := new(Document)
 	*w = *b
 	w.gen = b.gen + 1
+	if b.slots != nil {
+		w.slots = &slotCell{}
+	}
 	w.nodes = make([]node, len(b.nodes), len(b.nodes)+len(b.nodes)/8+16)
 	copy(w.nodes, b.nodes)
 	e.own = b.lin.claim(b)
@@ -379,6 +382,9 @@ const standaloneFragment = -2
 func up(d *Document, id int32, own *map[int32]int32) int32 {
 	if p := d.nodes[id].parent; p >= 0 {
 		return p
+	}
+	if d.nodes[id].kind == ShadowRootNode {
+		return d.nodes[id].aux
 	}
 	// A fragment an edit made (aux -2) is nobody's template contents.
 	if d.nodes[id].kind == FragmentNode && id != 0 && d.nodes[id].aux != standaloneFragment {
@@ -1390,7 +1396,7 @@ func (e *Editor) parseMarkup(op string, container int32, html string) ([]int32, 
 	if !ok {
 		return nil, editErrK(EditKindHierarchy, op, "markup cannot be inserted directly into a document")
 	}
-	frag, err := ParseFragmentBytes([]byte(html), ctx, WithScripting(d.scripting), WithXML(d.xml))
+	frag, err := ParseFragmentBytes([]byte(html), ctx, WithScripting(d.scripting), WithXML(d.xml), WithDeclarativeShadowRoots(false))
 	if err != nil {
 		k := EditKindOther
 		if errors.Is(err, ErrLimit) {

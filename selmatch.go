@@ -40,13 +40,18 @@ type matcher struct {
 	target   int32
 	targetOK bool
 	facts    *htmlFacts
+	// treeRoot is the shadow root whose style sheet the selector comes from,
+	// or -1. Inside that tree the shadow host takes the place of the root: it
+	// is the parent of the root's children, and only the host forms
+	// (:host, :host(), :host-context()) can match it.
+	treeRoot int32
 }
 
 func (m *matcher) bind(d *Document, cfg *queryConfig) {
 	if m.d == d && m.cfg == cfg {
 		return
 	}
-	*m = matcher{d: d, cfg: cfg, scope: -1, quirks: d.quirks == Quirks}
+	*m = matcher{d: d, cfg: cfg, scope: -1, quirks: d.quirks == Quirks, treeRoot: -1}
 	if cfg.hasScope {
 		if cfg.scope.doc == d {
 			switch cfg.scope.rec().kind {
@@ -111,9 +116,13 @@ func (m *matcher) complex(c *cComplex, i int, id int32) bool {
 	switch c.comps[i].comb {
 	case selector.CombChild:
 		p := nodes[id].parent
+		if p >= 0 && p == m.treeRoot {
+			return m.hostAncestor(c, i-1, nodes[p].aux)
+		}
 		return p >= 0 && nodes[p].kind == ElementNode && m.complex(c, i-1, p)
 	case selector.CombDescendant:
-		for p := nodes[id].parent; p >= 0 && nodes[p].kind == ElementNode; p = nodes[p].parent {
+		p := nodes[id].parent
+		for ; p >= 0 && nodes[p].kind == ElementNode; p = nodes[p].parent {
 			if memo && m.slow && m.failed(c, i-1, p, false) {
 				continue
 			}
@@ -123,6 +132,9 @@ func (m *matcher) complex(c *cComplex, i int, id int32) bool {
 			if memo && m.slow {
 				m.fail(c, i-1, p, false)
 			}
+		}
+		if p >= 0 && p == m.treeRoot {
+			return m.hostAncestor(c, i-1, nodes[p].aux)
 		}
 	case selector.CombNextSibling:
 		for s := nodes[id].prev; s >= 0; s = nodes[s].prev {
@@ -295,6 +307,9 @@ func (m *matcher) compound(c *cCompound, id int32) bool {
 	m.work++
 	if m.work > slowAfter {
 		m.slow = true
+	}
+	if m.treeRoot >= 0 && id == m.d.nodes[m.treeRoot].aux {
+		return m.featureless(c, id)
 	}
 	for i := range c.simples {
 		if !m.simple(&c.simples[i], id) {

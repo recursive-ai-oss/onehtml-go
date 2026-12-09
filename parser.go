@@ -98,8 +98,9 @@ type parser struct {
 	pendStart int
 	pendEnd   int
 
-	errs  errSink
-	limit error
+	errs   errSink
+	limit  error
+	nroots int // shadow roots attached
 
 	// encoding change requested by a <meta> while the encoding is tentative
 	tentative bool
@@ -208,7 +209,7 @@ func (p *parser) insertNode(n int32, override int32) {
 	if p.doc.nodes[parent].kind == DocumentNode && p.doc.nodes[n].kind == TextNode {
 		return
 	}
-	if before >= 0 || (override < 0 && parent != p.cur()) && p.doc.nodes[parent].kind != FragmentNode {
+	if before >= 0 || (override < 0 && parent != p.cur()) && p.doc.nodes[parent].kind != FragmentNode && p.doc.nodes[parent].kind != ShadowRootNode {
 		p.doc.nodes[n].flags |= flagReparented
 	}
 	p.doc.insertBefore(parent, n, before)
@@ -252,7 +253,7 @@ func (p *parser) insertChars(data []byte, start, end int, raw bool) {
 		r.data = d.materialise(data)
 	}
 	r.start, r.end = int32(start), int32(end)
-	if before >= 0 || (parent != p.cur() && d.nodes[parent].kind != FragmentNode) {
+	if before >= 0 || (parent != p.cur() && d.nodes[parent].kind != FragmentNode && d.nodes[parent].kind != ShadowRootNode) {
 		r.flags |= flagReparented
 	}
 	d.insertBefore(parent, n, before)
@@ -488,6 +489,12 @@ func (p *parser) closeSpan(n int32) {
 		r.end = int32(p.tokStart())
 		if p.kind == tokEOF {
 			r.end = int32(len(p.doc.text))
+		}
+	}
+	if r.ns == HTML && r.name == atom.Template && r.aux > 0 {
+		// A declarative shadow root has the extent of its template.
+		if sr := &p.doc.nodes[r.aux]; sr.kind == ShadowRootNode {
+			sr.start, sr.openEnd, sr.closeStart, sr.end = r.start, r.openEnd, r.closeStart, r.end
 		}
 	}
 }

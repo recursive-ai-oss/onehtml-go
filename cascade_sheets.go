@@ -190,12 +190,18 @@ type gather struct {
 	nrules int
 
 	ua, quirks, user, author *ruleSet
-	sheets                   []SheetInfo
-	diags                    []StyleDiagnostic
-	bytes                    int
-	base                     string
-	limitNoted               bool
-	hasContainerRules        bool // some rule is inside an @container rule
+	// cur is the set the style element being read adds to: the author set of
+	// the tree the element is in. shadowSets holds the sets of the shadow
+	// trees in shadow-including tree order, and shadowTree counts them.
+	cur               *ruleSet
+	shadowSets        []*ruleSet
+	shadowTree        int32
+	sheets            []SheetInfo
+	diags             []StyleDiagnostic
+	bytes             int
+	base              string
+	limitNoted        bool
+	hasContainerRules bool // some rule is inside an @container rule
 	// registered holds the @property rules by name; a later valid rule of a
 	// name replaces an earlier one.
 	registered map[string]*style.Registration
@@ -305,10 +311,26 @@ func (g *gather) run() {
 
 	g.author = newRuleSet(OriginAuthor)
 	g.author.maxLayers = g.lim.layers
-	for n := range d.Root().Descendants() {
+	g.cur = g.author
+	for n := range d.shadowIncluding() {
 		r := n.rec()
+		if r.kind == ShadowRootNode {
+			g.shadowTree++
+			set := newRuleSet(OriginAuthor)
+			set.maxLayers = g.lim.layers
+			set.root, set.tree = n.id, g.shadowTree
+			g.shadowSets = append(g.shadowSets, set)
+			g.cur = set
+			continue
+		}
 		if r.kind != ElementNode {
 			continue
+		}
+		g.cur = g.author
+		if g.shadowTree > 0 {
+			if root := n.ContainingShadowRoot(); root.Valid() {
+				g.cur = g.shadowSetOf(root.id)
+			}
 		}
 		switch {
 		case r.name == atom.Style && (r.ns == HTML || r.ns == SVG):
@@ -318,6 +340,10 @@ func (g *gather) run() {
 		}
 	}
 	g.author.finish()
+	for _, set := range g.shadowSets {
+		set.finish()
+		g.author.layerOver = g.author.layerOver || set.layerOver
+	}
 	if g.user.layerOver || g.author.layerOver {
 		g.note(DiagLimit, "", "too many cascade layers")
 	}
@@ -349,7 +375,7 @@ func (g *gather) styleElement(n Node) {
 		return
 	}
 	g.sheets = append(g.sheets, SheetInfo{Origin: OriginAuthor, Owner: n, ImportedBy: -1})
-	g.buildSheet(g.author, sh, int32(len(g.sheets)-1), g.author.layers, 0, nil)
+	g.buildSheet(g.cur, sh, int32(len(g.sheets)-1), g.cur.layers, 0, nil)
 }
 
 func (g *gather) linkElement(n Node) {
@@ -387,7 +413,7 @@ func (g *gather) linkElement(n Node) {
 		return
 	}
 	g.sheets = append(g.sheets, SheetInfo{Origin: OriginAuthor, URL: u, Owner: n, ImportedBy: -1})
-	g.buildSheet(g.author, sh, int32(len(g.sheets)-1), g.author.layers, 0, []string{u})
+	g.buildSheet(g.cur, sh, int32(len(g.sheets)-1), g.cur.layers, 0, []string{u})
 }
 
 // cssType accepts a missing, empty or text/css type attribute.

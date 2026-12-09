@@ -30,9 +30,13 @@ const (
 	CommentNode
 	// ProcessingInstructionNode is a processing instruction, "<?target data?>".
 	ProcessingInstructionNode
+	// ShadowRootNode is the root of a shadow tree. It has no parent: its link
+	// to the rest of the document is its host ([Node.Host]). It is not a child
+	// of anything, so walks over the light tree never enter it.
+	ShadowRootNode
 )
 
-var kindNames = [...]string{"invalid", "document", "fragment", "doctype", "element", "text", "comment", "processing-instruction"}
+var kindNames = [...]string{"invalid", "document", "fragment", "doctype", "element", "text", "comment", "processing-instruction", "shadow-root"}
 
 // String returns the lower-case name of the kind.
 func (k NodeKind) String() string {
@@ -228,6 +232,13 @@ type Document struct {
 	// during the parse only, so snapshots share it.
 	prov map[int32]provRec
 
+	// declShadowOff records that the parse did not attach declarative shadow
+	// roots, so a re-parse of an edit's output does the same.
+	declShadowOff bool
+	// slots holds the slot assignment of a document that has shadow roots; it
+	// is nil for one without, and fresh for every snapshot an edit makes.
+	slots *slotCell
+
 	lin *lineage // shared by every snapshot derived from one parse
 	gen int      // number of commits since the parse
 }
@@ -405,7 +416,7 @@ func (n Node) TemplateContent() Node {
 		return Node{}
 	}
 	r := n.rec()
-	if r.ns != HTML || r.name != atom.Template || r.aux <= 0 {
+	if r.ns != HTML || r.name != atom.Template || r.aux <= 0 || n.doc.nodes[r.aux].kind == ShadowRootNode {
 		return Node{}
 	}
 	return n.doc.h(r.aux)
