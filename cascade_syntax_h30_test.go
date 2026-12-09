@@ -198,3 +198,61 @@ func TestMediaCalc(t *testing.T) {
 		}
 	}
 }
+
+// TestNestingForgivingAndHas: Nesting 1 section 3.1. A forgiving list that
+// mentions "&" in an item it dropped still makes the selector nest-containing,
+// so it is not made relative to the parent; and :has() cannot hold a nesting
+// selector whose parent has :has() itself.
+func TestNestingForgivingAndHas(t *testing.T) {
+	for _, c := range []struct {
+		name, css, html string
+		want            map[string]string
+	}{
+		{"has in has",
+			`ul { color: green } li:has(strong) { display: none; :has(> &) { color: red } }`,
+			`<ul id=u><li id=a><strong>Foo</strong></li><li id=b>Bar</li></ul>`,
+			map[string]string{"u": "rgb(0, 128, 0)"}},
+		{"has in has without the inner :has",
+			`ul { color: green } li.k { :has(> &) { color: red } }`,
+			`<ul id=u><li class=k>Foo</li></ul>`,
+			map[string]string{"u": "rgb(255, 0, 0)"}},
+		{"nest-containing forgiving, invalid delimiter",
+			`.none { :is(.t1, !&) { color: green } }`,
+			`<p id=a class=t1></p>`,
+			map[string]string{"a": "rgb(0, 128, 0)"}},
+		{"nest-containing forgiving, unknown pseudo",
+			`.none { :is(.t2, :unknown(div, &)) { color: green } }`,
+			`<p id=a class=t2></p>`,
+			map[string]string{"a": "rgb(0, 128, 0)"}},
+		{"forgiving without a nesting selector stays relative",
+			`.none { :is(.t3, !x) { color: green } }`,
+			`<p id=a class=t3></p>`,
+			map[string]string{"a": "rgb(0, 0, 0)"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			doc, st := styled(t, `<style>`+c.css+`</style>`+c.html, onehtml.StyleContext{})
+			for id, want := range c.want {
+				if got := st.ComputedStyle(byID(t, doc, id)).Get("color"); got != want {
+					t.Errorf("#%s color = %q, want %q", id, got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestScopeStartInNestedRule: Cascade 6 section 2.2. In an @scope inside a
+// style rule, "&" in the scoping root is that rule's selector, not :scope of
+// the whole document.
+func TestScopeStartInNestedRule(t *testing.T) {
+	doc, st := styled(t, `<style>
+.k { @scope (&) { :scope { color: green } } }
+</style><div id=a class=k><div id=b class=k></div></div><div id=c></div>`, onehtml.StyleContext{})
+	for id, want := range map[string]string{"a": "rgb(0, 128, 0)", "b": "rgb(0, 128, 0)", "c": "rgb(0, 0, 0)"} {
+		if got := st.ComputedStyle(byID(t, doc, id)).Get("color"); got != want {
+			t.Errorf("#%s color = %q, want %q", id, got, want)
+		}
+	}
+	if got := st.ComputedStyle(doc.DocumentElement()).Get("color"); got != "rgb(0, 0, 0)" {
+		t.Errorf("root color = %q: the scope root was the document element", got)
+	}
+}

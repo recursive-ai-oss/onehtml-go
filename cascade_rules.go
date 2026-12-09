@@ -485,7 +485,7 @@ func (b *builder) atRule(n int, name string, parent *selector.List, layer *layer
 			b.g.note(DiagUnsupportedRule, "", "@scope inside @scope is not applied")
 			return
 		}
-		spec, ok := b.scopePrelude(lo, hi)
+		spec, ok := b.scopePrelude(lo, hi, parent)
 		if !ok || sh.Nodes[n].Block == css.None {
 			return
 		}
@@ -531,7 +531,7 @@ func scopeParent() *selector.List {
 
 // scopePrelude parses "(<start>)? [to (<end>)]?". The end is relative to the
 // scoping root.
-func (b *builder) scopePrelude(lo, hi int) (*scopeSpec, bool) {
+func (b *builder) scopePrelude(lo, hi int, parent *selector.List) (*scopeSpec, bool) {
 	t := b.sh.Tokens
 	spec := &scopeSpec{implicit: -1}
 	i := t.SkipWS(lo, hi)
@@ -541,7 +541,9 @@ func (b *builder) scopePrelude(lo, hi int) (*scopeSpec, bool) {
 		if err != nil {
 			return nil, false
 		}
-		if r := resolveNesting(l, nil, false); r != nil {
+		// In a style rule "&" in the scoping root is the rule's own selector
+		// (Cascade 6 section 2.2); at the top level it is :scope.
+		if r := resolveNesting(l, parent, false); r != nil {
 			spec.start = newSelectorFromList(r)
 		} else {
 			return nil, false
@@ -725,7 +727,10 @@ func resolveNesting(list *selector.List, parent *selector.List, scoped bool) *se
 		if it.Invalid {
 			continue
 		}
-		nc := rewriteComplex(it, &amp)
+		nc, ok := rewriteComplex(it, &amp, false, parent != nil && listHasHas(parent))
+		if !ok {
+			continue
+		}
 		if parent != nil && it.Relative {
 			firstComb := it.Compounds[0].Comb
 			if firstComb != selector.CombDescendant || !(complexHasNesting(it) || scoped && complexHasScope(it)) {
@@ -803,10 +808,58 @@ func complexHasScope(c *selector.Complex) bool {
 }
 
 func complexHasNesting(c *selector.Complex) bool {
+	if c.Invalid {
+		// A forgiving list keeps its invalid items' text. Such an item still
+		// makes the selector contain a nesting selector when it mentions one
+		// (Nesting 1 section 3.1), so the selector is not made relative.
+		return rawMentionsNesting(c.Raw)
+	}
 	for i := range c.Compounds {
 		for j := range c.Compounds[i].Simples {
 			if simpleHasNesting(&c.Compounds[i].Simples[j]) {
 				return true
+			}
+		}
+	}
+	return false
+}
+
+// rawMentionsNesting reports whether the source text of a dropped selector has
+// a "&" token, however deeply it is bracketed.
+func rawMentionsNesting(raw string) bool {
+	if !strings.Contains(raw, "&") {
+		return false
+	}
+	t, err := css.Tokenize(raw, nil)
+	if err != nil {
+		return false
+	}
+	for i := range t.Toks {
+		if t.IsDelim(i, '&') {
+			return true
+		}
+	}
+	return false
+}
+
+// listHasHas reports whether :has() appears anywhere in the list.
+func listHasHas(l *selector.List) bool {
+	stack := []*selector.List{l}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for i := range cur.Items {
+			c := &cur.Items[i]
+			for j := range c.Compounds {
+				for k := range c.Compounds[j].Simples {
+					s := &c.Compounds[j].Simples[k]
+					if s.Kind == selector.KindPseudoClass && s.Class == selector.PseudoHas {
+						return true
+					}
+					if s.Sub != nil {
+						stack = append(stack, s.Sub)
+					}
+				}
 			}
 		}
 	}
@@ -827,8 +880,12 @@ func simpleHasNesting(s *selector.Simple) bool {
 	return false
 }
 
-// rewriteComplex copies c with every nesting selector replaced by amp.
-func rewriteComplex(c *selector.Complex, amp *selector.Simple) selector.Complex {
+// rewriteComplex copies c with every nesting selector replaced by amp. It
+// reports false when the result cannot be valid: :has() cannot hold another
+// :has(), so a nesting selector inside :has() fails when the parent holds one
+// (ampHasHas). In a forgiving list the failing item is dropped, as an invalid
+// one is; elsewhere the whole selector fails.
+func rewriteComplex(c *selector.Complex, amp *selector.Simple, inHas, ampHasHas bool) (selector.Complex, bool) {
 	out := *c
 	out.Compounds = make([]selector.Compound, len(c.Compounds))
 	for i := range c.Compounds {
@@ -838,17 +895,35 @@ func rewriteComplex(c *selector.Complex, amp *selector.Simple) selector.Complex 
 			s := src.Simples[j]
 			switch {
 			case s.Kind == selector.KindNesting:
+				if inHas && ampHasHas {
+					return out, false
+				}
 				s = *amp
 			case s.Sub != nil && simpleHasNesting(&s):
+				forgiving := s.Kind == selector.KindPseudoClass && (s.Class == selector.PseudoIs || s.Class == selector.PseudoWhere)
 				sub := &selector.List{Items: make([]selector.Complex, len(s.Sub.Items))}
 				for k := range s.Sub.Items {
-					sub.Items[k] = rewriteComplex(&s.Sub.Items[k], amp)
-					sub.Items[k].Specificity = selector.SpecificityOf(&sub.Items[k])
+					item := &s.Sub.Items[k]
+					if item.Invalid {
+						sub.Items[k] = *item
+						continue
+					}
+					r, ok := rewriteComplex(item, amp, inHas || s.Kind == selector.KindPseudoClass && s.Class == selector.PseudoHas, ampHasHas)
+					if !ok {
+						if !forgiving {
+							return out, false
+						}
+						r = selector.Complex{Invalid: true, Raw: item.Raw}
+					}
+					sub.Items[k] = r
+					if !r.Invalid {
+						sub.Items[k].Specificity = selector.SpecificityOf(&sub.Items[k])
+					}
 				}
 				s.Sub = sub
 			}
 			out.Compounds[i].Simples[j] = s
 		}
 	}
-	return out
+	return out, true
 }
