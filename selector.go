@@ -203,6 +203,9 @@ func (s *Selector) PseudoElement(i int) string {
 	if i < 0 || i >= s.Len() {
 		return ""
 	}
+	if k := s.items[i].pkey; k != "" {
+		return k
+	}
 	if p := s.items[i].pseudo; p != nil {
 		return p.Name
 	}

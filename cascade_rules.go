@@ -178,6 +178,9 @@ type ruleSet struct {
 	// cross holds the items that select across a shadow boundary: those
 	// whose pseudo-element is ::slotted() or ::part().
 	cross []entry
+	// crossPseudo is set when a selector styles a pseudo-element of the
+	// elements ::slotted() or ::part() select.
+	crossPseudo bool
 
 	byID, byClass, byAttr, byType map[string][]entry
 	pseudo                        map[string][]entry // selectors ending in a pseudo-element, by its name
@@ -206,7 +209,7 @@ func (rs *ruleSet) finish() {
 	for _, r := range rs.rules {
 		rs.indexPseudo(r)
 		for i, c := range r.sel.items {
-			if !c.never && (c.pseudo == c.slotted && c.slotted != nil || c.pseudo == c.part && c.part != nil) {
+			if !c.never && (c.slotted != nil || c.part != nil) && c.pkey == "" {
 				rs.cross = append(rs.cross, entry{r, int32(i), c.spec})
 			}
 			if c.never || c.pseudo != nil {

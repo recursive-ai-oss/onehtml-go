@@ -350,8 +350,14 @@ func (r Rule) Target() *Target {
 // and the contents of template elements are left out, as are style elements
 // the parser made up (they have no source text).
 func (d *Document) Stylesheets() []*Stylesheet {
+	return d.sheetsOf(d.Root(), "inline:")
+}
+
+// sheetsOf reads the <style> elements below root, naming the sheets prefix0,
+// prefix1, and so on.
+func (d *Document) sheetsOf(root Node, prefix string) []*Stylesheet {
 	var out []*Stylesheet
-	for n := range d.Nodes() {
+	for n := range root.Descendants() {
 		if n.Kind() != ElementNode || n.rec().ns != HTML || n.rec().name != atom.Style {
 			continue
 		}
@@ -368,7 +374,7 @@ func (d *Document) Stylesheets() []*Stylesheet {
 		if hi < lo {
 			hi = lo
 		}
-		s := &Stylesheet{name: "inline:" + itoa(len(out)), text: string(d.text[lo:hi]), base: int(lo), src: d.source, omap: d.omap, enc: d.enc, owner: d, elem: n.id}
+		s := &Stylesheet{name: prefix + itoa(len(out)), text: string(d.text[lo:hi]), base: int(lo), src: d.source, omap: d.omap, enc: d.enc, owner: d, elem: n.id}
 		if err := s.parse(); err != nil {
 			continue
 		}

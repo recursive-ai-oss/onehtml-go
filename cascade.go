@@ -165,7 +165,8 @@ type engine struct {
 	hints  map[string]*style.Declaration
 
 	kfOnce sync.Once
-	kf     map[string]*kfRule // winning @keyframes rule of each name, built on first use
+	kf     map[string]*kfRule           // winning @keyframes rule of each name in the document tree, built on first use
+	kfTree map[int32]map[string]*kfRule // the same for each shadow root, by root id
 
 	ptOnce sync.Once
 	pt     map[string]*ptRule // winning @position-try rule of each name, built on first use

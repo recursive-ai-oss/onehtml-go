@@ -12,19 +12,20 @@ import (
 // pseudo-element under the pseudo-element's name, for [Styles.PseudoStyle].
 func (rs *ruleSet) indexPseudo(r *rule) {
 	for i, c := range r.sel.items {
-		if c.never || c.pseudo == nil || c.slotted != nil || c.part != nil {
-			// ::slotted() and ::part() select the elements themselves, across a
-			// shadow boundary; the cascade matches them with the element rules.
+		if c.never || c.pkey == "" {
+			// A selector of ::slotted() or ::part() alone selects the elements
+			// themselves, across a shadow boundary; the cascade matches it with
+			// the element rules. One that goes on to a pseudo-element
+			// (::slotted(b)::before) styles that pseudo-element of those elements.
 			continue
+		}
+		if c.slotted != nil || c.part != nil {
+			rs.crossPseudo = true
 		}
 		if rs.pseudo == nil {
 			rs.pseudo = map[string][]entry{}
 		}
-		name := asciiLowerString(c.pseudo.Name)
-		if name == "scroll-button" && len(c.pseudo.Args) == 1 {
-			// One key per direction: the argument picks the pseudo-element.
-			name += "(" + asciiLowerString(c.pseudo.Args[0].Value) + ")"
-		}
+		name := c.pkey
 		rs.pseudo[name] = append(rs.pseudo[name], entry{r, int32(i), c.spec})
 	}
 }
@@ -102,7 +103,8 @@ func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*s
 	var es []sentry
 	nr, host := s.shadowPlace(n.id)
 	for _, rs := range s.eng.sets {
-		if !s.setApplies(rs, nr, host) {
+		applies := s.setApplies(rs, nr, host)
+		if !applies && !rs.crossPseudo {
 			continue
 		}
 		for _, name := range names {
@@ -112,7 +114,15 @@ func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*s
 			}
 			base := len(es)
 			for _, e := range list {
-				ok, prox := s.itemMatches(&e, n)
+				var ok bool
+				prox := int32(noScope)
+				if c := e.r.sel.items[e.item]; c.slotted != nil {
+					ok = s.slottedMatch(rs, &e, c, n, nr)
+				} else if c.part != nil {
+					ok = nr >= 0 && s.partMatch(rs, &e, c, n, nr)
+				} else if applies {
+					ok, prox = s.itemMatches(&e, n)
+				}
 				if !ok {
 					continue
 				}
@@ -153,13 +163,19 @@ func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*s
 // colons: "before", "after", "marker", "selection", "placeholder",
 // "slider-thumb", "slider-track" or "slider-fill" (the vendor names of the
 // slider parts in selectors, such as ::-webkit-slider-thumb, count too), or
-// "scroll-button(direction)" for one of the ::scroll-button() pseudo-elements
+// "before::marker" or "after::marker" for the marker of a ::before or ::after
+// (CSS Pseudo-Elements 4, section 4.1; it inherits from that pseudo-element),
+// or "scroll-button(direction)" for one of the ::scroll-button() pseudo-elements
 // (up, down, left, right, block-start, block-end, inline-start, inline-end,
 // prev or next; see the rules below). Only
 // rules whose selector ends in exactly that pseudo-element apply, and the
 // pseudo-element inherits from its element. A pseudo-element that generates
 // no box (its content is none or normal) still has a style here; the caller
 // reads the content property.
+//
+// ::slotted(compound)::before and ::part(name)::after rules style the
+// pseudo-element of the slotted or exported element they select, in the
+// stylesheet of the tree they are written in.
 //
 // A ::before or ::after has a style only when a rule styles it. A ::marker
 // also has one on a list item (an li element or display: list-item) that no rule styles, and
@@ -200,6 +216,20 @@ func (s *Styles) PseudoStyle(n Node, kind string) *ComputedStyle {
 	}
 	if kind == "column" && !s.isMulticol(n.id) {
 		return nil
+	}
+	if i := strings.LastIndex(kind, "::"); i > 0 {
+		// A chained pseudo-element (::before::marker) inherits from the
+		// pseudo-element it hangs on, or from the element when no rule styles
+		// that one (Pseudo-Elements 4, section 4.1).
+		decls := s.pseudoDecls(n, []string{kind}, nil)
+		if len(decls) == 0 {
+			return nil
+		}
+		parent := s.get(n.id)
+		if pd := s.pseudoDecls(n, pseudoNames(kind[:i]), nil); len(pd) > 0 {
+			parent = s.computeFor(n.id, parent, pd, true)
+		}
+		return &ComputedStyle{s.computeFor(n.id, parent, decls, true)}
 	}
 	decls := s.pseudoDecls(n, pseudoNames(kind), pseudoAllowed(kind))
 	if len(decls) == 0 {

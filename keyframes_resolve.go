@@ -77,7 +77,7 @@ func (s *Styles) ResolveAnimations(n Node) []*ResolvedKeyframes {
 		if nm == "" {
 			continue
 		}
-		rule, ok := s.eng.keyframeRules()[nm]
+		rule, ok := s.keyframesFor(n, nm)
 		if !ok {
 			continue
 		}
@@ -94,7 +94,7 @@ func (s *Styles) ResolveKeyframes(n Node, name string) (*ResolvedKeyframes, bool
 	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
 		return nil, false
 	}
-	rule, ok := s.eng.keyframeRules()[name]
+	rule, ok := s.keyframesFor(n, name)
 	if !ok {
 		return nil, false
 	}

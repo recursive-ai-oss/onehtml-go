@@ -39,6 +39,10 @@ type cComplex struct {
 	spec   selector.Specificity
 	never  bool             // invalid forgiving item, "||", or a nesting that cannot match
 	pseudo *selector.Simple // the pseudo-element the selector ends in, kept out of comps
+	// pkey names the pseudo-element the selector styles, apart from ::slotted()
+	// and ::part(): "before", or "before::marker" for a chain (Pseudo-Elements
+	// 4, section 4.1). It is empty when the selector selects elements.
+	pkey string
 	// slotted and part are the ::slotted() and ::part() of the selector, when
 	// it has one; they select across a shadow boundary, so the cascade
 	// matches them apart from the other pseudo-elements. slottedArg is the
@@ -94,6 +98,16 @@ func (c *compiler) complex(x *selector.Complex) *cComplex {
 			if s.Kind == selector.KindPseudoElement {
 				// Only the last compound may carry one; the parser enforces it.
 				out.pseudo = s
+				if s.Element != selector.ElementSlotted && s.Element != selector.ElementPart {
+					nm := asciiLowerString(s.Name)
+					if nm == "scroll-button" && len(s.Args) == 1 {
+						nm += "(" + asciiLowerString(s.Args[0].Value) + ")"
+					}
+					if out.pkey != "" {
+						nm = out.pkey + "::" + nm
+					}
+					out.pkey = nm
+				}
 				switch s.Element {
 				case selector.ElementSlotted:
 					out.slotted = s

@@ -139,7 +139,7 @@ func (s *Styles) matchCross(rs *ruleSet, n Node, nr int32, base int, gen int32, 
 		e := &rs.cross[k]
 		c := e.r.sel.items[e.item]
 		var ok bool
-		if c.slotted != nil && c.pseudo == c.slotted {
+		if c.slotted != nil {
 			ok = s.slottedMatch(rs, e, c, n, nr)
 		} else {
 			ok = nr >= 0 && s.partMatch(rs, e, c, n, nr)

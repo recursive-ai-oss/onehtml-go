@@ -248,30 +248,80 @@ func (r *KeyframesRule) signature() string {
 
 func formatOffset(f float64) string { return strconv.FormatFloat(f, 'g', -1, 64) }
 
-// keyframes finds the winning rule of every name once: the later origin wins,
-// then the higher layer (unlayered rules are above all layers), then the later
-// rule (Cascade 5, section 6.4, applied to rules the way CSS Animations 1,
-// section 3, asks for).
+// keyframeRules finds the winning rule of every name in the document's own
+// tree once: the later origin wins, then the higher layer (unlayered rules are
+// above all layers), then the later rule (Cascade 5, section 6.4, applied to
+// rules the way CSS Animations 1, section 3, asks for). The rules of shadow
+// trees are tree-scoped names and are kept apart; see keyframeRulesIn.
 func (e *engine) keyframeRules() map[string]*kfRule {
-	e.kfOnce.Do(func() {
-		type rank struct{ set, layer, order int }
-		best := map[string]rank{}
-		e.kf = map[string]*kfRule{}
-		for si, rs := range e.sets {
-			for _, r := range rs.kfs {
-				k := rank{si, int(rs.layerRank(r.layer, false)), r.order}
-				if old, ok := best[r.Name]; ok && (old.set > k.set || old.set == k.set && (old.layer > k.layer || old.layer == k.layer && old.order > k.order)) {
-					continue
-				}
-				best[r.Name] = k
-				e.kf[r.Name] = r
+	e.kfOnce.Do(e.buildKeyframes)
+	return e.kf
+}
+
+// keyframeRulesIn is keyframeRules for the tree whose shadow root has id
+// root, or for the document when root is negative.
+func (e *engine) keyframeRulesIn(root int32) map[string]*kfRule {
+	e.kfOnce.Do(e.buildKeyframes)
+	if root < 0 {
+		return e.kf
+	}
+	return e.kfTree[root]
+}
+
+func (e *engine) buildKeyframes() {
+	type rank struct{ set, layer, order int }
+	best := map[int32]map[string]rank{}
+	e.kf = map[string]*kfRule{}
+	for si, rs := range e.sets {
+		dst := e.kf
+		root := rs.root
+		if root >= 0 {
+			if e.kfTree == nil {
+				e.kfTree = map[int32]map[string]*kfRule{}
 			}
+			if e.kfTree[root] == nil {
+				e.kfTree[root] = map[string]*kfRule{}
+			}
+			dst = e.kfTree[root]
 		}
-		for _, r := range e.kf {
+		if best[root] == nil {
+			best[root] = map[string]rank{}
+		}
+		for _, r := range rs.kfs {
+			k := rank{si, int(rs.layerRank(r.layer, false)), r.order}
+			if old, ok := best[root][r.Name]; ok && (old.set > k.set || old.set == k.set && (old.layer > k.layer || old.layer == k.layer && old.order > k.order)) {
+				continue
+			}
+			best[root][r.Name] = k
+			dst[r.Name] = r
+		}
+	}
+	for _, r := range e.kf {
+		r.Layer = r.layer.path()
+	}
+	for _, m := range e.kfTree {
+		for _, r := range m {
 			r.Layer = r.layer.path()
 		}
-	})
-	return e.kf
+	}
+}
+
+// lookupKeyframes finds the rule a tree-scoped reference from the tree with
+// the given root (-1 for the document) names: the tree's own rule, else the
+// one in the tree of the shadow host, and so on outwards (CSS Shadow 1,
+// section 4.2).
+func (s *Styles) lookupKeyframes(root int32, name string) (*kfRule, bool) {
+	d := s.doc
+	for hops := 0; hops < maxShadowHops; hops++ {
+		if r, ok := s.eng.keyframeRulesIn(root)[name]; ok {
+			return r, true
+		}
+		if root < 0 {
+			return nil, false
+		}
+		root, _ = s.shadowPlace(d.nodes[root].aux)
+	}
+	return nil, false
 }
 
 // Keyframes returns the @keyframes rule the name refers to: the winning rule
@@ -280,6 +330,10 @@ func (e *engine) keyframeRules() map[string]*kfRule {
 // within an origin and layer, an unlayered rule beats a layered one, and the
 // author origin beats the user origin. It reports false when no rule has the
 // name. The result is shared; do not change it.
+//
+// Only rules of the document's own tree count: a @keyframes rule written in a
+// shadow root's style sheet is a tree-scoped name (CSS Shadow 1, section 4.2)
+// and is found through [Styles.KeyframesFor] or [Styles.KeyframesIn].
 func (s *Styles) Keyframes(name string) (*KeyframesRule, bool) {
 	if !s.ok() {
 		return nil, false
@@ -289,6 +343,56 @@ func (s *Styles) Keyframes(name string) (*KeyframesRule, bool) {
 		return nil, false
 	}
 	return &r.KeyframesRule, true
+}
+
+// KeyframesIn returns the @keyframes rule that a reference to name resolves
+// to when the reference comes from the tree with the given root: a shadow
+// root, or the document (any other node of the document stands for its
+// tree's root). The tree's own rules are searched first, then those of the
+// tree of its shadow host, and so on up to the document (CSS Shadow 1,
+// section 4.2: @keyframes is a global name). A rule of the same name in a
+// different tree never matches. It reports false when none is found. The
+// result is shared; do not change it.
+func (s *Styles) KeyframesIn(tree Node, name string) (*KeyframesRule, bool) {
+	if !s.ok() || tree.doc != s.doc || !tree.Valid() {
+		return nil, false
+	}
+	r, ok := s.lookupKeyframes(s.treeRoot(tree), name)
+	if !ok {
+		return nil, false
+	}
+	return &r.KeyframesRule, true
+}
+
+// KeyframesFor returns the @keyframes rule that element n's animation-name
+// entry name refers to: the lookup of [Styles.KeyframesIn] from the tree of the
+// declaration that gave n its animation-name (see [Styles.ReferenceTree]), so
+// a name set by an outer rule through ::part() or on a shadow host finds the
+// outer tree's rule, and one set inside a shadow tree finds that tree's rule
+// first. It reports false when no rule has the name.
+func (s *Styles) KeyframesFor(n Node, name string) (*KeyframesRule, bool) {
+	r, ok := s.keyframesFor(n, name)
+	if !ok {
+		return nil, false
+	}
+	return &r.KeyframesRule, true
+}
+
+func (s *Styles) keyframesFor(n Node, name string) (*kfRule, bool) {
+	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
+		return nil, false
+	}
+	return s.lookupKeyframes(s.treeRoot(s.ReferenceTree(n, "animation-name")), name)
+}
+
+// treeRoot is the shadow root id of the tree node n stands for, -1 for the
+// document.
+func (s *Styles) treeRoot(n Node) int32 {
+	if n.Kind() == ShadowRootNode {
+		return n.id
+	}
+	root, _ := s.shadowPlace(n.id)
+	return root
 }
 
 // ChangedKeyframes returns the names of the keyframes rules whose winning
@@ -315,8 +419,30 @@ func (s *Styles) ChangedKeyframes(prev *Styles) []string {
 			out = append(out, name)
 		}
 	}
+	// Rules of shadow trees count under their name too.
+	var ta, tb map[int32]map[string]*kfRule
+	if s.ok() {
+		ta = s.eng.kfTree
+	}
+	if prev.ok() {
+		tb = prev.eng.kfTree
+	}
+	for root, m := range ta {
+		for name, r := range m {
+			if o, ok := tb[root][name]; !ok || o.sig != r.sig {
+				out = append(out, name)
+			}
+		}
+	}
+	for root, m := range tb {
+		for name := range m {
+			if _, ok := ta[root][name]; !ok {
+				out = append(out, name)
+			}
+		}
+	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out)
 }
 
 // validTimingList checks a list of <easing-function>s (CSS Easing 2).

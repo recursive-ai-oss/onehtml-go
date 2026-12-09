@@ -268,6 +268,11 @@ func allowedAfter(pe PseudoElement, simple *Simple) bool {
 		}
 		return info.flags&flagUserAction != 0
 	case KindPseudoElement:
+		// ::before::marker and ::after::marker chain (Pseudo-Elements 4,
+		// section 4.1); ::part() and ::slotted() take the tree-abiding ones.
+		if (pe == ElementBefore || pe == ElementAfter) && simple.Element == ElementMarker {
+			return true
+		}
 		return (pe == ElementPart || pe == ElementSlotted) && elementInfo[simple.Element].flags&flagTree != 0
 	}
 	return false
