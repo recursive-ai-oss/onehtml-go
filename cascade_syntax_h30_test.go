@@ -1,6 +1,7 @@
 package onehtml_test
 
 import (
+	"strings"
 	"testing"
 
 	"recursiveai.org/go/onehtml"
@@ -56,6 +57,61 @@ func TestAnimationNameEmptyString(t *testing.T) {
 		doc, st := styled(t, `<p id=x style="`+c.decl+`">`, onehtml.StyleContext{})
 		if got := st.ComputedStyle(byID(t, doc, "x")).Get("animation-name"); got != c.want {
 			t.Errorf("%s: animation-name = %q, want %q", c.decl, got, c.want)
+		}
+	}
+}
+
+// TestRevertLayerImportant: Cascade 5 section 7.3.2. An important revert-layer
+// rolls back to the declarations of earlier layers in layer order; the later
+// layers' important declarations, which would otherwise rank below it, are
+// rolled back too.
+func TestRevertLayerImportant(t *testing.T) {
+	for _, c := range []struct{ name, css, want string }{
+		{"important revert-layer skips later layers", `
+@layer { #x { color: green } }
+@layer { #x { color: red; color: red !important; color: revert-layer !important } }
+@layer { #x { color: red; color: red !important } }`, "rgb(0, 128, 0)"},
+		{"normal revert-layer", `
+@layer { #x { color: green } }
+@layer { #x { color: revert-layer } }
+@layer { #x { color: red } }`, "rgb(255, 0, 0)"},
+		{"normal revert-layer without earlier layer", `
+@layer { #x { color: revert-layer } }
+#x { color: green }`, "rgb(0, 128, 0)"},
+		{"revert-layer keeps an earlier important", `
+@layer { #x { color: green !important } }
+@layer { #x { color: revert-layer !important } }
+@layer { #x { color: red !important } }`, "rgb(0, 128, 0)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			doc, st := styled(t, `<style>`+c.css+`</style><p id=x>`, onehtml.StyleContext{})
+			if got := st.ComputedStyle(byID(t, doc, "x")).Get("color"); got != c.want {
+				t.Errorf("color = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// TestRevertLayerInKeyframe: Cascade 5 section 7.3 and Animations 1 section
+// 4.3. A keyframe is in the animation origin, so revert-layer there gives the
+// author-origin value of the element and revert gives the user origin's.
+func TestRevertLayerInKeyframe(t *testing.T) {
+	for _, c := range []struct{ kw, want string }{
+		{"revert-layer", "150px"},
+		{"revert", "auto"},
+	} {
+		doc, _ := onehtml.Parse(strings.NewReader(`<style>
+#x { width: 150px; animation: anim linear 2s -1s paused }
+@keyframes anim { from { width: 50px } to { width: ` + c.kw + ` } }
+</style><div id=x>`))
+		st := doc.Style()
+		anims := st.ResolveAnimations(doc.ElementByID("x"))
+		if len(anims) != 1 {
+			t.Fatalf("%s: %d animations", c.kw, len(anims))
+		}
+		last := anims[0].Keyframes[len(anims[0].Keyframes)-1]
+		if got := last.Values[0].Value; got != c.want {
+			t.Errorf("%s: to width = %q, want %q", c.kw, got, c.want)
 		}
 	}
 }

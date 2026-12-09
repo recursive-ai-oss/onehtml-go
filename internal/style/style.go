@@ -267,11 +267,30 @@ type resolved struct {
 	idx  int32 // hist index of e
 }
 
+// groupOrigin names the origin of a cascade group: user agent, user or author.
+func groupOrigin(g int32) int32 {
+	switch g {
+	case 0, 5:
+		return 0
+	case 1, 4:
+		return 1
+	}
+	return 2
+}
+
+// lowerRank reports whether a is a level that b gives way to. For revert it
+// is a lower origin or importance level. For revert-layer a declaration of the
+// same origin counts only when its layer comes earlier in layer order, in
+// either importance, so an important revert-layer skips the later layers'
+// important declarations too (Cascade 5 section 7.3.2).
 func lowerRank(a, b *Declaration, layerToo bool) bool {
+	if layerToo && groupOrigin(a.Group) == groupOrigin(b.Group) {
+		return a.LayerOrder < b.LayerOrder
+	}
 	if a.Group != b.Group {
 		return a.Group < b.Group
 	}
-	return layerToo && a.Layer < b.Layer
+	return false
 }
 
 // revertTarget finds the entry a revert or revert-layer at e gives way to: the

@@ -25,6 +25,11 @@ type Declaration struct {
 	Important bool
 	// Group and Layer: see the type comment.
 	Group, Layer int32
+	// LayerOrder is the position of the declaration's layer in layer order,
+	// whatever its importance: important declarations reverse the order of
+	// layers in Layer, but revert-layer rolls back by layer order
+	// (Cascade 5 section 6.4.2 and 7.3.2).
+	LayerOrder int32
 	// Inline marks a declaration of a style attribute and Hint one that a
 	// presentational attribute stands for. The cascade sets them.
 	Inline, Hint bool

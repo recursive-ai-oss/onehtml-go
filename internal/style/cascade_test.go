@@ -129,7 +129,7 @@ func TestRevertAndLayers(t *testing.T) {
 	mk := func(group, layer int32, css string) []*Declaration {
 		ds := ParseInline(css)
 		for _, d := range ds {
-			d.Group, d.Layer = group, layer
+			d.Group, d.Layer, d.LayerOrder = group, layer, layer
 		}
 		return ds
 	}

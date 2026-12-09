@@ -200,6 +200,7 @@ func (rs *ruleSet) finish() {
 		for _, d := range r.decls {
 			d.Group = groupOf(rs.origin, d.Important)
 			d.Layer = rs.layerRank(r.layer, d.Important)
+			d.LayerOrder = r.layer.rank
 		}
 	}
 	rs.byID = map[string][]entry{}

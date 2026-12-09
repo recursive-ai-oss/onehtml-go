@@ -65,10 +65,10 @@ func TestRevertLayerInFallback(t *testing.T) {
 	low := ParseInline("--x: PASS; margin: 1px; padding-left: 1px")
 	high := ParseInline("--x: var(--unknown, revert-layer); margin: var(--unknown, revert-layer); padding-left: var(--unknown, revert-layer)")
 	for _, d := range low {
-		d.Layer = 0
+		d.Layer, d.LayerOrder = 0, 0
 	}
 	for _, d := range high {
-		d.Layer = 1
+		d.Layer, d.LayerOrder = 1, 1
 	}
 	s := Compute(nil, nil, append(low, high...))
 	for prop, want := range map[string]string{"--x": "PASS", "margin": "1px", "margin-left": "1px", "padding-left": "1px"} {

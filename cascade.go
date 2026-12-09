@@ -818,6 +818,7 @@ func (e *engine) inlineEntries(n Node, out []sentry, ctxNormal, ctxImportant int
 			d.Inline = true
 			d.Group = groupOf(OriginAuthor, d.Important)
 			d.Layer = e.author.unlayered(d.Important)
+			d.LayerOrder = 1 << 30 // an element's style attribute is after every layer
 		}
 		e.inline[text] = ds
 	}
@@ -850,7 +851,7 @@ func (e *engine) hintEntries(n Node, out []sentry) []sentry {
 			}
 			if d != nil {
 				d.Hint = true
-				d.Group, d.Layer = groupAuthorNormal, -1
+				d.Group, d.Layer, d.LayerOrder = groupAuthorNormal, -1, -1
 			}
 			e.hints[key] = d
 		}

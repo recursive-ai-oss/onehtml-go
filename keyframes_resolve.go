@@ -1,6 +1,7 @@
 package onehtml
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -261,7 +262,13 @@ func (s *Styles) resolveRule(el elementStyle, rule *kfRule, timing, comp string)
 		if st, ok := computed[d]; ok {
 			return st
 		}
-		decls := append(slices.Clone(el.decls), d)
+		// A keyframe declaration is in the animation origin, above every normal
+		// author declaration. revert gives way to the user origin and
+		// revert-layer to the author origin (Cascade 5 section 7.3). The copy
+		// leaves the shared declaration untouched.
+		dc := *d
+		dc.Group, dc.LayerOrder = groupAuthorNormal, math.MaxInt32
+		decls := append(slices.Clone(el.decls), &dc)
 		st := s.eng.table.ComputeFresh(el.parent, decls)
 		computed[d] = st
 		return st
