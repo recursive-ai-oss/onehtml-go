@@ -71,6 +71,9 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 	d := &Declaration{Important: important, id: declIDs.Add(1)}
 	d.val = newValue(t, lo, hi)
 	if len(name) >= 2 && name[0] == '-' && name[1] == '-' {
+		if len(name) == 2 {
+			return nil, false // "--" alone is reserved (Variables 1 section 2)
+		}
 		d.Custom = name
 		d.scanAttr(t, d.val.lo, d.val.hi)
 		d.scanContainerUnits(t, d.val.lo, d.val.hi)
@@ -96,6 +99,11 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 	d.mayKW = d.hasVar && mayYieldKeyword(t, d.val.lo, d.val.hi)
 	d.usesCQ = d.usesCQ || d.hasVar
 	if d.hasVar {
+		// The rest waits for computed-value time, but the value must still be
+		// a <declaration-value> and every var() well formed.
+		if !validDeclarationValue(t, d.val.lo, d.val.hi) {
+			return nil, false
+		}
 		return d, validVarSyntax(t, d.val.lo, d.val.hi)
 	}
 	if !validTopLevel(t, d.val.lo, d.val.hi) {
@@ -180,14 +188,37 @@ func validTopLevel(t *css.Tokens, lo, hi int) bool {
 }
 
 func validCustomValue(t *css.Tokens, lo, hi int) bool {
-	if !validTopLevel(t, lo, hi) {
+	if !validDeclarationValue(t, lo, hi) {
 		return false
 	}
 	return validVarSyntax(t, lo, hi)
 }
 
-// validVarSyntax checks every var() in the range: the first argument is a
-// dashed identifier or an ident(), followed by nothing or a comma (Variables 1 §3).
+// validDeclarationValue reports whether tokens [lo, hi) fit CSS Syntax 3's
+// <declaration-value>: no bad string or bad URL at any depth, no unmatched
+// closing bracket, and no semicolon or "!" outside brackets. A semicolon or "!"
+// inside brackets is fine, so `[;]` and `(!)` pass.
+func validDeclarationValue(t *css.Tokens, lo, hi int) bool {
+	depth := 0
+	for i := lo; i < hi; i++ {
+		k := t.Kind(i)
+		switch {
+		case k == css.BadString, k == css.BadURL:
+			return false
+		case k == css.Semicolon && depth == 0, k == css.Delim && depth == 0 && t.IsDelim(i, '!'):
+			return false
+		case k.Opens():
+			depth++
+		case k == css.RParen || k == css.RBracket || k == css.RBrace:
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func validVarSyntax(t *css.Tokens, lo, hi int) bool {
 	for i := lo; i < hi; i++ {
 		if t.Kind(i) == css.Function && asciiEq(t.Value(i), "attr") {
@@ -202,23 +233,20 @@ func validVarSyntax(t *css.Tokens, lo, hi int) bool {
 		if t.Kind(i) != css.Function || !asciiEq(t.Value(i), "var") {
 			continue
 		}
+		// Variables 2: the name argument is itself a <declaration-value>, so
+		// var(1px) parses and only fails when the name is looked up. The
+		// fallback after the first top-level comma may be empty but must be a
+		// <declaration-value> too (Variables 1 section 3).
 		ilo, ihi := t.Inner(i)
-		ilo = t.SkipWS(ilo, ihi)
-		if ilo >= ihi {
+		c := ilo
+		for c < ihi && t.Kind(c) != css.Comma {
+			c = t.Next(c)
+		}
+		nlo, nhi := t.TrimWS(ilo, c)
+		if nlo >= nhi || !validDeclarationValue(t, nlo, nhi) {
 			return false
 		}
-		switch {
-		case t.Kind(ilo) == css.Function && asciiEq(t.Value(ilo), "ident"):
-			// ident() makes the name at computed-value time (Values 5 §9.1).
-		case t.Kind(ilo) == css.Ident:
-			if n := t.Value(ilo); len(n) < 2 || n[0] != '-' || n[1] != '-' {
-				return false
-			}
-		default:
-			return false
-		}
-		j := t.SkipWS(t.Next(ilo), ihi)
-		if j < ihi && t.Kind(j) != css.Comma {
+		if c < ihi && !validDeclarationValue(t, c+1, ihi) {
 			return false
 		}
 	}

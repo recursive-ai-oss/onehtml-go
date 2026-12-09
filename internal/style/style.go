@@ -152,6 +152,14 @@ func ComputeElement(ctx *Context, parent *Style, decls []*Declaration, el *Eleme
 	for _, d := range decls {
 		s.add(d)
 	}
+	registered := s.ctx != nil && len(s.ctx.Registered) > 0
+	if registered {
+		// A registered <color> computes light-dark() while custom properties
+		// are resolved, so the used color scheme has to be known by then. A
+		// color-scheme that reads a custom property is settled below.
+		s.initScheme()
+	}
+	pre := s.dark
 	s.initCustoms()
 	s.initFontSize()
 	if s.ctx != nil && len(s.ctx.Registered) > 0 && s.fontSize != s.parentFontSize() {
@@ -161,6 +169,9 @@ func ComputeElement(ctx *Context, parent *Style, decls []*Declaration, el *Eleme
 		s.initCustoms()
 	}
 	s.initScheme()
+	if registered && s.dark != pre {
+		s.initCustoms()
+	}
 	s.initColor()
 	s.initFontWeight()
 	s.GetProp(pDisplay) // cached now so a child never recurses up the tree for it
