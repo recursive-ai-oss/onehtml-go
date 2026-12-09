@@ -84,17 +84,23 @@ func (env *substEnv) varName(t *css.Tokens, ilo, ihi int) (name string, end int)
 	if ilo >= ihi {
 		return "", ilo
 	}
+	end = t.Next(ilo)
+	// A name argument of several tokens, or of one that is not an identifier,
+	// parses (Variables 2) but names no custom property.
+	if j := t.SkipWS(end, ihi); j < ihi && t.Kind(j) != css.Comma {
+		return "", end
+	}
 	switch {
 	case t.Kind(ilo) == css.Ident:
-		return t.Value(ilo), t.Next(ilo)
+		return t.Value(ilo), end
 	case t.Kind(ilo) == css.Function && asciiEq(t.Value(ilo), "ident"):
 		n, ok := env.identText(t, ilo)
 		if !ok {
 			n = ""
 		}
-		return n, t.Next(ilo)
+		return n, end
 	}
-	return "", t.Next(ilo)
+	return "", end
 }
 
 // substitute replaces every substitution function in [lo, hi) with its text:

@@ -43,7 +43,7 @@ func TestCustomPropertiesAndVar(t *testing.T) {
 		{"--x: 1px 2px 3px; margin: var(--x)", "margin-left", "2px", "var() may hold several shorthand values"},
 		{"--x: red; border-top-color: var(--x)", "border-top-color", "rgb(255, 0, 0)", "typed property with var()"},
 		{"margin-left: var(--missing, 1px", "margin-left", "1px", "unclosed var() closes at end of input (CSS Syntax §5.4.7)"},
-		{"margin-left: var(notdashed)", "margin-left", "0px", "§3: var() needs a custom property name; declaration invalid at parse time"},
+		{"margin-left: var(notdashed)", "margin-left", "0px", "Variables 2: the name argument parses; a name that is no custom property is invalid at computed-value time"},
 		{"--empty:; --u: var(--empty); margin-left: 3px", "--u", "", "an empty value substitutes as nothing"},
 	})
 
