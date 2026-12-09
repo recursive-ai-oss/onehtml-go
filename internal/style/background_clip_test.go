@@ -38,6 +38,8 @@ func TestLogicalUprightDirection(t *testing.T) {
 		{"writing-mode:vertical-rl;direction:rtl;text-orientation:upright;margin-inline-start:7px", "margin-top", "7px", "upright: ltr"},
 		{"writing-mode:vertical-lr;direction:rtl;text-orientation:upright;border-inline-end-width:2px;border-inline-end-style:solid", "border-bottom-width", "2px", "upright: ltr, lr"},
 		{"direction:rtl;text-orientation:upright;margin-inline-start:7px", "margin-right", "7px", "horizontal mode keeps its direction"},
+		{"writing-mode:sideways-lr;direction:rtl;text-orientation:upright;margin-inline-start:7px", "margin-top", "7px", "sideways-lr ignores text-orientation"},
+		{"writing-mode:sideways-rl;direction:rtl;text-orientation:upright;margin-inline-start:7px", "margin-bottom", "7px", "sideways-rl ignores text-orientation"},
 		{"writing-mode:vertical-rl;direction:rtl;text-orientation:sideways;margin-inline-start:7px", "margin-bottom", "7px", "sideways keeps its direction"},
 		{"writing-mode:vertical-rl;direction:rtl;text-orientation:upright;text-orientation:mixed;margin-inline-start:7px", "margin-bottom", "7px", "later value wins"},
 	})

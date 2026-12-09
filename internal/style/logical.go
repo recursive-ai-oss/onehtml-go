@@ -13,9 +13,10 @@ import "sync"
 // Writing modes, as far as they decide the mapping.
 const (
 	wmHorizontal uint8 = iota // horizontal-tb
-	wmVerticalRL              // vertical-rl, sideways-rl
+	wmVerticalRL              // vertical-rl
 	wmVerticalLR              // vertical-lr
 	wmSidewaysLR              // sideways-lr
+	wmSidewaysRL              // sideways-rl: maps as vertical-rl, kept apart because text-orientation does not apply to it
 )
 
 // side indexes the physical sides.
@@ -136,7 +137,7 @@ func initLogical() {
 // section 4.1; sideways-lr runs its inline axis bottom to top for ltr).
 func physSides(wm uint8, rtl bool) (bs, be, is, ie side) {
 	switch wm {
-	case wmVerticalRL:
+	case wmVerticalRL, wmSidewaysRL:
 		bs, be = sideRight, sideLeft
 	case wmVerticalLR, wmSidewaysLR:
 		bs, be = sideLeft, sideRight
@@ -293,8 +294,10 @@ func writingModeOf(s string) (uint8, bool) {
 	switch asciiLower(s) {
 	case "horizontal-tb", "lr", "lr-tb", "rl", "rl-tb":
 		return wmHorizontal, true
-	case "vertical-rl", "sideways-rl", "tb", "tb-rl":
+	case "vertical-rl", "tb", "tb-rl":
 		return wmVerticalRL, true
+	case "sideways-rl":
+		return wmSidewaysRL, true
 	case "vertical-lr":
 		return wmVerticalLR, true
 	case "sideways-lr":
@@ -309,14 +312,15 @@ func writingModeOf(s string) (uint8, bool) {
 // as for ltr there.
 func (s *Style) mode() (wm uint8, rtl bool) {
 	wm, rtl, upright := s.rawMode()
-	if upright && wm != wmHorizontal {
+	if upright && (wm == wmVerticalRL || wm == wmVerticalLR) {
 		rtl = false
 	}
 	return
 }
 
 // rawMode returns the writing mode, the computed direction and whether
-// text-orientation computes to upright; children inherit these, not the used
+// text-orientation computes to upright (it matters only in vertical-rl and
+// vertical-lr; sideways modes ignore it); children inherit these, not the used
 // direction.
 func (s *Style) rawMode() (wm uint8, rtl, upright bool) {
 	b := uint8(s.id >> 56)
