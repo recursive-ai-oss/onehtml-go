@@ -2,6 +2,7 @@ package validation
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 
 	"recursiveai.org/go/onehtml"
@@ -163,10 +164,14 @@ var labelFieldRoles = map[string]bool{"checkbox": true, "combobox": true, "listb
 	"menuitemradio": true, "radio": true, "searchbox": true, "slider": true, "spinbutton": true, "switch": true, "textbox": true}
 
 // labelable reports whether the element can be the target of a label (HTML
-// "labelable elements").
-func labelable(n onehtml.Node) bool {
+// "labelable elements"), including the custom elements the style context
+// declares form-associated.
+func labelable(p *Page, n onehtml.Node) bool {
 	if n.Namespace() != onehtml.HTML {
 		return false
+	}
+	if strings.Contains(n.Name(), "-") {
+		return p != nil && p.Styles != nil && slices.Contains(p.Styles.Context().FormAssociated, n)
 	}
 	switch n.Name() {
 	case "button", "meter", "output", "progress", "select", "textarea":
@@ -181,13 +186,13 @@ func labelable(n onehtml.Node) bool {
 // for attribute names, or else the first labelable descendant.
 func labelControl(p *Page, l onehtml.Node) onehtml.Node {
 	if v, ok := l.Get("for"); ok {
-		if els := p.ByID(v); len(els) > 0 && labelable(els[0]) {
+		if els := p.ByID(v); len(els) > 0 && labelable(p, els[0]) {
 			return els[0]
 		}
 		return onehtml.Node{}
 	}
 	for d := range l.Descendants() {
-		if d.IsElement() && labelable(d) {
+		if d.IsElement() && labelable(p, d) {
 			return d
 		}
 	}

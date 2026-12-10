@@ -21,8 +21,13 @@ follows [Semantic Versioning](https://semver.org/).
 - `StyleContext.SystemColors` replaces system colors by keyword (for example `"Canvas": "#202124"`); deprecated keywords follow the keyword they stand for. It works with or without forced colors.
 - `app-region` (`none`, `drag`, `no-drag`; also `-webkit-app-region`) is computed, not inherited.
 - `StyleContext.FormAssociated` lists custom elements the host defined as form-associated: they are labelable elements, so a label's `for` attribute or first labelable descendant can name them (`:hover` and `:active` on a label reach them) and the accessibility tree names them from their labels.
+- The `corner` shorthand and the per-corner and per-side shorthands (`corner-top-left`, `corner-block-end`, and the rest) set a corner shape and a radius together (CSS Borders 4, section 3.9); what a value leaves out resets.
 
 ### Fixed
+- In forced colors mode the dark palette's `ButtonBorder` is white, as the other dark system colours are light on dark.
+- In forced colors mode an `input[type=range]` keeps a transparent background in the dark scheme too, instead of having its scheme-dependent fill forced to opaque `Canvas`.
+- In forced colors mode the initial `fill` of an element computes to `CanvasText` (stroke starts as `none` and is left alone), `svg` takes `forced-color-adjust: preserve-parent-color` and `foreignObject` takes `auto` (CSS Color Adjust 1, sections 3.1 and 3.3).
+- The accessibility checker's label rules treat custom elements listed in `StyleContext.FormAssociated` as labelable.
 - A shorthand in a highlight pseudo-element applies the longhands the pseudo-element takes: `::selection { background: yellow }` sets `background-color`, and `text-emphasis` sets `text-emphasis-color` (CSS Pseudo-Elements 4, section 3.2). The declaration used to be dropped whole.
 - `animation-range`, `scroll-timeline` and `view-timeline` expand to their longhands (CSS Scroll-driven Animations 1, sections 2.3.3, 3.3.3 and 4.2): `animation-range: entry` sets `animation-range-start: entry 0%` and `animation-range-end: entry 100%`, and `view-timeline` also sets `view-timeline-inset`. They used to leave the longhands at their initial values.
 - The `animation` shorthand takes the timeline (`animation: a 1s linear scroll()`, `view()` or a `--name`) and resets `animation-timeline` and `animation-range-*` when it does not (CSS Animations 2, section 3.9). It used to drop the whole declaration when it held a timeline.

@@ -54,6 +54,9 @@ func keepsText(p Prop) bool { return !hasGrammar(p) || textKept[p.Name()] }
 // hasGrammar reports whether expandShorthand knows the shorthand's longhands.
 func hasGrammar(p Prop) bool {
 	name := p.Name()
+	if isCornerShorthand(name) {
+		return true
+	}
 	if box4[name] || pair2[name] || unordered[name] || isGapShorthand(name) {
 		return true
 	}
@@ -99,6 +102,8 @@ func accepts(p Prop, v value) bool {
 func expandShorthand(p Prop, v value) ([]longval, bool) {
 	name := p.Name()
 	switch {
+	case isCornerShorthand(name):
+		return expandCorner(p, v)
 	case box4[name]:
 		return expandBox(p, v)
 	case name == "place-content" || name == "place-items" || name == "place-self":

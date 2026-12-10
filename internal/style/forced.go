@@ -8,7 +8,7 @@ import (
 // pairs. Keywords the section leaves unadjusted (Mark, MarkText) and those it
 // does not list keep their ordinary values.
 const forcedPaletteData = `accentcolor ffffff/000000 accentcolortext 000000/ffffff activetext 00009f/ffff00
-buttonborder 000000/000000 buttonface ffffff/000000 buttontext 000000/ffffff canvas ffffff/000000
+buttonborder 000000/ffffff buttonface ffffff/000000 buttontext 000000/ffffff canvas ffffff/000000
 canvastext 000000/ffffff field ffffff/000000 fieldtext 000000/ffffff graytext 600000/3ff23f
 highlight 37006e/1aebff highlighttext ffffff/000000 linktext 00009f/ffff00 selecteditem 37006e/1aebff
 selecteditemtext ffffff/000000 visitedtext 00009f/ffff00`
@@ -92,6 +92,15 @@ func (s *Style) cascadedValue(p Prop) (value, bool) {
 	return s.effective(p, r.e)
 }
 
+// fillStartsInitial reports whether p takes its initial value here: the
+// cascade says initial, or nothing is cascaded on the root, so there is no
+// parent to inherit from. An element that inherits keeps its parent's value,
+// which was forced there if it needed to be.
+func (s *Style) fillStartsInitial(p Prop) bool {
+	r := s.resolve(p)
+	return r.kind == resInitial || r.kind == resInherit && s.parent == nil
+}
+
 // isSystemColor reports whether v is a single system color keyword or
 // currentcolor, which forcing leaves alone.
 func isSystemColor(v value) bool {
@@ -138,6 +147,12 @@ func (s *Style) forceColors() {
 			continue
 		}
 		v, ok := s.cascadedValue(p)
+		if !ok && n == "fill" && s.fillStartsInitial(p) {
+			// The initial fill is black, a color like any other, so it is
+			// forced too; stroke starts as none, which is not a color.
+			s.forcedPush(p, "CanvasText")
+			continue
+		}
 		if !ok || isSystemColor(v) {
 			continue
 		}

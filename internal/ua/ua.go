@@ -42,6 +42,14 @@ meter, progress { display: inline-block; }
 
 // Forced holds the rules added in forced colors mode (CSS Color Adjust 1
 // section 3.1): the highlight of mark uses the Mark system color pair instead
-// of colors the mode would replace.
+// of colors the mode would replace, and a slider keeps the transparent box it
+// has in the light scheme instead of having a scheme-dependent fill forced
+// into an opaque Canvas. The two svg rules are the ones CSS Color Adjust 1
+// section 3.3 expects: an svg keeps its own colours but takes the text colour
+// of the page around it, and foreignObject goes back to being adjusted.
 const Forced = `mark { color: MarkText; background-color: Mark; }
+input[type=range i] { background-color: transparent !important; }
+@namespace svg url(http://www.w3.org/2000/svg);
+svg|svg { forced-color-adjust: preserve-parent-color; }
+svg|foreignObject { forced-color-adjust: auto; }
 `
