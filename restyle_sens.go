@@ -210,8 +210,14 @@ func (a *analyzer) pseudo(sp *selector.Simple, run chain, inHas bool) {
 	case selector.PseudoChecked:
 		a.implicit("checked", run, inHas, false, true)
 		a.implicit("selected", run, inHas, false, true)
+	case selector.PseudoCurrent:
+		// Bare, it only ever speaks of a ::search-text, which no element style
+		// caches; with arguments it names elements by the playing timeline.
+		if sp.Sub != nil {
+			s.fullAny = true
+		}
 	case selector.PseudoValid, selector.PseudoInvalid, selector.PseudoUserValid, selector.PseudoUserInvalid,
-		selector.PseudoDefault, selector.PseudoIndeterminate, selector.PseudoTargetWithin, selector.PseudoCurrent,
+		selector.PseudoDefault, selector.PseudoIndeterminate, selector.PseudoTargetWithin,
 		selector.PseudoState, selector.PseudoActiveViewTransition, selector.PseudoActiveViewTransitionType:
 		s.fullAny = true
 	}

@@ -59,6 +59,7 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 	ctx.VolumeLocked, ctx.Open = s.carryAll(ctx.VolumeLocked, d), s.carryAll(ctx.Open, d)
 	ctx.FormAssociated = s.carryAll(ctx.FormAssociated, d)
 	ctx.TargetCurrent, ctx.Visited = s.carryAll(ctx.TargetCurrent, d), s.carryAll(ctx.Visited, d)
+	ctx.Autofill = s.carryAll(ctx.Autofill, d)
 	if len(ctx.DisabledScrollButtons) > 0 {
 		bs := make([]ScrollButton, 0, len(ctx.DisabledScrollButtons))
 		for _, b := range ctx.DisabledScrollButtons {

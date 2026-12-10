@@ -44,6 +44,22 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 	case selector.PseudoTargetBefore, selector.PseudoTargetAfter:
 		// They need the scroll marker group's layout order, and match nothing.
 		return false
+	case selector.PseudoAutofill:
+		// HTML Standard, "Pseudo-classes": a control the browser filled in; the
+		// host knows which.
+		if r.ns != HTML {
+			return false
+		}
+		switch d.atomString(r.name) {
+		case "input", "textarea", "select":
+			return m.interaction(id, StateAutofill)
+		}
+		return false
+	case selector.PseudoCurrent:
+		// After ::search-text, the match the user is on; the caller asks for the
+		// style of that highlight. Elsewhere the time-dimensional :current needs
+		// a playing timeline, which a document has not.
+		return s.afterElement && s.Sub == nil && m.interaction(id, StateSearchCurrent)
 	case selector.PseudoOptimum, selector.PseudoSuboptimum, selector.PseudoEvenLessGood:
 		reg, ok := m.meterRegion(id)
 		return ok && reg == meterRegionOf(s.Class)

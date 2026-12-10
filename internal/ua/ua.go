@@ -47,6 +47,19 @@ select:-onehtml-listbox:-onehtml-zero-size { block-size: calc(max(24px, 1lh) * 4
 meter::slider-track { box-sizing: border-box; block-size: 1em; inline-size: 100%; }
 meter::slider-fill { box-sizing: border-box; block-size: 100%; background-color: currentColor; }
 
+/* Find-in-page matches: yellow, and orange for the one the user is on, with
+   black text, as browsers paint them (CSS Pseudo-Elements 4 section 3.1). */
+::search-text { background-color: #ffff00; color: #000000; }
+::search-text:current { background-color: #ff9632; color: #000000; }
+
+/* A control the browser filled in is pale blue with the field's text color; the
+   author cannot restyle it away. */
+input:autofill, textarea:autofill, select:autofill {
+  background-color: #e8f0fe !important;
+  background-image: none !important;
+  color: fieldtext !important;
+}
+
 /* A scroll button is a button (CSS Overflow 5 section 3.4). */
 ::scroll-button(*) {
   display: inline-block;

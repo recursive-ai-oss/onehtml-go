@@ -306,10 +306,14 @@ func (s *Styles) viewTransitionStyle(n Node, base, name string, classes []string
 // A ::before or ::after has a style only when a rule styles it. A ::marker
 // also has one on a list item (an li element or display: list-item) that no rule styles, and
 // a ::placeholder only on an input or textarea with a non-empty placeholder
-// attribute, the slider parts only on an input of type range. A ::selection
-// takes only the properties highlights accept, and inherits from the
+// attribute, the slider parts only on an input of type range. A highlight
+// pseudo-element ("selection", "target-text", "spelling-error", "grammar-error"
+// and the find-in-page "search-text", whose current match is
+// "search-text:current", as :current after ::search-text selects it) takes only the properties highlights accept, and inherits from the
 // ::selection of its parent element, so it has a style when any ancestor
-// does.
+// does. The user agent sheet gives ::search-text and ::search-text:current
+// the colors browsers paint find matches with, so they have a style on every
+// element.
 //
 // ::column (Multi-column 2, section 4.8) has a style on a multi-column
 // container: all of its column boxes share it, and only scroll-margin,
@@ -436,7 +440,7 @@ func (s *Styles) isMulticol(id int32) bool {
 // same pseudo-element of the parent.
 func isHighlight(kind string) bool {
 	switch kind {
-	case "selection", "target-text", "spelling-error", "grammar-error":
+	case "selection", "target-text", "spelling-error", "grammar-error", "search-text", "search-text:current":
 		return true
 	}
 	return false
@@ -456,7 +460,12 @@ func (s *Styles) highlight(id int32, kind string) *style.Style {
 		hl = map[int32]*style.Style{}
 		s.hl[kind] = hl
 	}
-	names := []string{kind}
+	// ::search-text:current is the highlight of the match the user is on: the
+	// rules of ::search-text apply, and :current matches while it is computed.
+	base := strings.TrimSuffix(kind, ":current")
+	names := []string{base}
+	s.searchCur = base != kind
+	defer func() { s.searchCur = false }()
 	var chain []int32
 	for x := id; x >= 0 && d.nodes[x].kind == ElementNode; x = s.flatParent(x) {
 		if _, ok := hl[x]; ok {

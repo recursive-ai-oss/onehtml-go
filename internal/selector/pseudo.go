@@ -130,6 +130,7 @@ const (
 	ElementTargetText
 	ElementSpellingError
 	ElementGrammarError
+	ElementSearchText
 	ElementDetailsContent
 	ElementViewTransition
 	ElementViewTransitionGroup
@@ -303,6 +304,7 @@ var elementInfo = [elementCount]pseudoInfo{
 	ElementTargetText:              {"target-text", argNone, 0},
 	ElementSpellingError:           {"spelling-error", argNone, 0},
 	ElementGrammarError:            {"grammar-error", argNone, 0},
+	ElementSearchText:              {"search-text", argNone, 0},
 	ElementDetailsContent:          {"details-content", argNone, 0},
 	ElementViewTransition:          {"view-transition", argNone, 0},
 	ElementViewTransitionGroup:     {"view-transition-group", argIdentOrStar, 0},
@@ -347,6 +349,8 @@ func init() {
 	for i := PseudoElement(1); i < elementCount; i++ {
 		elementByName[elementInfo[i].name] = i
 	}
+	// Chrome still spells :autofill with its prefix, and pages use it.
+	classByName["-webkit-autofill"] = PseudoAutofill
 }
 
 // String returns the CSS name of the pseudo-class without the colon.

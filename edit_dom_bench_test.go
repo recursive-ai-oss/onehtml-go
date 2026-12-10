@@ -70,6 +70,18 @@ func BenchmarkEditorDOM(b *testing.B) {
 				ed.Commit()
 			}
 		})
+		b.Run(fmt.Sprintf("replaceText/%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			i := 0
+			for b.Loop() {
+				i++
+				ed := d.Edit()
+				if err := ed.ReplaceText(target, [2]string{"one", "two"}[i&1]); err != nil {
+					b.Fatal(err)
+				}
+				ed.Commit()
+			}
+		})
 		b.Run(fmt.Sprintf("mergeTenCommits/%d", n), func(b *testing.B) {
 			ed := d.Edit()
 			var sets []*ChangeSet

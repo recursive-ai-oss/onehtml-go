@@ -160,6 +160,11 @@ type StyleContext struct {
 	// the style a visited link paints with, in which :visited matches these
 	// links and :link the others.
 	Visited []Node
+	// Autofill lists the input, textarea and select elements the browser has
+	// filled in. Each matches :autofill (and :-webkit-autofill), and the user
+	// agent sheet gives it the autofill look (HTML Standard, "Rendering").
+	// Other elements never match.
+	Autofill []Node
 	// DisabledScrollButtons names the scroll buttons that cannot scroll: the
 	// ::scroll-button() of an element in a direction its scroll container has
 	// no room to scroll (CSS Overflow 5 section 3.4). A button of the list
@@ -193,11 +198,11 @@ type StyleContext struct {
 
 // numHostStates is the number of interaction states the host lists per state:
 // the media states, open, the active scroll targets and the visited links.
-const numHostStates = int(StateVisited-StatePlaying) + 1
+const numHostStates = int(StateAutofill-StatePlaying) + 1
 
 // hostNodes lists the nodes of each of those states, in StatePlaying order.
 func (c *StyleContext) hostNodes() [numHostStates][]Node {
-	return [numHostStates][]Node{c.Playing, c.Paused, c.Seeking, c.Buffering, c.Stalled, c.Muted, c.VolumeLocked, c.Open, c.TargetCurrent, c.Visited}
+	return [numHostStates][]Node{c.Playing, c.Paused, c.Seeking, c.Buffering, c.Stalled, c.Muted, c.VolumeLocked, c.Open, c.TargetCurrent, c.Visited, c.Autofill}
 }
 
 // systemColors parses the caller's palette.
@@ -310,6 +315,9 @@ type Styles struct {
 	// buttonOff is whether the scroll button being styled is disabled, set
 	// under mu.
 	buttonOff bool
+	// searchCur is whether the find-in-page highlight being styled is the
+	// current match, set while it is computed.
+	searchCur bool
 
 	// startMode lets the rules inside @starting-style match; it is set only
 	// while a starting style is computed, under mu.
@@ -573,6 +581,10 @@ func (s *Styles) interaction(n Node, st InteractionState) bool {
 		return s.modal[n.id]
 	case StatePlaying, StatePaused, StateSeeking, StateBuffering, StateStalled, StateMuted, StateVolumeLocked, StateOpen, StateTargetCurrent:
 		return s.host[st-StatePlaying][n.id]
+	case StateAutofill:
+		return s.host[st-StatePlaying][n.id]
+	case StateSearchCurrent:
+		return s.searchCur
 	case StateVisited:
 		return s.visitedPass && s.host[st-StatePlaying][n.id]
 	case StateScrollButtonDisabled:

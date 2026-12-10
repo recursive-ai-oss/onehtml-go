@@ -272,6 +272,11 @@ func allowedAfter(pe PseudoElement, simple *Simple) bool {
 			case PseudoTargetCurrent, PseudoTargetBefore, PseudoTargetAfter:
 				return true
 			}
+		case ElementSearchText:
+			// The match the user is on is the current one (Selectors 4 section 9).
+			if simple.Class == PseudoCurrent {
+				return true
+			}
 		case ElementScrollButton:
 			// A scroll button is enabled when its container can scroll that way
 			// (CSS Overflow 5 section 3.4).

@@ -230,10 +230,11 @@ func (s *Style) add(d *Declaration) {
 		return
 	}
 	p := d.Prop
-	if p == pBackgroundColor && d.Important && d.Group == uaImportantGroup {
+	if p == pBackgroundColor && d.Important && d.Group == uaImportantGroup && d.Text() == "transparent" {
 		// The user agent rule that keeps a slider transparent in forced colors
 		// mode is a part of forcing, which applies only where forced-color-adjust
-		// is auto (CSS Color Adjust 1 section 3.2), so it is held back here.
+		// is auto (CSS Color Adjust 1 section 3.2), so it is held back here. Other
+		// important user agent backgrounds (an autofilled field) apply as given.
 		s.transparentBox = true
 		return
 	}
