@@ -148,6 +148,10 @@ type rule struct {
 	nested bool
 	scope  *scopeSpec
 	cq     []*cqCond // the enclosing @container conditions, all of which must hold
+	// starting marks a rule inside @starting-style: it takes part in the
+	// starting style of an element and in no other style (Transitions 2
+	// section 3.3).
+	starting bool
 }
 
 // entry files one complex selector of a rule under the key every element it
@@ -315,13 +319,14 @@ const (
 )
 
 type builder struct {
-	g       *gather
-	set     *ruleSet
-	sh      *css.Sheet
-	sheetID int32
-	ns      map[string]string
-	scope   *scopeSpec // the enclosing @scope rule, if any
-	cq      []*cqCond  // the enclosing @container rules
+	g        *gather
+	set      *ruleSet
+	sh       *css.Sheet
+	sheetID  int32
+	ns       map[string]string
+	scope    *scopeSpec // the enclosing @scope rule, if any
+	cq       []*cqCond  // the enclosing @container rules
+	starting bool       // inside @starting-style
 	// scopeList is the :where(:scope) that stands for the nesting selector in
 	// the rules directly inside the @scope rule.
 	scopeList *selector.List
@@ -493,6 +498,17 @@ func (b *builder) atRule(n int, name string, parent *selector.List, layer *layer
 		inner.scope = spec
 		inner.scopeList = scopeParent()
 		inner.block(n, inner.scopeList, layer, depth+1)
+		return
+	case "starting-style":
+		// The rules inside cascade like any other grouped rules, in order of
+		// appearance, but apply only to the starting style (Transitions 2
+		// section 3.3).
+		if sh.Nodes[n].Block == css.None {
+			return
+		}
+		inner := *b
+		inner.starting = true
+		inner.block(n, parent, layer, depth+1)
 		return
 	case "keyframes", "-webkit-keyframes":
 		if parent == nil { // inside a style rule it is not a keyframes rule
@@ -690,6 +706,8 @@ func (b *builder) emit(l *selector.List, text string, decls []*style.Declaration
 		nested: nested,
 		scope:  b.scope,
 		cq:     b.cq,
+
+		starting: b.starting,
 	}
 	if len(b.cq) > 0 {
 		b.g.hasContainerRules = true

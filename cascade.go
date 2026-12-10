@@ -108,6 +108,11 @@ type StyleContext struct {
 	// TargetFragment is the fragment of the document's URL, without "#", which
 	// :target and :target-within read.
 	TargetFragment string
+	// ViewTransition says the document has an active view transition: its
+	// root element then matches :active-view-transition, and
+	// :active-view-transition-type() for each of ViewTransitionTypes.
+	ViewTransition      bool
+	ViewTransitionTypes []string
 	// Forms overrides what the markup says about checked, disabled and
 	// indeterminate controls, as the user's changes to a form would.
 	Forms FormStates
@@ -199,6 +204,15 @@ type Styles struct {
 
 	focusWithin, hover, active map[int32]bool
 	hl                         map[int32]*style.Style // ::selection styles by element, nil for none
+
+	// startMode lets the rules inside @starting-style match; it is set only
+	// while a starting style is computed, under mu.
+	startMode bool
+
+	// vtName and vtClasses are the view transition pseudo-element being
+	// styled, set under mu.
+	vtName    string
+	vtClasses []string
 }
 
 type matchedRule struct {
@@ -334,6 +348,9 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 	opts := []QueryOption{WithState(s.interaction)}
 	if ctx.TargetFragment != "" {
 		opts = append(opts, WithTargetFragment(ctx.TargetFragment))
+	}
+	if ctx.ViewTransition {
+		opts = append(opts, WithViewTransition(ctx.ViewTransitionTypes...))
 	}
 	if ctx.Forms.Len() > 0 {
 		opts = append(opts, WithFormStates(ctx.Forms))
@@ -583,6 +600,35 @@ func (s *Styles) ComputedStyle(n Node) *ComputedStyle {
 	return &ComputedStyle{s.get(n.id)}
 }
 
+// StartingStyle returns the starting style of an element: its computed style
+// with the rules inside @starting-style applied in addition (CSS Transitions
+// 2, section 3.3). A renderer starts transitions from it, in place of the
+// before-change style, for an element that was not rendered at the previous
+// style change.
+//
+// The rules inside @starting-style cascade in order of appearance with every
+// other rule, so they do not necessarily win over the rules outside; they
+// apply to no other style, so [Styles.ComputedStyle] never shows them. The
+// starting style inherits from the parent's computed style, not the parent's
+// starting style. An element no such rule matches has a starting style equal
+// to its computed style. The result is not cached; it is nil for a node that
+// is not an element of the document.
+func (s *Styles) StartingStyle(n Node) *ComputedStyle {
+	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var parent *style.Style
+	if p := s.flatParent(n.id); p >= 0 && s.doc.nodes[p].kind == ElementNode {
+		parent = s.get(p)
+	}
+	s.startMode = true
+	decls := s.winners(n.id)
+	s.startMode = false
+	return &ComputedStyle{s.computeFor(n.id, parent, decls, false)}
+}
+
 // get computes the style of element id after its ancestors, without recursion.
 func (s *Styles) get(id int32) *style.Style {
 	d := s.doc
@@ -690,6 +736,9 @@ func (s *Styles) matchRules(n Node) {
 		for _, es := range cand {
 			for k := range es {
 				e := &es[k]
+				if e.r.starting && !s.startMode {
+					continue
+				}
 				if stamp[e.r.idx] == gen {
 					// Another item of the same rule matched already; keep the strongest.
 					j := s.findMatched(base, e.r)

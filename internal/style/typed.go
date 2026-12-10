@@ -61,6 +61,7 @@ const (
 	hMaxLines       // max-lines: [ <integer [1,inf]> || auto ]
 	hBlockEllipsis  // no-ellipsis | ellipsis | <string>
 	hGapList        // column-rule-width, -style and -color and the row forms: lists with repeat() (gap.go)
+	hTimeline       // the scroll-driven animation, view transition and transition-behavior grammars (timeline.go); kws names the grammar
 )
 
 const (
@@ -145,6 +146,16 @@ func init() {
 	set("animation-fill-mode", handler{kind: hList, item: itemKeyword, kws: "none forwards backwards both"})
 	set("animation-play-state", handler{kind: hList, item: itemKeyword, kws: "running paused"})
 	set("animation-name", handler{kind: hList, item: itemName})
+	set("animation-timeline", handler{kind: hTimeline, kws: string(tlTimeline)})
+	set("animation-range-start", handler{kind: hTimeline, kws: string(tlRangeStart)})
+	set("animation-range-end", handler{kind: hTimeline, kws: string(tlRangeEnd)})
+	set("scroll-timeline-name view-timeline-name", handler{kind: hTimeline, kws: string(tlName)})
+	set("scroll-timeline-axis view-timeline-axis", handler{kind: hTimeline, kws: string(tlAxis)})
+	set("view-timeline-inset", handler{kind: hTimeline, kws: string(tlInset)})
+	set("timeline-scope", handler{kind: hTimeline, kws: string(tlScope)})
+	set("view-transition-name", handler{kind: hTimeline, kws: string(tlVTName)})
+	set("view-transition-class", handler{kind: hTimeline, kws: string(tlVTClass)})
+	set("transition-behavior", handler{kind: hTimeline, kws: string(tlBehavior)})
 	set("animation-iteration-count", handler{kind: hList, item: itemCount})
 	set("animation-timing-function transition-timing-function", handler{kind: hList, item: itemEasing})
 	set("transition-property", handler{kind: hList, item: itemProp})
@@ -448,6 +459,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return out, ok
 	case hList:
 		return s.listValue(v, h.item, h.kws)
+	case hTimeline:
+		return s.timelineValue(timelineKind(h.kws), v)
 	case hImage:
 		return s.imageList(v)
 	case hImageAny:

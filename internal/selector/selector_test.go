@@ -13,6 +13,10 @@ func TestSpecificity(t *testing.T) {
 		want Specificity
 	}{
 		{"*", Specificity{}},
+		{"::view-transition-group(*)", Specificity{C: 1}},
+		{"::view-transition-group(a)", Specificity{C: 2}},
+		{"::view-transition-group(*.x.y)", Specificity{B: 2, C: 1}},
+		{"::view-transition-old(a.x)", Specificity{B: 1, C: 2}},
 		{"li", Specificity{C: 1}},
 		{"ul li", Specificity{C: 2}},
 		{"ul ol+li", Specificity{C: 3}},
@@ -77,6 +81,11 @@ func TestSerialize(t *testing.T) {
 		{"::cue", "::cue"},
 		{"::cue(.x)", "::cue(.x)"},
 		{"::view-transition-group(*)", "::view-transition-group(*)"},
+		{"::view-transition-group(*.card)", "::view-transition-group(*.card)"},
+		{"::view-transition-old(hero.card.wide)", "::view-transition-old(hero.card.wide)"},
+		{"::view-transition-new(.card)", "::view-transition-new(*.card)"},
+		{":root:active-view-transition", ":root:active-view-transition"},
+		{":ACTIVE-VIEW-TRANSITION-TYPE(slide ,fade)", ":active-view-transition-type(slide, fade)"},
 		{":heading", ":heading"},
 	} {
 		l, err := Parse(c.in, nil)
@@ -107,6 +116,7 @@ func TestInvalid(t *testing.T) {
 		":has(:has(a))", ":is(a) b ::slotted", "a|b", "ns|*", "x|", "|", "a||", "|| a", "a * *b", "a*", "*a", "a&b", "& &c",
 		"a:hover::part(x):first-child", "@a", "a;", "a{", "a)", "(a)", "[a]b", ".a b:c", "a:hover:unknown",
 		":nth-child(1n+)", ":nth-child(n- 1 2)", ":heading(1,)", ":heading(,1)", "a\x00b c d,",
+		"::view-transition-group()", "::view-transition-group(a b)", "::view-transition-old(a.)", "::view-transition-new(a .b)", ":active-view-transition-type()", ":active-view-transition-type(a,)", ":active-view-transition-type(1)",
 	} {
 		l, err := Parse(in, nil)
 		if err == nil {

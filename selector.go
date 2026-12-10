@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 
 	"recursiveai.org/go/onehtml/internal/selector"
 )
@@ -235,6 +236,8 @@ type queryConfig struct {
 	hasFragment bool
 	state       func(Node, InteractionState) bool
 	forms       FormStates
+	vtActive    bool
+	vtTypes     []string
 }
 
 // WithScope sets the element that :scope (and the nesting selector) stands
@@ -265,6 +268,15 @@ func WithState(f func(n Node, s InteractionState) bool) QueryOption {
 // would. Without it the markup decides.
 func WithFormStates(fs FormStates) QueryOption {
 	return func(c *queryConfig) { c.forms = fs }
+}
+
+// WithViewTransition says the document has an active view transition, with
+// the given types. The root element then matches :active-view-transition,
+// and :active-view-transition-type() when one of its arguments is among
+// types (compared exactly, as custom identifiers are). Without it neither
+// matches.
+func WithViewTransition(types ...string) QueryOption {
+	return func(c *queryConfig) { c.vtActive, c.vtTypes = true, slices.Clone(types) }
 }
 
 func newQuery(opts []QueryOption) *queryConfig {

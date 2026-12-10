@@ -171,6 +171,15 @@ func (s *Simple) appendArgs(dst []byte, kind argKind) []byte {
 			}
 		}
 		return append(dst, ')')
+	case argIdentList:
+		dst = append(dst, '(')
+		for i, a := range s.Args {
+			if i > 0 {
+				dst = append(dst, ',', ' ')
+			}
+			dst = css.AppendIdent(dst, a.Value)
+		}
+		return append(dst, ')')
 	case argInts:
 		if len(s.Args) == 0 {
 			return dst
@@ -183,7 +192,22 @@ func (s *Simple) appendArgs(dst []byte, kind argKind) []byte {
 			dst = strconv.AppendInt(dst, int64(a.Int), 10)
 		}
 		return append(dst, ')')
-	case argDir, argIdent, argIdentOrStar, argOptIdent, argScrollButton:
+	case argIdentOrStar:
+		if len(s.Args) == 0 {
+			return dst
+		}
+		dst = append(dst, '(')
+		if s.Args[0].Value == "*" {
+			dst = append(dst, '*')
+		} else {
+			dst = css.AppendIdent(dst, s.Args[0].Value)
+		}
+		for _, a := range s.Args[1:] {
+			dst = append(dst, '.')
+			dst = css.AppendIdent(dst, a.Value)
+		}
+		return append(dst, ')')
+	case argDir, argIdent, argOptIdent, argScrollButton:
 		if len(s.Args) == 0 {
 			return dst
 		}

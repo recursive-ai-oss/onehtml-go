@@ -137,6 +137,9 @@ const maxShadowHops = 1 << 16
 func (s *Styles) matchCross(rs *ruleSet, n Node, nr int32, base int, gen int32, stamp []int32) {
 	for k := range rs.cross {
 		e := &rs.cross[k]
+		if e.r.starting && !s.startMode {
+			continue
+		}
 		c := e.r.sel.items[e.item]
 		var ok bool
 		if c.slotted != nil {

@@ -16,12 +16,11 @@ import (
 type itemKind uint8
 
 const (
-	itemKeyword  itemKind = iota // one keyword of the handler's kws
-	itemName                     // animation-name: none, an identifier or a string
-	itemProp                     // transition-property: all, or an identifier; none only alone
-	itemEasing                   // an easing function
-	itemCount                    // animation-iteration-count: infinite or a non-negative number
-	itemTimeline                 // animation-timeline: auto, none, an identifier or scroll() / view()
+	itemKeyword itemKind = iota // one keyword of the handler's kws
+	itemName                    // animation-name: none, an identifier or a string
+	itemProp                    // transition-property: all, or an identifier; none only alone
+	itemEasing                  // an easing function
+	itemCount                   // animation-iteration-count: infinite or a non-negative number
 )
 
 var cssWideWords = "initial inherit unset revert revert-layer default"
@@ -68,8 +67,6 @@ func (s *Style) listValue(v value, k itemKind, kws string) (string, bool) {
 			}
 		case itemCount:
 			good = s.countItem(c) && c.done()
-		case itemTimeline:
-			good = timelineItem(c)
 		}
 		if !good {
 			ok = false
@@ -112,27 +109,6 @@ func nameItem(c *cur, allowString bool) bool {
 		return false
 	}
 	return c.done()
-}
-
-func timelineItem(c *cur) bool {
-	c.ws()
-	switch c.kind() {
-	case css.Ident:
-		id := asciiLower(c.t.Value(c.i))
-		if isCSSWide(id) {
-			return false
-		}
-		c.i++
-		return c.done()
-	case css.Function:
-		name := asciiLower(c.t.Value(c.i))
-		if name != "scroll" && name != "view" && name != "timeline-scope" {
-			return false
-		}
-		c.i = c.t.Next(c.i)
-		return c.done()
-	}
-	return false
 }
 
 func (s *Style) countItem(c *cur) bool {
@@ -416,19 +392,35 @@ func expandAnimation(p Prop, v value) ([]longval, bool) {
 					ok = l.set("count", start, c.i)
 				case identWord("normal reverse alternate alternate-reverse", id) && !has(l, "direction"):
 					ok = l.set("direction", start, c.i)
+				case id == "auto" && !has(l, "timeline"):
+					ok = l.set("timeline", start, c.i)
 				case id == "none":
-					if !has(l, "name") {
+					// none is the name, then the fill mode, then the timeline.
+					switch {
+					case !has(l, "name"):
 						ok = l.set("name", start, c.i)
-					} else {
+					case !has(l, "fill"):
 						ok = l.set("fill", start, c.i)
+					default:
+						ok = l.set("timeline", start, c.i)
 					}
 				case identWord("forwards backwards both", id) && !has(l, "fill"):
 					ok = l.set("fill", start, c.i)
 				case identWord("running paused", id) && !has(l, "state"):
 					ok = l.set("state", start, c.i)
+				case has(l, "name") && isDashedIdent(t.Value(start)):
+					// A second name is the timeline (Animations 2 section 3.9).
+					ok = l.set("timeline", start, c.i)
 				default:
 					ok = l.set("name", start, c.i)
 				}
+			case c.kind() == css.Function && identWord("scroll view", asciiLower(t.Value(c.i))):
+				if _, good := validationStyle().timelineRef(t, [][2]int{{c.i, t.Next(c.i)}}); !good {
+					ok = false
+					break
+				}
+				c.i = t.Next(c.i)
+				ok = l.set("timeline", start, c.i)
 			case c.kind() == css.String:
 				ok = t.Value(c.i) != ""
 				c.i++
@@ -470,12 +462,21 @@ func expandAnimation(p Prop, v value) ([]longval, bool) {
 	if !ok || len(layers) == 0 || t.Kind(v.hi-1) == css.Comma {
 		return nil, false
 	}
-	return layered(p, layers, []string{"name", "duration", "timing", "delay", "count", "direction", "fill", "state"},
-		[]string{"none", "auto", "ease", "0s", "1", "normal", "none", "running"}, func(n string) Prop {
-			return mustProp(map[string]string{"name": "animation-name", "duration": "animation-duration",
-				"timing": "animation-timing-function", "delay": "animation-delay-start", "count": "animation-iteration-count",
-				"direction": "animation-direction", "fill": "animation-fill-mode", "state": "animation-play-state"}[n])
-		}, t), true
+	// The timeline slot is listed only when some layer sets it; otherwise the
+	// property is reset like the other properties the shorthand does not name.
+	names := []string{"name", "duration", "timing", "delay", "count", "direction", "fill", "state"}
+	defs := []string{"none", "auto", "ease", "0s", "1", "normal", "none", "running"}
+	for _, l := range layers {
+		if has(l, "timeline") {
+			names, defs = append(names, "timeline"), append(defs, "auto")
+			break
+		}
+	}
+	return layered(p, layers, names, defs, func(n string) Prop {
+		return mustProp(map[string]string{"name": "animation-name", "duration": "animation-duration",
+			"timing": "animation-timing-function", "delay": "animation-delay-start", "count": "animation-iteration-count",
+			"direction": "animation-direction", "fill": "animation-fill-mode", "state": "animation-play-state", "timeline": "animation-timeline"}[n])
+	}, t), true
 }
 
 func has(l layerSlots, name string) bool { _, ok := l.vals[name]; return ok }

@@ -165,6 +165,24 @@ func (p *parser) parsePseudoClass(j int, cls PseudoClass, function bool, lo, hi 
 			return Simple{}, 0, p.errAt(j, "expected one identifier")
 		}
 		s.Args = []Arg{{Value: t.Value(a)}}
+	case argIdentList:
+		// <custom-ident>#
+		var err error
+		t.SplitComma(lo, hi, func(a, b int) bool {
+			a, b = t.TrimWS(a, b)
+			if b != a+1 || t.Kind(a) != css.Ident {
+				err = p.errAt(j, "expected identifiers separated by commas")
+				return false
+			}
+			s.Args = append(s.Args, Arg{Value: t.Value(a)})
+			return true
+		})
+		if err == nil && (len(s.Args) == 0 || t.Kind(hi-1) == css.Comma) {
+			err = p.errAt(j, "expected identifiers separated by commas")
+		}
+		if err != nil {
+			return Simple{}, 0, err
+		}
 	case argInts:
 		if err := p.parseInts(&s, j, lo, hi); err != nil {
 			return Simple{}, 0, err
@@ -216,17 +234,41 @@ func (p *parser) parseElementArgs(s *Simple, kind argKind, j, lo, hi int, c ctx)
 			return p.errAt(j, "expected one identifier")
 		}
 		s.Args = []Arg{{Value: t.Value(a)}}
-	case argIdentOrStar, argOptIdent:
+	case argOptIdent:
 		a, b := t.TrimWS(lo, hi)
 		switch {
-		case b == a && kind == argOptIdent:
+		case b == a:
 		case b == a+1 && t.Kind(a) == css.Ident:
 			s.Args = []Arg{{Value: t.Value(a)}}
-		case b == a+1 && kind == argIdentOrStar && t.IsDelim(a, '*'):
-			s.Args = []Arg{{Value: "*"}}
 		default:
 			return p.errAt(j, "invalid argument")
 		}
+	case argIdentOrStar:
+		// View Transitions 2: <pt-name-selector> <pt-class-selector>? |
+		// <pt-class-selector>, that is a name or *, then any number of .class.
+		// Args[0] is the name ("*" when it is left out) and the rest are the classes.
+		a, b := t.TrimWS(lo, hi)
+		name := ""
+		switch {
+		case a < b && t.Kind(a) == css.Ident:
+			name = t.Value(a)
+			a++
+		case a < b && t.IsDelim(a, '*'):
+			name = "*"
+			a++
+		}
+		var classes []Arg
+		for a < b && t.IsDelim(a, '.') && a+1 < b && t.Kind(a+1) == css.Ident {
+			classes = append(classes, Arg{Value: t.Value(a + 1)})
+			a += 2
+		}
+		if a != b || name == "" && len(classes) == 0 {
+			return p.errAt(j, "invalid argument")
+		}
+		if name == "" {
+			name = "*"
+		}
+		s.Args = append([]Arg{{Value: name}}, classes...)
 	case argScrollButton:
 		// CSS Overflow 5, "Scroll Buttons": ::scroll-button( '*' | <scroll-button-direction> ).
 		a, b := t.TrimWS(lo, hi)
@@ -389,6 +431,14 @@ func simpleSpecificity(s *Simple) Specificity {
 		return Specificity{B: 1}
 	case KindPseudoElement:
 		sp := Specificity{C: 1}
+		if elementInfo[s.Element].arg == argIdentOrStar && len(s.Args) > 0 {
+			// View Transitions 2 section 3.2.1: a name counts as a type selector,
+			// * as nothing, and every class as a class selector.
+			if s.Args[0].Value != "*" {
+				sp.C++
+			}
+			sp.B += uint32(len(s.Args) - 1)
+		}
 		if s.Sub != nil {
 			sp = sp.Add(s.Sub.Specificity())
 		}

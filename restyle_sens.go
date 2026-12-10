@@ -210,7 +210,7 @@ func (a *analyzer) pseudo(sp *selector.Simple, run chain, inHas bool) {
 		a.implicit("selected", run, inHas, false, true)
 	case selector.PseudoValid, selector.PseudoInvalid, selector.PseudoUserValid, selector.PseudoUserInvalid,
 		selector.PseudoDefault, selector.PseudoIndeterminate, selector.PseudoTargetWithin, selector.PseudoCurrent,
-		selector.PseudoState:
+		selector.PseudoState, selector.PseudoActiveViewTransition, selector.PseudoActiveViewTransitionType:
 		s.fullAny = true
 	}
 }

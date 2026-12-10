@@ -1,6 +1,7 @@
 package onehtml
 
 import (
+	"slices"
 	"strings"
 
 	"recursiveai.org/go/onehtml/internal/atom"
@@ -66,6 +67,21 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 		return false
 	case selector.PseudoScope:
 		return id == m.scope
+	case selector.PseudoActiveViewTransition, selector.PseudoActiveViewTransitionType:
+		// View Transitions 2 section 4.3: the root element of a document with
+		// an active transition, for the second one when it has one of the types.
+		if !m.cfg.vtActive || r.parent < 0 || d.nodes[r.parent].kind != DocumentNode {
+			return false
+		}
+		if s.Class == selector.PseudoActiveViewTransition {
+			return true
+		}
+		for _, a := range s.Args {
+			if slices.Contains(m.cfg.vtTypes, a.Value) {
+				return true
+			}
+		}
+		return false
 
 	case selector.PseudoHover:
 		return m.interaction(id, StateHover)

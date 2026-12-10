@@ -114,6 +114,15 @@ func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*s
 			}
 			base := len(es)
 			for _, e := range list {
+				if e.r.starting && !s.startMode {
+					continue
+				}
+				if ps := e.r.sel.items[e.item].pseudo; ps != nil && !s.vtMatches(ps) {
+					continue
+				}
+				if ps := e.r.sel.items[e.item].pseudo; ps != nil && !s.vtMatches(ps) {
+					continue
+				}
 				var ok bool
 				prox := int32(noScope)
 				if c := e.r.sel.items[e.item]; c.slotted != nil {
@@ -158,6 +167,99 @@ func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*s
 	return decls
 }
 
+// viewTransitionLevels are the view transition pseudo-elements from the
+// root of their tree down (View Transitions 1 section 3.2).
+var viewTransitionLevels = []string{"view-transition", "view-transition-group", "view-transition-image-pair", "view-transition-old"}
+
+// parseViewTransitionKind reads a PseudoStyle kind that names a view
+// transition pseudo-element: "view-transition", or one of
+// "view-transition-group(name)", "view-transition-image-pair(name)",
+// "view-transition-old(name)" and "view-transition-new(name)", where name is
+// the view transition name optionally followed by .class for every class in
+// the captured element's view-transition-class ("hero.card.wide").
+func parseViewTransitionKind(kind string) (base, name string, classes []string, ok bool) {
+	base = kind
+	arg := ""
+	if i := strings.IndexByte(kind, '('); i >= 0 {
+		if !strings.HasSuffix(kind, ")") {
+			return "", "", nil, false
+		}
+		base, arg = kind[:i], strings.TrimSpace(kind[i+1:len(kind)-1])
+	}
+	base = asciiLowerString(strings.TrimSpace(base))
+	switch base {
+	case "view-transition":
+		return base, "", nil, arg == ""
+	case "view-transition-group", "view-transition-image-pair", "view-transition-old", "view-transition-new":
+	default:
+		return "", "", nil, false
+	}
+	parts := strings.Split(arg, ".")
+	if parts[0] == "" || parts[0] == "*" {
+		return "", "", nil, false
+	}
+	for _, c := range parts[1:] {
+		if c == "" {
+			return "", "", nil, false
+		}
+	}
+	return base, parts[0], parts[1:], true
+}
+
+// vtMatches reports whether a selector's view transition pseudo-element
+// matches the one being styled: its name is * or the name, and every class
+// it lists is among the classes. Other pseudo-elements always match. The
+// caller holds s.mu.
+func (s *Styles) vtMatches(ps *selector.Simple) bool {
+	switch ps.Element {
+	case selector.ElementViewTransitionGroup, selector.ElementViewTransitionImagePair,
+		selector.ElementViewTransitionOld, selector.ElementViewTransitionNew:
+	default:
+		return true
+	}
+	if len(ps.Args) == 0 {
+		return false
+	}
+	if a := ps.Args[0].Value; a != "*" && a != s.vtName {
+		return false
+	}
+	for _, c := range ps.Args[1:] {
+		if !slices.Contains(s.vtClasses, c.Value) {
+			return false
+		}
+	}
+	return true
+}
+
+// viewTransitionStyle computes a view transition pseudo-element of the root
+// element. Each inherits from the one above it in the tree, from the root
+// element down: ::view-transition, ::view-transition-group(), the image pair,
+// then old or new.
+func (s *Styles) viewTransitionStyle(n Node, base, name string, classes []string) *ComputedStyle {
+	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
+		return nil
+	}
+	if p := s.doc.nodes[n.id].parent; p < 0 || s.doc.nodes[p].kind != DocumentNode {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.vtName, s.vtClasses = name, classes
+	defer func() { s.vtName, s.vtClasses = "", nil }()
+	levels := viewTransitionLevels
+	if base == "view-transition-new" {
+		levels = append(slices.Clone(levels[:3]), base)
+	}
+	cur := s.get(n.id)
+	for _, lv := range levels {
+		cur = s.computeFor(n.id, cur, s.pseudoDecls(n, []string{lv}, nil), true)
+		if lv == base {
+			break
+		}
+	}
+	return &ComputedStyle{cur}
+}
+
 // PseudoStyle returns the computed style of a pseudo-element of an element,
 // or nil when the element has none. kind is the pseudo-element's name without
 // colons: "before", "after", "marker", "selection", "placeholder",
@@ -195,9 +297,28 @@ func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*s
 // same direction in the other vocabulary (physical or flow-relative, by the
 // element's writing mode and direction); prev and next match only rules
 // written with that keyword, since which axis they mean depends on layout.
+//
+// The view transition pseudo-elements (CSS View Transitions 1 and 2) are named
+// "view-transition", "view-transition-group(name)",
+// "view-transition-image-pair(name)", "view-transition-old(name)" and
+// "view-transition-new(name)", where name is the view transition name, followed
+// by .class for each class of the captured element's view-transition-class
+// ("view-transition-group(hero.card.wide)"). They belong to the root element
+// and are nil for any other. A rule applies when its pseudo-element selector
+// is of that kind and its argument is * or the name, with each class it lists
+// among the classes. Unlike ::before, they have a style whether or not a rule
+// styles them, since the renderer that captured the transition decides they
+// exist; each inherits from the pseudo-element above it (the group from
+// ::view-transition, the pair from the group, old and new from the pair) and
+// ::view-transition from the root element.
 func (s *Styles) PseudoStyle(n Node, kind string) *ComputedStyle {
 	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
 		return nil
+	}
+	if base, name, classes, ok := parseViewTransitionKind(strings.TrimSpace(strings.TrimLeft(kind, ":"))); ok {
+		return s.viewTransitionStyle(n, base, name, classes)
+	} else if strings.HasPrefix(asciiLowerString(strings.TrimLeft(kind, ":")), "view-transition") {
+		return nil // a view transition pseudo-element needs its name
 	}
 	kind = asciiLowerString(strings.TrimLeft(kind, ":"))
 	if strings.HasPrefix(kind, "scroll-button(") && strings.HasSuffix(kind, ")") {

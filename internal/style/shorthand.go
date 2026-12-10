@@ -40,7 +40,7 @@ var unordered = map[string]bool{
 var textKept = map[string]bool{
 	"transition": true, "animation": true, "animation-delay": true, "list-style": true, "flex": true,
 	"flex-flow": true, "background-position": true, "columns": true, "grid-area": true, "grid-row": true,
-	"grid-column": true, "container": true,
+	"grid-column": true, "container": true, "animation-range": true, "scroll-timeline": true, "view-timeline": true,
 }
 
 // keepsText reports whether a shorthand reads back as written: it has no
@@ -56,7 +56,8 @@ func hasGrammar(p Prop) bool {
 	switch name {
 	case "columns", "grid-lanes", "grid-area", "grid-row", "grid-column", "font-variant", "font-synthesis", "container",
 		"border-radius", "font", "background", "transition", "animation", "animation-delay", "list-style", "flex",
-		"flex-flow", "background-position", "line-clamp", "-webkit-line-clamp":
+		"flex-flow", "background-position", "line-clamp", "-webkit-line-clamp",
+		"animation-range", "scroll-timeline", "view-timeline":
 		return true
 	}
 	return false
@@ -136,6 +137,12 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 		return expandAnimation(p, v)
 	case "animation-delay":
 		return expandAnimationDelay(p, v)
+	case "animation-range":
+		return expandAnimationRange(p, v)
+	case "scroll-timeline":
+		return expandScrollTimeline(p, v)
+	case "view-timeline":
+		return expandViewTimeline(p, v)
 	case "list-style":
 		return expandListStyle(p, v)
 	case "flex":
