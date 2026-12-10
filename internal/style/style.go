@@ -28,6 +28,15 @@ type Context struct {
 	ViewportWidth, ViewportHeight float64
 	DefaultFontSize               float64
 	DarkScheme                    bool
+	// ForcedColors is forced colors mode (CSS Color Adjust 1 section 3): the
+	// color properties of elements whose forced-color-adjust is auto compute
+	// to system colors, and the system colors default to the emulation
+	// palette of section 5.2 for the light or dark scheme.
+	ForcedColors bool
+	// SystemColors replaces system colors, keyed by lower-case keyword. A
+	// deprecated keyword follows the one it stands for unless it has its own
+	// entry. It must not change once styles are computed from the context.
+	SystemColors map[string]Color
 	// Registered holds the @property registrations by name. It must not
 	// change once styles are computed from the context.
 	Registered map[string]*Registration
@@ -168,11 +177,22 @@ func ComputeElement(ctx *Context, parent *Style, decls []*Declaration, el *Eleme
 		// element's own size is known, resolve them again.
 		s.initCustoms()
 	}
+	forced := s.forcedCtx()
+	if forced {
+		s.forceColors()
+	}
 	s.initScheme()
+	if forced {
+		// Forced colors follow the preferred scheme, whatever color-scheme says.
+		s.dark = s.ctx.dark()
+	}
 	if registered && s.dark != pre {
 		s.initCustoms()
 	}
 	s.initColor()
+	if forced {
+		s.forceBackground()
+	}
 	s.initFontWeight()
 	s.GetProp(pDisplay) // cached now so a child never recurses up the tree for it
 	return s

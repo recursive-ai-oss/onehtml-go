@@ -163,11 +163,30 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 		if r.ns != HTML {
 			return false
 		}
-		n := d.atomString(r.name)
-		if n != "details" && n != "dialog" {
+		switch d.atomString(r.name) {
+		case "details", "dialog":
+			return m.hasAttr(r, "open") == (s.Class == selector.PseudoOpen)
+		case "select":
+			return m.interaction(id, StateOpen) == (s.Class == selector.PseudoOpen)
+		case "input":
+			// Only the types with a picker have an open state (HTML 4.16.3).
+			switch m.inputType(id) {
+			case "date", "time", "datetime-local", "month", "week", "color":
+				return m.interaction(id, StateOpen) == (s.Class == selector.PseudoOpen)
+			}
+		}
+		return false
+	case selector.PseudoPlaying, selector.PseudoPaused, selector.PseudoSeeking, selector.PseudoBuffering,
+		selector.PseudoStalled, selector.PseudoMuted, selector.PseudoVolumeLocked:
+		// Selectors 4 section 11.3: states of an element that represents a media
+		// resource; the host knows them.
+		if r.ns != HTML {
 			return false
 		}
-		return m.hasAttr(r, "open") == (s.Class == selector.PseudoOpen)
+		if n := d.atomString(r.name); n != "audio" && n != "video" {
+			return false
+		}
+		return m.interaction(id, mediaStateOf(s.Class))
 
 	case selector.PseudoEnabled, selector.PseudoDisabled:
 		if r.ns != HTML {
@@ -217,6 +236,25 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 	// :visited, :local-link, :current, :past, :future, media and fullscreen
 	// states and the rest need state a parsed document lacks.
 	return false
+}
+
+// mediaStateOf is the interaction state a media pseudo-class asks about.
+func mediaStateOf(c selector.PseudoClass) InteractionState {
+	switch c {
+	case selector.PseudoPlaying:
+		return StatePlaying
+	case selector.PseudoPaused:
+		return StatePaused
+	case selector.PseudoSeeking:
+		return StateSeeking
+	case selector.PseudoBuffering:
+		return StateBuffering
+	case selector.PseudoStalled:
+		return StateStalled
+	case selector.PseudoMuted:
+		return StateMuted
+	}
+	return StateVolumeLocked
 }
 
 func (m *matcher) interaction(id int32, st InteractionState) bool {

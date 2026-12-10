@@ -447,6 +447,10 @@ func (r *nameRun) nativeStart(f *nframe) step {
 		return r.afterNative(f)
 	}
 	name := n.Name()
+	if strings.Contains(name, "-") && t.labelable(n) {
+		// A form-associated custom element takes its labels like a native control.
+		name = "button"
+	}
 	switch name {
 	case "input", "select", "textarea", "meter", "output", "progress", "button":
 		if fl.direct {

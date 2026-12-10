@@ -1,6 +1,7 @@
 package accessibility
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -331,18 +332,30 @@ func (t *AXTree) labelsOf(idx int32) []int32 {
 				}
 			} else {
 				for d := range n.Descendants() {
-					if isLabelable(d) {
+					if t.labelable(d) {
 						target = d
 						break
 					}
 				}
 			}
-			if target.Valid() && isLabelable(target) {
+			if target.Valid() && t.labelable(target) {
 				t.labelMap[int32(target.Index())] = append(t.labelMap[int32(target.Index())], int32(n.Index()))
 			}
 		}
 	}
 	return t.labelMap[idx]
+}
+
+// labelable is isLabelable plus the custom elements the host defined as
+// form-associated through the style context.
+func (t *AXTree) labelable(n onehtml.Node) bool {
+	if isLabelable(n) {
+		return true
+	}
+	if t.styles == nil || !n.IsElement() || n.Namespace() != onehtml.HTML || !strings.Contains(n.Name(), "-") {
+		return false
+	}
+	return slices.Contains(t.styles.Context().FormAssociated, n)
 }
 
 func isLabelable(n onehtml.Node) bool {

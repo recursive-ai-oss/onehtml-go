@@ -53,12 +53,14 @@ type logicalInfo struct {
 	axis  [2]Prop // [0] the property for the vertical axis, [1] for the horizontal
 	// corner: block side (start=false/end=true) and inline side.
 	blockEnd, inlineEnd bool
+	shape               bool // the corner is the one of corner-*-shape, not of the radius
 }
 
 var (
 	logicalOnce              sync.Once
 	logicalMap               []*logicalInfo
 	cornerProps              [4]Prop // top-left, top-right, bottom-right, bottom-left
+	cornerShapeProps         [4]Prop // the same corners of corner-*-shape
 	pWritingMode, pDirection Prop
 	pTextOrientation         Prop
 )
@@ -117,6 +119,7 @@ func initLogical() {
 			add(a.inline, &logicalInfo{kind: lkInlineAxis, axis: [2]Prop{y, x}})
 		}
 		cornerProps = [4]Prop{mustProp("border-top-left-radius"), mustProp("border-top-right-radius"), mustProp("border-bottom-right-radius"), mustProp("border-bottom-left-radius")}
+		cornerShapeProps = [4]Prop{mustProp("corner-top-left-shape"), mustProp("corner-top-right-shape"), mustProp("corner-bottom-right-shape"), mustProp("corner-bottom-left-shape")}
 		for _, bs := range []bool{false, true} {
 			for _, is := range []bool{false, true} {
 				b, i := "start", "start"
@@ -127,6 +130,7 @@ func initLogical() {
 					i = "end"
 				}
 				add("border-"+b+"-"+i+"-radius", &logicalInfo{kind: lkCorner, blockEnd: bs, inlineEnd: is})
+				add("corner-"+b+"-"+i+"-shape", &logicalInfo{kind: lkCorner, blockEnd: bs, inlineEnd: is, shape: true})
 			}
 		}
 	})
@@ -207,15 +211,19 @@ func physical(p Prop, wm uint8, rtl bool) Prop {
 		case sideLeft:
 			left = true
 		}
+		corners := &cornerProps
+		if li.shape {
+			corners = &cornerShapeProps
+		}
 		switch {
 		case top && left:
-			return cornerProps[0]
+			return corners[0]
 		case top:
-			return cornerProps[1]
+			return corners[1]
 		case left:
-			return cornerProps[3]
+			return corners[3]
 		}
-		return cornerProps[2]
+		return corners[2]
 	}
 	return p
 }

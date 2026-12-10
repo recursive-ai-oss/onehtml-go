@@ -39,3 +39,9 @@ label { cursor: default; }
 
 meter, progress { display: inline-block; }
 `
+
+// Forced holds the rules added in forced colors mode (CSS Color Adjust 1
+// section 3.1): the highlight of mark uses the Mark system color pair instead
+// of colors the mode would replace.
+const Forced = `mark { color: MarkText; background-color: Mark; }
+`

@@ -57,6 +57,7 @@ func (c *cur) comma() bool {
 
 // colorCtx is the environment of color parsing.
 type colorCtx struct {
+	ctx   *Context // supplies the system color palette; nil for the built-in one
 	math  mathCtx
 	dark  bool
 	depth int
@@ -210,12 +211,8 @@ func (cc *colorCtx) parseColor(c *cur) (Color, bool) {
 		if v, ok := namedColors[name]; ok {
 			return rgb8(v), true
 		}
-		tab := systemLight
-		if cc.dark {
-			tab = systemDark
-		}
-		if v, ok := tab[name]; ok {
-			return rgba8(v), true
+		if col, ok := cc.ctx.systemColor(name, cc.dark); ok {
+			return col, true
 		}
 		return Color{}, false
 	case css.Function:

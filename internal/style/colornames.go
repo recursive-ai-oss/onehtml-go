@@ -52,6 +52,8 @@ var (
 	namedColors = map[string][3]uint8{}
 	systemLight = map[string][4]uint8{}
 	systemDark  = map[string][4]uint8{}
+	// deprecatedTarget names the system color each deprecated keyword stands for.
+	deprecatedTarget = map[string]string{}
 )
 
 func hex2rgb(h string) [3]uint8 {
@@ -104,6 +106,7 @@ func init() {
 	f = splitSpace(replaceNewlines(deprecatedSystemColors))
 	for i := 0; i+1 < len(f); i += 2 {
 		systemLight[f[i]], systemDark[f[i]] = systemLight[f[i+1]], systemDark[f[i+1]]
+		deprecatedTarget[f[i]] = f[i+1]
 	}
 }
 

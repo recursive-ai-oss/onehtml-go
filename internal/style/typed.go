@@ -61,6 +61,7 @@ const (
 	hMaxLines       // max-lines: [ <integer [1,inf]> || auto ]
 	hBlockEllipsis  // no-ellipsis | ellipsis | <string>
 	hGapList        // column-rule-width, -style and -color and the row forms: lists with repeat() (gap.go)
+	hCornerShape    // corner-*-shape: a keyword or superellipse()
 	hTimeline       // the scroll-driven animation, view transition and transition-behavior grammars (timeline.go); kws names the grammar
 )
 
@@ -87,9 +88,9 @@ type handler struct {
 var (
 	handlers [len(propTable) + 1]handler
 
-	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme, pLineHeight, pBackgroundImage, pBackgroundPosition, pBackgroundPositionX, pBackgroundPositionY Prop
-	pBoxShadow                                                                                                                                                                                                                                                  Prop
-	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                                                                                                                 Prop
+	pColor, pFontSize, pFontFamily, pAnimationDelay, pAnimationDelayStart, pFontWeight, pDisplay, pPosition, pFloat, pOverflowX, pOverflowY, pAll, pColorScheme, pLineHeight, pBackgroundImage, pBackgroundPosition, pBackgroundPositionX, pBackgroundPositionY, pBackgroundColor, pForcedColorAdjust Prop
+	pBoxShadow                                                                                                                                                                                                                                                                                        Prop
+	pOutlineColor, pOutlineStyle, pOutlineWidth                                                                                                                                                                                                                                                       Prop
 )
 
 func init() {
@@ -126,6 +127,7 @@ func init() {
 	set("row-gap column-gap", handler{kind: hLength, flags: fNormal | fNonNeg})
 	set("outline-width border-top-width border-right-width border-bottom-width border-left-width", handler{kind: hBorderWidth})
 	set("text-shadow", handler{kind: hTextShadow})
+	set("corner-top-left-shape corner-top-right-shape corner-bottom-right-shape corner-bottom-left-shape corner-start-start-shape corner-start-end-shape corner-end-start-shape corner-end-end-shape", handler{kind: hCornerShape})
 	set("font-size", handler{kind: hFontSize})
 	set("font-weight", handler{kind: hFontWeight})
 	set("font-style", handler{kind: hFontStyle})
@@ -214,6 +216,8 @@ func init() {
 	pOverflowX, pOverflowY = mustProp("overflow-x"), mustProp("overflow-y")
 	pAll = mustProp("all")
 	pColorScheme = mustProp("color-scheme")
+	pBackgroundColor = mustProp("background-color")
+	pForcedColorAdjust = mustProp("forced-color-adjust")
 	pBoxShadow = mustProp("box-shadow")
 	pOutlineColor, pOutlineStyle, pOutlineWidth = mustProp("outline-color"), mustProp("outline-style"), mustProp("outline-width")
 }
@@ -361,7 +365,7 @@ func parseFloatPrefix(s string, def float64) float64 {
 }
 
 func (s *Style) colorCtx() *colorCtx {
-	return &colorCtx{math: mathCtx{len: s.lenCtx()}, dark: s.dark, current: s.color, hasCurrent: true}
+	return &colorCtx{ctx: s.ctx, math: mathCtx{len: s.lenCtx()}, dark: s.dark, current: s.color, hasCurrent: true}
 }
 
 // computeValue turns a value (after substitution) into the serialized computed
@@ -421,6 +425,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return col.String(), true
 	case hLength:
 		return s.lengthValue(v, h)
+	case hCornerShape:
+		return s.cornerShapeValue(v)
 	case hBorderWidth:
 		return s.borderWidth(p, v)
 	case hOpacity:
@@ -1611,11 +1617,8 @@ func (s *Style) initColor() {
 }
 
 func (s *Style) systemColor(name string) Color {
-	tab := systemLight
-	if s.dark {
-		tab = systemDark
-	}
-	return rgba8(tab[name])
+	c, _ := s.ctx.systemColor(name, s.dark)
+	return c
 }
 
 // initFontWeight resolves the computed font-weight when the style is built:
@@ -2027,4 +2030,41 @@ func lanesDirectionValue(v value) (string, bool) {
 		out += " track-reverse"
 	}
 	return out, true
+}
+
+// cornerShapeValue computes a corner-*-shape value (CSS Borders 4 section 4.2):
+// round, scoop, bevel, notch, square, squircle, or superellipse() with a number
+// or an infinity.
+func (s *Style) cornerShapeValue(v value) (string, bool) {
+	c := v.cursor()
+	c.ws()
+	if c.i < c.hi && v.t.Kind(c.i) == css.Function {
+		if !asciiEq(v.t.Value(c.i), "superellipse") {
+			return "", false
+		}
+		lo, hi := v.t.Inner(c.i)
+		next := v.t.Next(c.i)
+		sub := &cur{t: v.t, i: lo, hi: hi}
+		sub.ws()
+		var arg string
+		if id, ok := peekIdent(sub); ok && (id == "infinity" || id == "-infinity") {
+			sub.ident()
+			arg = id
+		} else {
+			r, ok, _ := s.numeric(sub)
+			if !ok || r.kind != dkNum || r.hasPct || !r.plain() || math.IsNaN(r.v) {
+				return "", false
+			}
+			arg = fmtNum(r.v)
+		}
+		if !sub.done() {
+			return "", false
+		}
+		c.i = next
+		if !c.done() {
+			return "", false
+		}
+		return "superellipse(" + arg + ")", true
+	}
+	return keywordValue(v, "round scoop bevel notch square squircle")
 }

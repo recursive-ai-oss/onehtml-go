@@ -109,6 +109,12 @@ func asciiEq(a, b string) bool {
 // report false.
 func Lookup(name string) (Prop, bool) {
 	name = asciiLower(name)
+	if name == "-webkit-user-select" {
+		// CSS UI 4 section 6.1 makes it an alias of user-select. The property
+		// table keeps the row of the property list it came from, so the alias
+		// is resolved here.
+		name = "user-select"
+	}
 	i := sort.Search(len(propTable), func(i int) bool { return propTable[i].name >= name })
 	if i == len(propTable) || propTable[i].name != name {
 		return 0, false

@@ -232,7 +232,7 @@ func (t *AXTree) isLabelForCheck(n onehtml.Node) bool {
 	for c := range flatKids(n) {
 		if c.IsElement() {
 			// A wrapped control is the only element child allowed.
-			if !isLabelable(c) {
+			if !t.labelable(c) {
 				return false
 			}
 		}
@@ -244,7 +244,7 @@ func (t *AXTree) isLabelForCheck(n onehtml.Node) bool {
 		}
 	} else {
 		for d := range n.Descendants() {
-			if isLabelable(d) {
+			if t.labelable(d) {
 				target = d
 				break
 			}

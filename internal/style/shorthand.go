@@ -18,6 +18,7 @@ import (
 var box4 = map[string]bool{
 	"margin": true, "padding": true, "inset": true, "scroll-margin": true, "scroll-padding": true,
 	"border-width": true, "border-style": true, "border-color": true,
+	"corner-shape": true,
 }
 
 var pair2 = map[string]bool{
@@ -26,6 +27,9 @@ var pair2 = map[string]bool{
 	"inset-block": true, "inset-inline": true, "scroll-margin-block": true, "scroll-margin-inline": true,
 	"scroll-padding-block": true, "scroll-padding-inline": true, "border-block-width": true, "border-block-style": true,
 	"border-block-color": true, "border-inline-width": true, "border-inline-style": true, "border-inline-color": true,
+	"corner-top-shape": true, "corner-right-shape": true, "corner-bottom-shape": true, "corner-left-shape": true,
+	"corner-block-start-shape": true, "corner-block-end-shape": true, "corner-inline-start-shape": true,
+	"corner-inline-end-shape": true,
 }
 
 var unordered = map[string]bool{

@@ -183,11 +183,13 @@ func WithUserAgentStylesheet(on bool) StyleOption {
 
 // gather collects the rules of every style source of a document.
 type gather struct {
-	doc    *Document
-	cfg    *styleConfig
-	env    cond.Env
-	lim    limits
-	nrules int
+	doc *Document
+	cfg *styleConfig
+	env cond.Env
+	lim limits
+	// forcedColors adds the forced colors rules to the user agent sheet.
+	forcedColors bool
+	nrules       int
 
 	ua, quirks, user, author *ruleSet
 	// cur is the set the style element being read adds to: the author set of
@@ -245,20 +247,23 @@ func (g *gather) supportsMatches(t *css.Tokens, lo, hi int, ns map[string]string
 }
 
 var (
-	uaOnce [2]sync.Once
-	uaSets [2][2]*ruleSet // [scripting][0 standard, 1 quirks]
+	uaOnce [4]sync.Once
+	uaSets [4][2]*ruleSet // [scripting + 2 for forced colors][0 standard, 1 quirks]
 )
 
 // userAgentSets returns the parsed default style sheet and its quirks-mode
 // additions. They depend only on whether scripting is on, so they are built
-// once and shared.
-func userAgentSets(scripting bool) (std, quirks *ruleSet) {
+// once and shared. Forced colors mode adds the rules of ua.Forced.
+func userAgentSets(scripting, forced bool) (std, quirks *ruleSet) {
 	i := 0
 	if scripting {
 		i = 1
 	}
+	if forced {
+		i += 2
+	}
 	uaOnce[i].Do(func() {
-		for k, text := range [2]string{ua.Standard + "\n" + ua.Prose, ua.Quirks} {
+		for k, text := range [2]string{ua.Standard + "\n" + ua.Prose + forcedSheet(forced), ua.Quirks} {
 			g := &gather{env: cond.Env{Scripting: scripting}, lim: StyleLimits{}.effective()}
 			set := newRuleSet(OriginUserAgent)
 			if sh, err := css.ParseStylesheet(text, nil); err == nil {
@@ -272,11 +277,19 @@ func userAgentSets(scripting bool) (std, quirks *ruleSet) {
 	return uaSets[i][0], uaSets[i][1]
 }
 
+// forcedSheet is the user agent rules added in forced colors mode.
+func forcedSheet(forced bool) string {
+	if !forced {
+		return ""
+	}
+	return "\n" + ua.Forced
+}
+
 // run reads the document's style sources and builds the rule sets.
 func (g *gather) run() {
 	d := g.doc
 	if !g.cfg.noUA {
-		std, q := userAgentSets(d.scripting)
+		std, q := userAgentSets(d.scripting, g.forcedColors)
 		g.ua = std
 		if d.quirks == Quirks {
 			g.quirks = q

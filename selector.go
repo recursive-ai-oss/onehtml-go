@@ -229,6 +229,21 @@ const (
 	// StateModal is the modal state of an element in the top layer, such as a
 	// dialog opened with showModal() (:modal).
 	StateModal
+	// StatePlaying, StatePaused, StateSeeking, StateBuffering, StateStalled,
+	// StateMuted and StateVolumeLocked are the states of a media element
+	// (:playing, :paused, :seeking, :buffering, :stalled, :muted and
+	// :volume-locked; Selectors 4 section 11.3).
+	StatePlaying
+	StatePaused
+	StateSeeking
+	StateBuffering
+	StateStalled
+	StateMuted
+	StateVolumeLocked
+	// StateOpen is the open state of a select or input whose picker the host
+	// shows (:open; :closed when it is not). The open attribute of details and
+	// dialog needs no state.
+	StateOpen
 )
 
 // QueryOption configures a query or a [Matcher].
@@ -262,8 +277,10 @@ func WithTargetFragment(fragment string) QueryOption {
 
 // WithState supplies the interaction state of elements: whether n is hovered,
 // active, focused, focus-visible or contains focus, whether a popover is
-// showing, and whether it is modal. Without it, :hover, :active, :focus,
-// :focus-visible, :focus-within, :popover-open and :modal never match. :visited is
+// showing, whether it is modal, which media state an audio or video element
+// is in, and whether the picker of a select or input is open. Without it,
+// :hover, :active, :focus, :focus-visible, :focus-within, :popover-open,
+// :modal and the media states never match, and a select or input is :closed. :visited is
 // static and never matches.
 func WithState(f func(n Node, s InteractionState) bool) QueryOption {
 	return func(c *queryConfig) { c.state = f }

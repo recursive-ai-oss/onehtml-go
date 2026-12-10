@@ -1,6 +1,7 @@
 package onehtml
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -76,8 +77,32 @@ type StyleContext struct {
 	ReducedMotion bool
 	// Contrast is prefers-contrast.
 	Contrast Contrast
-	// ForcedColors is forced-colors: active.
+	// ForcedColors is forced-colors: active. It only makes the media feature
+	// match; ApplyForcedColors adjusts the colours.
 	ForcedColors bool
+	// ApplyForcedColors is forced colors mode for computed values (CSS Color
+	// Adjust 1 section 3), normally set together with ForcedColors: on every
+	// element whose forced-color-adjust is auto, colours that are not system
+	// colors compute to system colors (CanvasText for foreground colours; the
+	// background takes the colour opposite the element's own and keeps its
+	// alpha), box-shadow, text-shadow and background images without a url()
+	// compute to none, and color-scheme, accent-color and scrollbar-color
+	// compute to "light dark", auto and auto. The system colors then default to
+	// the emulation palettes of section 5.2, and the preferred scheme follows
+	// DarkScheme. forced-color-adjust: none and preserve-parent-color opt an
+	// element out. The UA sheet already colours links with the link system
+	// colors, and with this mode set it colours mark with Mark and MarkText.
+	ApplyForcedColors bool
+	// SystemColors replaces system colors: it maps a keyword of CSS Color 4
+	// section 6.2 ("Canvas", "CanvasText", "AccentColor", "Highlight", and so
+	// on, in any letter case) to a CSS colour such as "#202124" or
+	// "rgb(32 33 36)". Colours that do not parse and keywords that are not
+	// system colors are ignored. A deprecated keyword ("Window", "ButtonShadow")
+	// follows the keyword it stands for unless it has its own entry. Without
+	// entries the built-in palette applies, or in forced colors mode the
+	// emulation palettes of CSS Color Adjust 1 section 5.2, for the light or
+	// dark scheme as [StyleContext.DarkScheme] says.
+	SystemColors map[string]string
 	// DevicePixelRatio is the resolution in device pixels per CSS px, which
 	// the resolution media feature reads (default 1).
 	DevicePixelRatio float64
@@ -113,6 +138,24 @@ type StyleContext struct {
 	// a dialog opened with showModal(). Each matches :modal and gets the
 	// fixed, centred modal dialog rules of the UA sheet.
 	Modal []Node
+	// Playing, Paused, Seeking, Buffering, Stalled, Muted and VolumeLocked
+	// list the audio and video elements in each media state; each matches the
+	// pseudo-class of the same name (Selectors 4 section 11.3). A media
+	// element can be in several at once (paused and muted). Elements that are
+	// not audio or video never match.
+	Playing, Paused, Seeking, Buffering, Stalled, Muted, VolumeLocked []Node
+	// Open lists the select and input elements whose picker is showing. Each
+	// matches :open and the rest of them :closed; details and dialog follow
+	// their open attribute instead. Only inputs of a type with a picker (date,
+	// time, datetime-local, month, week, color) can be open.
+	Open []Node
+	// FormAssociated lists the custom elements the host has defined as
+	// form-associated (HTML 4.13.7 formAssociated). They are labelable
+	// elements like input: a label's for attribute or first labelable
+	// descendant can name them, so hovering or pressing the label matches
+	// :hover and :active on them too, and the accessibility tree names them
+	// from their labels. Only elements with a valid custom element name count.
+	FormAssociated []Node
 	// TargetFragment is the fragment of the document's URL, without "#", which
 	// :target and :target-within read.
 	TargetFragment string
@@ -130,6 +173,31 @@ type StyleContext struct {
 	// the small viewport; style() container queries need no sizes and work
 	// either way. See [ContainerSizer] and [Styles.WithContainerSizes].
 	Containers ContainerSizer
+}
+
+// numHostStates is the number of interaction states the host lists per state:
+// the media states and open.
+const numHostStates = int(StateOpen-StatePlaying) + 1
+
+// hostNodes lists the nodes of each of those states, in StatePlaying order.
+func (c *StyleContext) hostNodes() [numHostStates][]Node {
+	return [numHostStates][]Node{c.Playing, c.Paused, c.Seeking, c.Buffering, c.Stalled, c.Muted, c.VolumeLocked, c.Open}
+}
+
+// systemColors parses the caller's palette.
+func (c *StyleContext) systemColors() map[string]style.Color {
+	var out map[string]style.Color
+	for k, v := range c.SystemColors {
+		col, ok := style.ParseColor(v)
+		if !ok {
+			continue
+		}
+		if out == nil {
+			out = map[string]style.Color{}
+		}
+		out[asciiLowerString(k)] = col
+	}
+	return out
 }
 
 func (c *StyleContext) env(scripting bool) cond.Env {
@@ -212,6 +280,8 @@ type Styles struct {
 
 	focusWithin, hover, active map[int32]bool
 	popover, modal             map[int32]bool
+	formAssoc                  map[int32]bool
+	host                       [numHostStates]map[int32]bool     // media states and open, by state less StatePlaying
 	hl                         map[string]map[int32]*style.Style // highlight pseudo-element styles by kind and element, nil for none
 
 	// startMode lets the rules inside @starting-style match; it is set only
@@ -322,7 +392,7 @@ func emptyDocument() *Document { return emptyDoc() }
 
 func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 	env := ctx.env(d.scripting)
-	g := &gather{doc: d, cfg: cfg, env: env, lim: cfg.limits.effective()}
+	g := &gather{doc: d, cfg: cfg, env: env, lim: cfg.limits.effective(), forcedColors: ctx.ApplyForcedColors}
 	g.run()
 	e := &engine{
 		env: env, vw: ctx.ViewportWidth, vh: ctx.ViewportHeight, cfg: cfg, sheets: g.sheets, diags: g.diags, author: g.author,
@@ -330,7 +400,7 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 		hints:  map[string]*style.Declaration{},
 		cq:     g.hasContainerRules,
 	}
-	e.table = style.NewTable(&style.Context{ViewportWidth: ctx.ViewportWidth, ViewportHeight: ctx.ViewportHeight, DarkScheme: ctx.DarkScheme, Registered: g.registered, Metrics: styleMetrics(cfg.metrics)})
+	e.table = style.NewTable(&style.Context{ViewportWidth: ctx.ViewportWidth, ViewportHeight: ctx.ViewportHeight, DarkScheme: ctx.DarkScheme, ForcedColors: ctx.ApplyForcedColors, SystemColors: ctx.systemColors(), Registered: g.registered, Metrics: styleMetrics(cfg.metrics)})
 	for _, rs := range []*ruleSet{g.ua, g.quirks, g.user, g.author} {
 		if rs != nil {
 			e.sets = append(e.sets, rs)
@@ -365,11 +435,15 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 		opts = append(opts, WithFormStates(ctx.Forms))
 	}
 	s.matcher = NewMatcher(opts...)
+	s.formAssoc = s.nodeSet(ctx.FormAssociated)
 	s.focusWithin = s.ancestorsOf(ctx.Focus, false)
 	s.hover = s.ancestorsOf(ctx.Hover, true)
 	s.active = s.ancestorsOf(ctx.Active, true)
 	s.popover = s.nodeSet(ctx.PopoverOpen)
 	s.modal = s.nodeSet(ctx.Modal)
+	for i, ns := range ctx.hostNodes() {
+		s.host[i] = s.nodeSet(ns)
+	}
 	return s
 }
 
@@ -425,14 +499,16 @@ func (s *Styles) labelControl(label int32) int32 {
 		if r.kind != ElementNode || r.ns != HTML {
 			return false
 		}
-		switch d.atomString(r.name) {
+		switch name := d.atomString(r.name); name {
 		case "button", "meter", "output", "progress", "select", "textarea":
 			return true
 		case "input":
 			v, _ := d.h(id).Get("type")
 			return asciiLowerString(v) != "hidden"
+		default:
+			// A form-associated custom element (HTML 4.10.2, labelable elements).
+			return s.formAssoc[id] && validCustomElementName(name)
 		}
-		return false
 	}
 	if f, ok := d.h(label).Get("for"); ok {
 		for n := range d.Root().Descendants() {
@@ -468,6 +544,8 @@ func (s *Styles) interaction(n Node, st InteractionState) bool {
 		return s.popover[n.id]
 	case StateModal:
 		return s.modal[n.id]
+	case StatePlaying, StatePaused, StateSeeking, StateBuffering, StateStalled, StateMuted, StateVolumeLocked, StateOpen:
+		return s.host[st-StatePlaying][n.id]
 	case StateFocusVisible:
 		if s.ctx.Focus.doc != s.doc || s.ctx.Focus.id != n.id {
 			return false
@@ -541,7 +619,8 @@ func (s *Styles) WithContext(ctx StyleContext, opts ...StyleOption) *Styles {
 	if !s.ok() {
 		return nil
 	}
-	if ctx.env(s.doc.scripting) == s.eng.env && ctx.ViewportWidth == s.eng.vw && ctx.ViewportHeight == s.eng.vh {
+	if ctx.env(s.doc.scripting) == s.eng.env && ctx.ViewportWidth == s.eng.vw && ctx.ViewportHeight == s.eng.vh &&
+		maps.Equal(ctx.SystemColors, s.ctx.SystemColors) && ctx.ApplyForcedColors == s.ctx.ApplyForcedColors {
 		return newStyles(s.doc, ctx, s.eng)
 	}
 	return s.doc.Style(append(opts[:len(opts):len(opts)], WithStyleContext(ctx))...)

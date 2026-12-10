@@ -54,6 +54,10 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 	ctx := s.ctx
 	ctx.Focus, ctx.Hover, ctx.Active = s.carry(ctx.Focus, d), s.carry(ctx.Hover, d), s.carry(ctx.Active, d)
 	ctx.PopoverOpen, ctx.Modal = s.carryAll(ctx.PopoverOpen, d), s.carryAll(ctx.Modal, d)
+	ctx.Playing, ctx.Paused, ctx.Seeking = s.carryAll(ctx.Playing, d), s.carryAll(ctx.Paused, d), s.carryAll(ctx.Seeking, d)
+	ctx.Buffering, ctx.Stalled, ctx.Muted = s.carryAll(ctx.Buffering, d), s.carryAll(ctx.Stalled, d), s.carryAll(ctx.Muted, d)
+	ctx.VolumeLocked, ctx.Open = s.carryAll(ctx.VolumeLocked, d), s.carryAll(ctx.Open, d)
+	ctx.FormAssociated = s.carryAll(ctx.FormAssociated, d)
 	if ctx.Forms.Len() > 0 {
 		// Overrides are keyed by node of the old snapshot: carry them over and
 		// compute again, since what each reads (a value, a validity) is not
@@ -85,7 +89,7 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 		return ns, nil
 	}
 	if !sameIDs(ns.focusWithin, s.focusWithin) || !sameIDs(ns.hover, s.hover) || !sameIDs(ns.active, s.active) ||
-		!sameIDs(ns.popover, s.popover) || !sameIDs(ns.modal, s.modal) {
+		!sameIDs(ns.popover, s.popover) || !sameIDs(ns.modal, s.modal) || !sameHost(&ns.host, &s.host) {
 		return ns, nil
 	}
 	dirty := &dirtySet{d: d, old: s.doc, sens: s.eng.engineSens()}
@@ -601,4 +605,13 @@ func splitClasses(s string) []string {
 		i = j
 	}
 	return out
+}
+
+func sameHost(a, b *[numHostStates]map[int32]bool) bool {
+	for i := range a {
+		if !sameIDs(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
 }
