@@ -97,3 +97,17 @@ func TestCornerShorthands(t *testing.T) {
 		}
 	}
 }
+
+// A slider keeps the author's fill where forced-color-adjust is none or
+// preserve-parent-color (CSS Color Adjust 1 section 3.2); only adjusted
+// elements are held transparent.
+func TestForcedSliderOptOutKeepsAuthorFill(t *testing.T) {
+	doc, st := styled(t, `<style>input{background-color:#123456}</style>
+<input id=a type=range><input id=n type=range style="forced-color-adjust:none"><div style="forced-color-adjust:preserve-parent-color"><input id=p type=range></div>`,
+		onehtml.StyleContext{ApplyForcedColors: true, ForcedColors: true})
+	for id, want := range map[string]string{"a": "rgba(0, 0, 0, 0)", "n": "rgb(18, 52, 86)", "p": "rgb(18, 52, 86)"} {
+		if got := st.ComputedStyle(byID(t, doc, id)).Get("background-color"); got != want {
+			t.Errorf("#%s background = %q, want %q", id, got, want)
+		}
+	}
+}

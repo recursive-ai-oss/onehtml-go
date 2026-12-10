@@ -63,6 +63,10 @@ func (s *Style) forcedCtx() bool {
 	return s.ctx != nil && s.ctx.ForcedColors && s.GetProp(pForcedColorAdjust) == "auto"
 }
 
+// uaImportantGroup is the cascade group of important user agent declarations
+// (the last of the origin and importance levels in ascending precedence).
+const uaImportantGroup int32 = 5
+
 // forcedColorProps are the color properties of section 3.1 that compute to a
 // system color, each by its longhands.
 var forcedColorProps = [...]string{
@@ -176,6 +180,10 @@ var opposites = [...][2]string{
 // own, keeping its alpha so transparent backgrounds stay transparent. It runs
 // once color is known.
 func (s *Style) forceBackground() {
+	if s.transparentBox {
+		s.forcedPush(pBackgroundColor, "transparent")
+		return
+	}
 	v, ok := s.cascadedValue(pBackgroundColor)
 	if !ok || isSystemColor(v) {
 		return

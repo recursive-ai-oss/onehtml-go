@@ -113,11 +113,14 @@ type Style struct {
 	// resolved when the style is built: em units and currentcolor need them
 	// everywhere, and holding them here keeps inheritance from walking the
 	// parent chain.
-	fontSize   float64
-	mono       bool // font-family is the generic monospace alone
-	dark       bool // the used color scheme is dark
-	fontWeight float64
-	color      Color
+	fontSize float64
+	mono     bool // font-family is the generic monospace alone
+	dark     bool // the used color scheme is dark
+	// transparentBox is set when the forced colors rule that keeps a slider's box
+	// transparent matched; it only takes effect while colors are being forced.
+	transparentBox bool
+	fontWeight     float64
+	color          Color
 
 	mu    sync.Mutex
 	cache map[Prop]string
@@ -227,6 +230,13 @@ func (s *Style) add(d *Declaration) {
 		return
 	}
 	p := d.Prop
+	if p == pBackgroundColor && d.Important && d.Group == uaImportantGroup {
+		// The user agent rule that keeps a slider transparent in forced colors
+		// mode is a part of forcing, which applies only where forced-color-adjust
+		// is auto (CSS Color Adjust 1 section 3.2), so it is held back here.
+		s.transparentBox = true
+		return
+	}
 	if p == pAll {
 		// all resets every property but direction and unicode-bidi (Cascade 5 §3.1).
 		for q := Prop(1); int(q) < NumProps; q++ {
