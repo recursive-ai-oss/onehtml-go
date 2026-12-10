@@ -53,16 +53,17 @@ const (
 	hTextIndent
 	hContainerName
 	hContainerType
-	hColumnCount    // auto | <integer [1,inf]>
-	hLanesDirection // normal | [ row | column ] [ fill-reverse || track-reverse ]?
-	hTextTransform  // none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana
-	hTabSize        // <number [0,inf]> | <length [0,inf]>
-	hListStyleType  // none | <counter-style-name> | symbols() | <string>
-	hMaxLines       // max-lines: [ <integer [1,inf]> || auto ]
-	hBlockEllipsis  // no-ellipsis | ellipsis | <string>
-	hGapList        // column-rule-width, -style and -color and the row forms: lists with repeat() (gap.go)
-	hCornerShape    // corner-*-shape: a keyword or superellipse()
-	hTimeline       // the scroll-driven animation, view transition and transition-behavior grammars (timeline.go); kws names the grammar
+	hColumnCount       // auto | <integer [1,inf]>
+	hLanesDirection    // normal | [ row | column ] [ fill-reverse || track-reverse ]?
+	hTextTransform     // none | [ capitalize | uppercase | lowercase ] || full-width || full-size-kana
+	hTabSize           // <number [0,inf]> | <length [0,inf]>
+	hListStyleType     // none | <counter-style-name> | symbols() | <string>
+	hMaxLines          // max-lines: [ <integer [1,inf]> || auto ]
+	hBlockEllipsis     // no-ellipsis | ellipsis | <string>
+	hGapList           // column-rule-width, -style and -color and the row forms: lists with repeat() (gap.go)
+	hCornerShape       // corner-*-shape: a keyword or superellipse()
+	hScrollMarkerGroup // none | [ before | after ] || [ links | tabs ]
+	hTimeline          // the scroll-driven animation, view transition and transition-behavior grammars (timeline.go); kws names the grammar
 )
 
 const (
@@ -198,6 +199,7 @@ func init() {
 	set("object-position", handler{kind: hPosition})
 	set("max-lines", handler{kind: hMaxLines})
 	set("list-style-type", handler{kind: hListStyleType})
+	set("scroll-marker-group", handler{kind: hScrollMarkerGroup})
 	set("block-ellipsis", handler{kind: hBlockEllipsis})
 	// Anchor Positioning 1 3.2 and 5.1.
 	for _, n := range splitSpace("top right bottom left inset-block-start inset-block-end inset-inline-start inset-inline-end") {
@@ -478,6 +480,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.clipPathValue(v)
 	case hSpeakAs:
 		return speakAsValue(v)
+	case hScrollMarkerGroup:
+		return scrollMarkerGroupValue(v)
 	case hContent:
 		return s.contentValue(v)
 	case hTextIndent:
@@ -1428,9 +1432,12 @@ func (s *Style) lineHeightValue(v value) (string, bool) {
 }
 
 func (s *Style) overflowValue(p Prop, v value) (string, bool) {
-	own, ok := keywordValue(v, "visible hidden clip scroll auto")
+	own, ok := keywordValue(v, "visible hidden clip scroll auto overlay")
 	if !ok {
 		return "", false
+	}
+	if own == "overlay" { // a legacy keyword that computes to auto (CSS Overflow 3 section 3.1)
+		own = "auto"
 	}
 	// If one axis is neither visible nor clip, a visible axis computes to auto
 	// (Overflow 3 §3.1); clip stays.
@@ -1441,7 +1448,7 @@ func (s *Style) overflowValue(p Prop, v value) (string, bool) {
 	o := "visible"
 	if i, ok := s.last[other]; ok {
 		if r := s.resolveHist(i, false, false); r.kind == resValue {
-			if ov, ok := keywordValue(r.e.v, "visible hidden clip scroll auto"); ok {
+			if ov, ok := keywordValue(r.e.v, "visible hidden clip scroll auto overlay"); ok {
 				o = ov
 			}
 		}

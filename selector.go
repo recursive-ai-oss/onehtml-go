@@ -244,6 +244,18 @@ const (
 	// shows (:open; :closed when it is not). The open attribute of details and
 	// dialog needs no state.
 	StateOpen
+	// StateTargetCurrent is the active scroll target of a scroll marker group
+	// (:target-current; CSS Overflow 5 section 3.3), and so the state of the
+	// ::scroll-marker the element has.
+	StateTargetCurrent
+	// StateVisited is a link the user has visited (:visited, and then not
+	// :link). Styles answer it only for the visited style of a link.
+	StateVisited
+	// StateScrollButtonDisabled asks whether a ::scroll-button() of the element
+	// is disabled, because its container cannot scroll that way (:disabled
+	// after the pseudo-element, :enabled otherwise). The question is put for
+	// the one button being styled.
+	StateScrollButtonDisabled
 )
 
 // QueryOption configures a query or a [Matcher].
@@ -280,8 +292,8 @@ func WithTargetFragment(fragment string) QueryOption {
 // showing, whether it is modal, which media state an audio or video element
 // is in, and whether the picker of a select or input is open. Without it,
 // :hover, :active, :focus, :focus-visible, :focus-within, :popover-open,
-// :modal and the media states never match, and a select or input is :closed. :visited is
-// static and never matches.
+// :modal, :target-current and the media states never match, a select or input is
+// :closed and a link is :link, never :visited.
 func WithState(f func(n Node, s InteractionState) bool) QueryOption {
 	return func(c *queryConfig) { c.state = f }
 }

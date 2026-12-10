@@ -39,7 +39,8 @@ func (c Color) RGBA() (r, g, b uint8, a float64) {
 }
 
 // To converts the color to another space. Components missing in the source stay
-// missing when the space is the same; a conversion to a polar space marks the hue
+// missing when the space is the same or the target has a component of the
+// same role (see [RoleOf]); a conversion to a polar space marks the hue
 // missing when the color has no chroma (powerless, Color 4 §12.2).
 func (c Color) To(sp Space) Color {
 	if c.Space == sp {
@@ -51,7 +52,7 @@ func (c Color) To(sp Space) Color {
 			in[i] = c.C[i]
 		}
 	}
-	out := Color{Space: sp, Alpha: c.Alpha, Missing: c.Missing & missingAlpha}
+	out := Color{Space: sp, Alpha: c.Alpha, Missing: c.Missing&missingAlpha | carriedMissing(c.Space, sp, c.Missing&7)}
 	out.C = fromXYZD65(sp, toXYZD65(c.Space, in))
 	switch sp {
 	case LCH:

@@ -144,11 +144,27 @@ type StyleContext struct {
 	// element can be in several at once (paused and muted). Elements that are
 	// not audio or video never match.
 	Playing, Paused, Seeking, Buffering, Stalled, Muted, VolumeLocked []Node
-	// Open lists the select and input elements whose picker is showing. Each
-	// matches :open and the rest of them :closed; details and dialog follow
-	// their open attribute instead. Only inputs of a type with a picker (date,
-	// time, datetime-local, month, week, color) can be open.
+	// Open lists the elements the host says are open: select and input
+	// elements whose picker is showing (only inputs of a type with a picker,
+	// date, time, datetime-local, month, week and color, can be open), and
+	// details and dialog elements, which are also open by their open
+	// attribute. Each matches :open and the rest of them :closed.
 	Open []Node
+	// TargetCurrent lists the elements that are the active scroll target of
+	// their scroll marker group, one per group. Each matches :target-current,
+	// and so does its ::scroll-marker (CSS Overflow 5 section 3.3).
+	TargetCurrent []Node
+	// Visited lists the links the user has visited. [Styles.ComputedStyle] and
+	// the selector APIs answer as if none were: HTML and Selectors 4 forbid a
+	// page to tell, so every link is :link there. [Styles.VisitedStyle] gives
+	// the style a visited link paints with, in which :visited matches these
+	// links and :link the others.
+	Visited []Node
+	// DisabledScrollButtons names the scroll buttons that cannot scroll: the
+	// ::scroll-button() of an element in a direction its scroll container has
+	// no room to scroll (CSS Overflow 5 section 3.4). A button of the list
+	// matches :disabled and every other :enabled, which is the default.
+	DisabledScrollButtons []ScrollButton
 	// FormAssociated lists the custom elements the host has defined as
 	// form-associated (HTML 4.13.7 formAssociated). They are labelable
 	// elements like input: a label's for attribute or first labelable
@@ -176,12 +192,12 @@ type StyleContext struct {
 }
 
 // numHostStates is the number of interaction states the host lists per state:
-// the media states and open.
-const numHostStates = int(StateOpen-StatePlaying) + 1
+// the media states, open, the active scroll targets and the visited links.
+const numHostStates = int(StateVisited-StatePlaying) + 1
 
 // hostNodes lists the nodes of each of those states, in StatePlaying order.
 func (c *StyleContext) hostNodes() [numHostStates][]Node {
-	return [numHostStates][]Node{c.Playing, c.Paused, c.Seeking, c.Buffering, c.Stalled, c.Muted, c.VolumeLocked, c.Open}
+	return [numHostStates][]Node{c.Playing, c.Paused, c.Seeking, c.Buffering, c.Stalled, c.Muted, c.VolumeLocked, c.Open, c.TargetCurrent, c.Visited}
 }
 
 // systemColors parses the caller's palette.
@@ -283,6 +299,17 @@ type Styles struct {
 	formAssoc                  map[int32]bool
 	host                       [numHostStates]map[int32]bool     // media states and open, by state less StatePlaying
 	hl                         map[string]map[int32]*style.Style // highlight pseudo-element styles by kind and element, nil for none
+
+	// visitedPass makes :visited match the visited links; it is set on the
+	// Styles that [Styles.VisitedStyle] computes with. visited is that Styles,
+	// built on first use.
+	visitedPass bool
+	visitedOnce sync.Once
+	visited     *Styles
+
+	// buttonOff is whether the scroll button being styled is disabled, set
+	// under mu.
+	buttonOff bool
 
 	// startMode lets the rules inside @starting-style match; it is set only
 	// while a starting style is computed, under mu.
@@ -544,8 +571,12 @@ func (s *Styles) interaction(n Node, st InteractionState) bool {
 		return s.popover[n.id]
 	case StateModal:
 		return s.modal[n.id]
-	case StatePlaying, StatePaused, StateSeeking, StateBuffering, StateStalled, StateMuted, StateVolumeLocked, StateOpen:
+	case StatePlaying, StatePaused, StateSeeking, StateBuffering, StateStalled, StateMuted, StateVolumeLocked, StateOpen, StateTargetCurrent:
 		return s.host[st-StatePlaying][n.id]
+	case StateVisited:
+		return s.visitedPass && s.host[st-StatePlaying][n.id]
+	case StateScrollButtonDisabled:
+		return s.buttonOff
 	case StateFocusVisible:
 		if s.ctx.Focus.doc != s.doc || s.ctx.Focus.id != n.id {
 			return false

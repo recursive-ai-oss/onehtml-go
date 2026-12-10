@@ -66,6 +66,9 @@ type cSimple struct {
 	lvalue string    // ASCII-lower-case Value
 	sub    *cList
 	ntype  bool // the -of-type pseudo-classes: positions count same-type siblings only
+	// afterElement marks a pseudo-class written after a pseudo-element
+	// (::scroll-button(*):disabled), which then speaks of the pseudo-element.
+	afterElement bool
 	// hostForm is true for :host, :host() and :host-context(), and for :is(),
 	// :where() and :not() with one of them somewhere in their arguments: the
 	// selectors that can match a shadow host seen from its own shadow tree.
@@ -93,11 +96,13 @@ func (c *compiler) complex(x *selector.Complex) *cComplex {
 			out.never = true
 		}
 		cc.simples = make([]cSimple, 0, len(src.Simples))
+		seenElement := false
 		for j := range src.Simples {
 			s := &src.Simples[j]
 			if s.Kind == selector.KindPseudoElement {
 				// Only the last compound may carry one; the parser enforces it.
 				out.pseudo = s
+				seenElement = true
 				if s.Element != selector.ElementSlotted && s.Element != selector.ElementPart {
 					nm := asciiLowerString(s.Name)
 					if nm == "scroll-button" && len(s.Args) == 1 {
@@ -120,6 +125,7 @@ func (c *compiler) complex(x *selector.Complex) *cComplex {
 				continue
 			}
 			cs := c.simple(s)
+			cs.afterElement = seenElement
 			if cs.scopedSimple() {
 				out.scoped = true
 			}

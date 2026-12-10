@@ -1,7 +1,9 @@
 package onehtml
 
 import (
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/onehtml/internal/atom"
@@ -26,9 +28,25 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 	case selector.PseudoHasSlotted:
 		return m.hasSlotted(s, id)
 
-	case selector.PseudoAnyLink, selector.PseudoLink:
+	case selector.PseudoAnyLink:
 		// HTML, "Pseudo-classes": a and area elements that have an href.
-		return r.ns == HTML && (r.name == atom.A || d.atomString(r.name) == "area") && m.hasAttr(r, "href")
+		return m.isLink(id)
+	case selector.PseudoLink:
+		// A link is :link or :visited, never both (HTML Standard, "Pseudo-classes").
+		return m.isLink(id) && !m.interaction(id, StateVisited)
+	case selector.PseudoVisited:
+		// Whether a link was visited is history, which a document does not hold:
+		// the caller says, and the style of a visited link is asked for apart.
+		return m.isLink(id) && m.interaction(id, StateVisited)
+	case selector.PseudoTargetCurrent:
+		// The active scroll target of a group (CSS Overflow 5 section 3.3).
+		return m.interaction(id, StateTargetCurrent)
+	case selector.PseudoTargetBefore, selector.PseudoTargetAfter:
+		// They need the scroll marker group's layout order, and match nothing.
+		return false
+	case selector.PseudoOptimum, selector.PseudoSuboptimum, selector.PseudoEvenLessGood:
+		reg, ok := m.meterRegion(id)
+		return ok && reg == meterRegionOf(s.Class)
 	case selector.PseudoBorderAttr:
 		// HTML, "Rendering", tables: a border attribute whose value is not
 		// equivalent to zero. A value that does not parse as a number counts
@@ -39,6 +57,13 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 		}
 		digits, ok := nonNegativeInteger(v)
 		return !ok || digits != "0"
+	case selector.PseudoZeroSize:
+		v, ok := m.attrStr(r, "size")
+		if !ok {
+			return false
+		}
+		digits, ok := nonNegativeInteger(v)
+		return ok && digits == "0"
 	case selector.PseudoListBox:
 		// HTML, "Rendering", the select element: a select with multiple, or
 		// whose display size (a size attribute that parses to a positive
@@ -165,7 +190,9 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 		}
 		switch d.atomString(r.name) {
 		case "details", "dialog":
-			return m.hasAttr(r, "open") == (s.Class == selector.PseudoOpen)
+			// The open attribute says it is open, and so does the host: a
+			// listed element is open whatever its markup says.
+			return (m.hasAttr(r, "open") || m.interaction(id, StateOpen)) == (s.Class == selector.PseudoOpen)
 		case "select":
 			return m.interaction(id, StateOpen) == (s.Class == selector.PseudoOpen)
 		case "input":
@@ -189,6 +216,11 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 		return m.interaction(id, mediaStateOf(s.Class))
 
 	case selector.PseudoEnabled, selector.PseudoDisabled:
+		if s.afterElement {
+			// After ::scroll-button() the state is the button's own, which the
+			// caller says (CSS Overflow 5 section 3.4).
+			return m.interaction(id, StateScrollButtonDisabled) == (s.Class == selector.PseudoDisabled)
+		}
 		if r.ns != HTML {
 			return false
 		}
@@ -508,4 +540,132 @@ func validCustomElementName(n string) bool {
 		}
 	}
 	return true
+}
+
+// isLink reports whether the element is a link: an a or area element with an
+// href attribute (HTML Standard, "Pseudo-classes").
+func (m *matcher) isLink(id int32) bool {
+	r := &m.d.nodes[id]
+	return r.ns == HTML && (r.name == atom.A || m.d.atomString(r.name) == "area") && m.hasAttr(r, "href")
+}
+
+// The regions of a meter (HTML Standard, "Rendering": the meter element).
+const (
+	meterOptimum = iota
+	meterSuboptimum
+	meterEvenLessGood
+)
+
+func meterRegionOf(c selector.PseudoClass) int {
+	switch c {
+	case selector.PseudoOptimum:
+		return meterOptimum
+	case selector.PseudoSuboptimum:
+		return meterSuboptimum
+	}
+	return meterEvenLessGood
+}
+
+// meterRegion says which region of its gauge a meter element's value falls
+// in. The attributes read as the HTML Standard says: min defaults to 0, max to
+// 1 (and is at least min), value to 0 clamped between them, low to min and
+// high to max, each clamped to the range and high at least low, optimum to the
+// middle of the range clamped likewise. ok is false for any other element.
+func (m *matcher) meterRegion(id int32) (region int, ok bool) {
+	r := &m.d.nodes[id]
+	if r.ns != HTML || m.d.atomString(r.name) != "meter" {
+		return 0, false
+	}
+	return meterRegionOfAttrs(func(name string) (string, bool) { return m.attrStr(r, name) }), true
+}
+
+// meterRegionOfAttrs is the region of a meter whose attributes get reads.
+func meterRegionOfAttrs(get func(name string) (string, bool)) int {
+	num := func(name string, def float64) float64 {
+		if v, has := get(name); has {
+			if f, good := parseFloatLenient(v); good {
+				return f
+			}
+		}
+		return def
+	}
+	clamp := func(v, lo, hi float64) float64 { return math.Min(math.Max(v, lo), hi) }
+	min := num("min", 0)
+	max := math.Max(num("max", 1), min)
+	value := clamp(num("value", 0), min, max)
+	low := clamp(num("low", min), min, max)
+	high := clamp(num("high", max), low, max)
+	opt := clamp(num("optimum", min+(max-min)/2), min, max)
+	switch {
+	case opt >= low && opt <= high:
+		if value >= low && value <= high {
+			return meterOptimum
+		}
+		return meterSuboptimum
+	case opt < low:
+		switch {
+		case value < low:
+			return meterOptimum
+		case value <= high:
+			return meterSuboptimum
+		}
+		return meterEvenLessGood
+	}
+	switch {
+	case value > high:
+		return meterOptimum
+	case value >= low:
+		return meterSuboptimum
+	}
+	return meterEvenLessGood
+}
+
+// parseFloatLenient is HTML's "rules for parsing floating-point number
+// values": leading white space is skipped, the longest number at the start is
+// taken and anything after it is ignored. It fails when none starts the text
+// or the number is not finite.
+func parseFloatLenient(s string) (float64, bool) {
+	i := 0
+	for i < len(s) && isASCIISpace(s[i]) {
+		i++
+	}
+	start := i
+	if i < len(s) && (s[i] == '-' || s[i] == '+') {
+		i++
+	}
+	digits := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+		digits++
+	}
+	if i < len(s) && s[i] == '.' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9' {
+		i++
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+			digits++
+		}
+	}
+	if digits == 0 {
+		return 0, false
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		j := i + 1
+		if j < len(s) && (s[j] == '-' || s[j] == '+') {
+			j++
+		}
+		if j < len(s) && s[j] >= '0' && s[j] <= '9' {
+			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+				j++
+			}
+			i = j
+		}
+	}
+	f, err := strconv.ParseFloat(s[start:i], 64)
+	if err != nil && !math.IsInf(f, 0) {
+		return 0, false
+	}
+	if math.IsInf(f, 0) {
+		return 0, false
+	}
+	return f, true
 }

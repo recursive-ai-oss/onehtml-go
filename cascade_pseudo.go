@@ -32,7 +32,21 @@ func (rs *ruleSet) indexPseudo(r *rule) {
 
 // pseudoNames lists the names a pseudo-element kind goes by in selectors:
 // the standard name and the vendor names pages use.
-func pseudoNames(kind string) []string {
+func pseudoNames(kind string) []string { return pseudoNamesFor(Node{}, kind) }
+
+// pseudoNamesFor is pseudoNames for the pseudo-element of element n: a meter's
+// parts also go by the names of the browsers, and its fill by the one of the
+// region its value is in.
+func pseudoNamesFor(n Node, kind string) []string {
+	if n.doc != nil && n.Is("meter") {
+		switch kind {
+		case "slider-track":
+			return []string{kind, "-webkit-meter-bar"}
+		case "slider-fill":
+			region := [...]string{"-webkit-meter-optimum-value", "-webkit-meter-suboptimum-value", "-webkit-meter-even-less-good-value"}
+			return []string{kind, "-moz-meter-bar", region[meterRegionOfAttrs(func(name string) (string, bool) { return n.Get(name) })]}
+		}
+	}
 	switch kind {
 	case "slider-thumb":
 		return []string{"slider-thumb", "-webkit-slider-thumb", "-moz-range-thumb"}
@@ -55,7 +69,13 @@ func pseudoExists(n Node, kind string) bool {
 		}
 		v, _ := n.Get("placeholder")
 		return v != ""
-	case "slider-thumb", "slider-track", "slider-fill":
+	case "slider-track", "slider-fill":
+		// A meter has a track and a fill as a range input does (CSS Forms 1).
+		if n.Is("meter") {
+			return true
+		}
+		fallthrough
+	case "slider-thumb":
 		if !n.Is("input") {
 			return false
 		}
@@ -372,7 +392,7 @@ func (s *Styles) pseudoLocked(n Node, kind string) *ComputedStyle {
 		}
 		return nil
 	}
-	if kind == "column" && !s.isMulticol(n.id) {
+	if (kind == "column" || strings.HasPrefix(kind, "column::")) && !s.isMulticol(n.id) {
 		return nil
 	}
 	if i := strings.LastIndex(kind, "::"); i > 0 {
@@ -384,12 +404,12 @@ func (s *Styles) pseudoLocked(n Node, kind string) *ComputedStyle {
 			return nil
 		}
 		parent := s.get(n.id)
-		if pd := s.pseudoDecls(n, pseudoNames(kind[:i]), nil); len(pd) > 0 {
+		if pd := s.pseudoDecls(n, pseudoNamesFor(n, kind[:i]), nil); len(pd) > 0 {
 			parent = s.computeFor(n.id, parent, pd, true)
 		}
 		return &ComputedStyle{s.computeFor(n.id, parent, decls, true)}
 	}
-	decls := s.pseudoDecls(n, pseudoNames(kind), pseudoAllowed(kind))
+	decls := s.pseudoDecls(n, pseudoNamesFor(n, kind), pseudoAllowed(kind))
 	if len(decls) == 0 {
 		if kind != "marker" || !n.Is("li") && s.get(n.id).Get("display") != "list-item" {
 			return nil
@@ -485,11 +505,39 @@ func (s *Styles) scrollButtonStyle(n Node, dir string) *ComputedStyle {
 	if alt := s.scrollButtonAlias(n.id, dir); alt != "" {
 		names = append(names, "scroll-button("+alt+")")
 	}
+	s.buttonOff = s.buttonDisabled(n, dir)
+	defer func() { s.buttonOff = false }()
 	decls := s.pseudoDecls(n, names, nil)
-	if len(decls) == 0 {
+	// The user agent sheet gives every button the defaults of a button, but
+	// like ::before it exists only when a style sheet of the page or the user
+	// styles it.
+	styled := false
+	for _, d := range decls {
+		if d.Group != groupUANormal && d.Group != groupUAImportant {
+			styled = true
+			break
+		}
+	}
+	if !styled {
 		return nil
 	}
 	return &ComputedStyle{s.computeFor(n.id, s.get(n.id), decls, true)}
+}
+
+// buttonDisabled reports whether the caller listed the scroll button of n in
+// direction dir (or the same direction in the other vocabulary) as unable to
+// scroll. The caller holds s.mu.
+func (s *Styles) buttonDisabled(n Node, dir string) bool {
+	for _, b := range s.ctx.DisabledScrollButtons {
+		if b.Element != n {
+			continue
+		}
+		d := asciiLowerString(strings.TrimSpace(b.Direction))
+		if d == "*" || d == dir || (d != "" && d == s.scrollButtonAlias(n.id, dir)) {
+			return true
+		}
+	}
+	return false
 }
 
 // scrollButtonAlias names direction dir in the other vocabulary for element

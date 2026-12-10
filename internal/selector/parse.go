@@ -265,12 +265,31 @@ func allowedAfter(pe PseudoElement, simple *Simple) bool {
 			return false
 		case ElementPart:
 			return info.flags&flagNotAfterPart == 0
+		case ElementScrollMarker:
+			// The state of a scroll marker is that of its scroll target (CSS
+			// Overflow 5 section 3.3).
+			switch simple.Class {
+			case PseudoTargetCurrent, PseudoTargetBefore, PseudoTargetAfter:
+				return true
+			}
+		case ElementScrollButton:
+			// A scroll button is enabled when its container can scroll that way
+			// (CSS Overflow 5 section 3.4).
+			switch simple.Class {
+			case PseudoEnabled, PseudoDisabled:
+				return true
+			}
 		}
 		return info.flags&flagUserAction != 0
 	case KindPseudoElement:
 		// ::before::marker and ::after::marker chain (Pseudo-Elements 4,
 		// section 4.1); ::part() and ::slotted() take the tree-abiding ones.
 		if (pe == ElementBefore || pe == ElementAfter) && simple.Element == ElementMarker {
+			return true
+		}
+		// ::column holds scroll markers and their group (CSS Multicol 2
+		// section 4.9).
+		if pe == ElementColumn && (simple.Element == ElementScrollMarker || simple.Element == ElementScrollMarkerGroup) {
 			return true
 		}
 		return (pe == ElementPart || pe == ElementSlotted) && elementInfo[simple.Element].flags&flagTree != 0

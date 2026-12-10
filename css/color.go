@@ -144,8 +144,10 @@ func (c Color) IsCurrentColor() bool { return c.current }
 func (c Color) SystemName() string { return c.system }
 
 // Convert returns the colour in another space (CSS Color 4 §12). A conversion
-// to a polar space marks the hue missing when the colour has no chroma. It
-// returns [ErrInvalid] for an unknown space or for currentcolor.
+// to a polar space marks the hue missing when the colour has no chroma, and a
+// missing coordinate stays missing in the coordinate of the new space that
+// has the same role ([ComponentRole]). It returns [ErrInvalid] for an unknown
+// space or for currentcolor.
 func (c Color) Convert(to ColorSpace) (Color, error) {
 	sp, ok := style.SpaceByName(string(to))
 	if !ok || c.current {
@@ -178,4 +180,41 @@ func (c Color) String() string {
 		return "currentcolor"
 	}
 	return c.c.String()
+}
+
+// ColorComponentRole says what kind of quantity a colour component is. When a
+// colour changes space, a missing component carries over to the component of
+// the same role (CSS Color 4 section 13.4).
+type ColorComponentRole uint8
+
+// The roles. RoleNone belongs to HWB whiteness and blackness, which have no
+// analogue in another space, and to an index out of range.
+const (
+	RoleNone ColorComponentRole = iota
+	// RoleRed is red, and X of the XYZ spaces.
+	RoleRed
+	// RoleGreen is green, and Y of the XYZ spaces.
+	RoleGreen
+	// RoleBlue is blue, and Z of the XYZ spaces.
+	RoleBlue
+	// RoleLightness is the lightness of hsl, lab, lch, oklab and oklch.
+	RoleLightness
+	// RoleColorfulness is the saturation of hsl and the chroma of lch and oklch.
+	RoleColorfulness
+	// RoleHue is the hue of hsl, hwb, lch and oklch.
+	RoleHue
+	// RoleOpponentA is the a axis of lab and oklab.
+	RoleOpponentA
+	// RoleOpponentB is the b axis of lab and oklab.
+	RoleOpponentB
+)
+
+// ComponentRole returns the role of coordinate i (0 to 2) of a colour in the
+// space. It returns [RoleNone] for an unknown space or an index out of range.
+func ComponentRole(space ColorSpace, i int) ColorComponentRole {
+	sp, ok := style.SpaceByName(string(space))
+	if !ok {
+		return RoleNone
+	}
+	return ColorComponentRole(style.RoleOf(sp, i))
 }

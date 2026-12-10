@@ -58,6 +58,16 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 	ctx.Buffering, ctx.Stalled, ctx.Muted = s.carryAll(ctx.Buffering, d), s.carryAll(ctx.Stalled, d), s.carryAll(ctx.Muted, d)
 	ctx.VolumeLocked, ctx.Open = s.carryAll(ctx.VolumeLocked, d), s.carryAll(ctx.Open, d)
 	ctx.FormAssociated = s.carryAll(ctx.FormAssociated, d)
+	ctx.TargetCurrent, ctx.Visited = s.carryAll(ctx.TargetCurrent, d), s.carryAll(ctx.Visited, d)
+	if len(ctx.DisabledScrollButtons) > 0 {
+		bs := make([]ScrollButton, 0, len(ctx.DisabledScrollButtons))
+		for _, b := range ctx.DisabledScrollButtons {
+			if e := s.carry(b.Element, d); e.Valid() {
+				bs = append(bs, ScrollButton{e, b.Direction})
+			}
+		}
+		ctx.DisabledScrollButtons = bs
+	}
 	if ctx.Forms.Len() > 0 {
 		// Overrides are keyed by node of the old snapshot: carry them over and
 		// compute again, since what each reads (a value, a validity) is not

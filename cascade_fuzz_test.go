@@ -65,6 +65,7 @@ func FuzzCascade(f *testing.F) {
 		`@layer{a{color:red}} @layer x.y{@layer z{p{color:blue}}} td,svg|rect{fill:red} [lang|=fr]{color:red} * {--v:1px} p{margin:var(--v)}`,
 		`div,ul{container:card / inline-size} p{container-type:size;width:10cqw;height:calc(2cqmin + 1px)} @container card (min-width:100px){p{color:red} @container not (max-height:50px) or style(--v){span{color:blue}}} @container style(--v:1px){a{color:green}} div::before{content:attr(id)}`,
 		`* {container-type:size;--v:1px} @container (min-width: 1em) and (aspect-ratio > 1/2){*{width:attr(title px, 3cqi);color:attr(class type(<color>), red)}} @container (orientation: portrait){p::marker{color:blue}}`,
+		`@foo bar; @media; p!{x} @import "a.css"; a:visited{color:red} a:target-current::scroll-marker:target-current{color:red} #m::column::scroll-marker-group{color:blue} div::scroll-button(*):disabled{color:red} meter:optimum::slider-fill{width:1px} meter::-webkit-meter-optimum-value{color:red} p{content:counter(x,none) counters(x,".",symbols(cyclic),) counter(ab,decimal);overflow:overlay;scroll-marker-group:before links;color:color-mix(in oklch,lch(50% none none),red)}`,
 	}
 	for _, d := range docs {
 		for _, s := range sheets {

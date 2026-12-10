@@ -38,6 +38,31 @@ textarea { font-family: monospace; resize: both; }
 label { cursor: default; }
 
 meter, progress { display: inline-block; }
+
+/* A list box with size=0 shows four rows, as with no size attribute (HTML
+   Standard, the select element); the typed attr() would give it none. */
+select:-onehtml-listbox:-onehtml-zero-size { block-size: calc(max(24px, 1lh) * 4); }
+
+/* The parts of a meter (CSS Forms 1, base appearance). */
+meter::slider-track { box-sizing: border-box; block-size: 1em; inline-size: 100%; }
+meter::slider-fill { box-sizing: border-box; block-size: 100%; background-color: currentColor; }
+
+/* A scroll button is a button (CSS Overflow 5 section 3.4). */
+::scroll-button(*) {
+  display: inline-block;
+  box-sizing: border-box;
+  padding: 1px 6px;
+  cursor: default;
+  text-align: center;
+  align-content: center;
+  appearance: auto;
+  letter-spacing: initial;
+  word-spacing: initial;
+  line-height: initial;
+  text-transform: initial;
+  text-indent: initial;
+  text-shadow: initial;
+}
 `
 
 // Forced holds the rules added in forced colors mode (CSS Color Adjust 1

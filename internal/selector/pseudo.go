@@ -18,6 +18,12 @@ const (
 	PseudoLocalLink
 	PseudoTarget
 	PseudoTargetWithin
+	// PseudoTargetCurrent is the scroll target that is currently active;
+	// PseudoTargetBefore and PseudoTargetAfter are the ones before and after it
+	// in a group (CSS Overflow 5 section 3.3). The last two match nothing.
+	PseudoTargetCurrent
+	PseudoTargetBefore
+	PseudoTargetAfter
 	PseudoScope
 	// User action.
 	PseudoHover
@@ -54,6 +60,10 @@ const (
 	PseudoOptional
 	PseudoUserValid
 	PseudoUserInvalid
+	// The regions of a meter element (HTML Standard, "Rendering": meter).
+	PseudoOptimum
+	PseudoSuboptimum
+	PseudoEvenLessGood
 	// Tree structure.
 	PseudoRoot
 	PseudoEmpty
@@ -95,6 +105,8 @@ const (
 	PseudoBorderAttr
 	// PseudoListBox is the other: a select element rendered as a list box.
 	PseudoListBox
+	// PseudoZeroSize is the third: an element whose size attribute parses to 0.
+	PseudoZeroSize
 	pseudoClassCount
 )
 
@@ -142,6 +154,13 @@ const (
 	ElementMozRangeThumb
 	ElementMozRangeTrack
 	ElementMozRangeProgress
+	// The vendor names of the parts of a meter: the track and the bar that
+	// fills it, which is named for the region the value is in.
+	ElementWebkitMeterBar
+	ElementWebkitMeterOptimumValue
+	ElementWebkitMeterSuboptimumValue
+	ElementWebkitMeterEvenLessGoodValue
+	ElementMozMeterBar
 	elementCount
 )
 
@@ -195,6 +214,12 @@ var classInfo = [pseudoClassCount]pseudoInfo{
 	PseudoLocalLink:                {"local-link", argNone, 0},
 	PseudoTarget:                   {"target", argNone, 0},
 	PseudoTargetWithin:             {"target-within", argNone, 0},
+	PseudoTargetCurrent:            {"target-current", argNone, 0},
+	PseudoTargetBefore:             {"target-before", argNone, 0},
+	PseudoTargetAfter:              {"target-after", argNone, 0},
+	PseudoOptimum:                  {"optimum", argNone, 0},
+	PseudoSuboptimum:               {"suboptimum", argNone, 0},
+	PseudoEvenLessGood:             {"even-less-good", argNone, 0},
 	PseudoScope:                    {"scope", argNone, flagNotAfterPart},
 	PseudoHover:                    {"hover", argNone, flagUserAction},
 	PseudoActive:                   {"active", argNone, flagUserAction},
@@ -260,6 +285,7 @@ var classInfo = [pseudoClassCount]pseudoInfo{
 	PseudoHeading:                  {"heading", argInts, flagOptional | flagNotAfterPart},
 	PseudoBorderAttr:               {"-onehtml-border", argNone, flagInternal},
 	PseudoListBox:                  {"-onehtml-listbox", argNone, flagInternal},
+	PseudoZeroSize:                 {"-onehtml-zero-size", argNone, flagInternal},
 }
 
 var elementInfo = [elementCount]pseudoInfo{
@@ -294,14 +320,19 @@ var elementInfo = [elementCount]pseudoInfo{
 	ElementPart:                    {"part", argIdents, 0},
 	ElementSlotted:                 {"slotted", argCompound, 0},
 	// The parts of a range input (CSS Forms 1) and the vendor names pages use for them.
-	ElementSliderThumb:               {"slider-thumb", argNone, 0},
-	ElementSliderTrack:               {"slider-track", argNone, 0},
-	ElementSliderFill:                {"slider-fill", argNone, 0},
-	ElementWebkitSliderThumb:         {"-webkit-slider-thumb", argNone, 0},
-	ElementWebkitSliderRunnableTrack: {"-webkit-slider-runnable-track", argNone, 0},
-	ElementMozRangeThumb:             {"-moz-range-thumb", argNone, 0},
-	ElementMozRangeTrack:             {"-moz-range-track", argNone, 0},
-	ElementMozRangeProgress:          {"-moz-range-progress", argNone, 0},
+	ElementSliderThumb:                  {"slider-thumb", argNone, 0},
+	ElementSliderTrack:                  {"slider-track", argNone, 0},
+	ElementSliderFill:                   {"slider-fill", argNone, 0},
+	ElementWebkitSliderThumb:            {"-webkit-slider-thumb", argNone, 0},
+	ElementWebkitSliderRunnableTrack:    {"-webkit-slider-runnable-track", argNone, 0},
+	ElementMozRangeThumb:                {"-moz-range-thumb", argNone, 0},
+	ElementMozRangeTrack:                {"-moz-range-track", argNone, 0},
+	ElementMozRangeProgress:             {"-moz-range-progress", argNone, 0},
+	ElementWebkitMeterBar:               {"-webkit-meter-bar", argNone, 0},
+	ElementWebkitMeterOptimumValue:      {"-webkit-meter-optimum-value", argNone, 0},
+	ElementWebkitMeterSuboptimumValue:   {"-webkit-meter-suboptimum-value", argNone, 0},
+	ElementWebkitMeterEvenLessGoodValue: {"-webkit-meter-even-less-good-value", argNone, 0},
+	ElementMozMeterBar:                  {"-moz-meter-bar", argNone, 0},
 }
 
 var (

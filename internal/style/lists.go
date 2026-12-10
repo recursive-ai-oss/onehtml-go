@@ -828,6 +828,43 @@ func speakAsValue(v value) (string, bool) {
 	return serializeTokens(v.t, v.lo, v.hi), true
 }
 
+// scrollMarkerGroupValue: none | [ before | after ] || [ links | tabs ] (CSS
+// Overflow 5 section 3.3). Either part may be left out and the computed value
+// writes the placement first.
+func scrollMarkerGroupValue(v value) (string, bool) {
+	cs := components(v)
+	if len(cs) == 0 || len(cs) > 2 {
+		return "", false
+	}
+	var place, kind string
+	for _, c := range cs {
+		pv := pieceValue(v, c[0], c[1])
+		switch {
+		case identIn(pv, "none"):
+			if len(cs) != 1 {
+				return "", false
+			}
+			return "none", true
+		case identIn(pv, "before after"):
+			if place != "" {
+				return "", false
+			}
+			place = asciiLower(v.t.Value(c[0]))
+		case identIn(pv, "links tabs"):
+			if kind != "" {
+				return "", false
+			}
+			kind = asciiLower(v.t.Value(c[0]))
+		default:
+			return "", false
+		}
+	}
+	if place != "" && kind != "" {
+		return place + " " + kind, true
+	}
+	return place + kind, true
+}
+
 // contentValue: normal | none | [ <content-item> ]+ [ / [ <string> | <counter> | attr() ]+ ]?
 // (CSS Generated Content 3 §2).
 func (s *Style) contentValue(v value) (string, bool) {
@@ -862,19 +899,25 @@ func (s *Style) contentValue(v value) (string, bool) {
 			name := asciiLower(t.Value(c[0]))
 			lo, hi := t.Inner(c[0])
 			args := 0
+			_, tz := t.TrimWS(lo, hi)
+			empty := tz > lo && t.Toks[tz-1].Kind == css.Comma // a trailing comma
+			lastLo, lastHi := 0, 0
 			t.SplitComma(lo, hi, func(a, b int) bool {
 				if x, y := t.TrimWS(a, b); y > x {
 					args++
+					lastLo, lastHi = x, y
+				} else {
+					empty = true
 				}
 				return true
 			})
 			switch name {
 			case "counter":
-				if args < 1 || args > 2 {
+				if args < 1 || args > 2 || empty || (args == 2 && !counterStyleArg(t, lastLo, lastHi)) {
 					return "", false
 				}
 			case "counters":
-				if args < 2 || args > 3 {
+				if args < 2 || args > 3 || empty || (args == 3 && !counterStyleArg(t, lastLo, lastHi)) {
 					return "", false
 				}
 			case "attr", "string", "content", "leader", "target-counter", "target-counters", "target-text", "element", "image-set", "cross-fade":
@@ -898,6 +941,27 @@ func (s *Style) contentValue(v value) (string, bool) {
 		return "", false
 	}
 	return serializeTokens(v.t, v.lo, v.hi), true
+}
+
+// counterStyleArg reports whether tokens lo..hi are the style argument of
+// counter() or counters(): a <counter-style-name> (not none, default or a
+// CSS-wide keyword) or a well-formed symbols() (Counter Styles 3 section 3.1).
+func counterStyleArg(t *css.Tokens, lo, hi int) bool {
+	switch t.Kind(lo) {
+	case css.Ident:
+		if t.Next(lo) < hi {
+			return false
+		}
+		id := asciiLower(t.Value(lo))
+		return id != "none" && id != "default" && !isCSSWide(id)
+	case css.Function:
+		if !asciiEq(t.Value(lo), "symbols") || t.Next(lo) < hi {
+			return false
+		}
+		_, ok := symbolsFunction(t, lo)
+		return ok
+	}
+	return false
 }
 
 // runningPosition: running(<custom-ident>), a position value of CSS Generated

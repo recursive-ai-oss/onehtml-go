@@ -193,6 +193,8 @@ func (a *analyzer) pseudo(sp *selector.Simple, run chain, inHas bool) {
 		a.implicit("disabled", run, inHas, true, false)
 	case selector.PseudoBorderAttr:
 		a.implicit("border", run, inHas, false, false)
+	case selector.PseudoZeroSize:
+		a.implicit("size", run, inHas, false, false)
 	case selector.PseudoListBox:
 		a.implicit("multiple", run, inHas, false, false)
 		a.implicit("size", run, inHas, false, false)

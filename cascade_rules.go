@@ -351,10 +351,15 @@ func (g *gather) buildSheet(set *ruleSet, sh *css.Sheet, sheetID int32, layer *l
 		n := &sh.Nodes[c]
 		switch n.Kind {
 		case css.NodeQualifiedRule:
-			importsOK = false
+			if !b.droppedStyleRule(c) {
+				importsOK = false
+			}
 			b.styleRule(c, nil, layer, 0)
 		case css.NodeAtRule:
 			name := css.ASCIILower(sh.NodeName(c))
+			if droppedAtRule(name, n.Block != css.None) {
+				continue // dropped at parse time, so it does not end the import prelude
+			}
 			switch name {
 			case "charset":
 			case "import":
@@ -377,6 +382,30 @@ func (g *gather) buildSheet(set *ruleSet, sh *css.Sheet, sheetID int32, layer *l
 			}
 		}
 	}
+}
+
+// droppedStyleRule reports whether the style rule is thrown away when the
+// sheet is parsed because its selector is invalid. Such a rule does not end
+// the run of rules an @import may follow (CSS Cascade 4 section 2: invalid
+// rules are ignored before the order is checked).
+func (b *builder) droppedStyleRule(n int) bool {
+	lo, hi := b.sh.Prelude(n)
+	list, err := selector.ParseTokens(b.sh.Tokens, lo, hi, b.selOptions(), false)
+	return err != nil || len(list.Items) == 0
+}
+
+// droppedAtRule reports whether an at-rule is thrown away at parse time: one
+// the engine does not know, or one that needs a block and has none.
+func droppedAtRule(name string, hasBlock bool) bool {
+	switch name {
+	case "charset", "import", "namespace", "layer":
+		return false
+	case "media", "supports", "container", "scope", "starting-style", "keyframes", "-webkit-keyframes",
+		"position-try", "property", "font-face", "page", "counter-style", "font-feature-values",
+		"font-palette-values", "view-transition", "document", "-moz-document":
+		return !hasBlock
+	}
+	return true
 }
 
 func (b *builder) selOptions() *selector.Options {

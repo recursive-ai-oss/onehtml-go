@@ -53,6 +53,9 @@ func init() {
 			// Fonts 4 section 7 names four longhands; the generated row lacks
 			// the position one.
 			propTable[i].longhands = "font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position"
+		case "overflow-block", "overflow-inline", "overflow-x", "overflow-y":
+			// overlay is a legacy keyword that computes to auto (Overflow 3 section 3.1).
+			propTable[i].kws += " overlay"
 		case "column-width":
 			// Multicol 1 gives auto; the generated row carries no value.
 			propTable[i].initial = "auto"
