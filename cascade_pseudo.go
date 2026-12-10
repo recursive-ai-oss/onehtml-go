@@ -149,7 +149,11 @@ func (s *Styles) pseudoDecls(n Node, names []string, allow map[string]bool) []*s
 				}
 				for _, d := range e.r.decls {
 					if allow != nil && d.Custom == "" && !allow[d.Prop.Name()] {
-						continue
+						// A shorthand the pseudo-element does not take still sets
+						// the longhands it does (background gives background-color).
+						if d = d.Restrict(func(n string) bool { return allow[n] }); d == nil {
+							continue
+						}
 					}
 					es = append(es, sentry{d, skey{d.Group, d.Layer, false, e.spec, prox, e.r.order, s.eng.ctxRank(rs.tree, d.Important)}})
 				}
@@ -324,13 +328,46 @@ func (s *Styles) PseudoStyle(n Node, kind string) *ComputedStyle {
 	if strings.HasPrefix(kind, "scroll-button(") && strings.HasSuffix(kind, ")") {
 		return s.scrollButtonStyle(n, strings.TrimSpace(kind[len("scroll-button("):len(kind)-1]))
 	}
-	if !pseudoExists(n, kind) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pseudoLocked(n, kind)
+}
+
+// StartingPseudoStyle returns the starting style of a pseudo-element: the style
+// [Styles.PseudoStyle] gives it, with the rules inside @starting-style
+// applied in addition (CSS Transitions 2, section 3.3), for a renderer that
+// starts a transition on a ::before, ::after or ::marker that was not
+// rendered at the previous style change. kind is as for PseudoStyle, and the
+// result is nil in the same cases. The pseudo-element inherits from its
+// element's computed style, not the element's starting style, and a
+// pseudo-element no @starting-style rule matches has the style PseudoStyle
+// gives. Highlight pseudo-elements, which never transition, and the view
+// transition and scroll button pseudo-elements have no starting style here:
+// the result is nil.
+func (s *Styles) StartingPseudoStyle(n Node, kind string) *ComputedStyle {
+	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
+		return nil
+	}
+	kind = asciiLowerString(strings.TrimLeft(kind, ":"))
+	if isHighlight(kind) || strings.HasPrefix(kind, "view-transition") || strings.HasPrefix(kind, "scroll-button(") {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if kind == "selection" {
-		if st := s.highlight(n.id, names1(kind)); st != nil {
+	s.get(n.id) // computed and cached before the starting rules apply
+	s.startMode = true
+	defer func() { s.startMode = false }()
+	return s.pseudoLocked(n, kind)
+}
+
+// pseudoLocked is PseudoStyle for the kinds that have no entry point of their
+// own. The caller holds s.mu.
+func (s *Styles) pseudoLocked(n Node, kind string) *ComputedStyle {
+	if !pseudoExists(n, kind) {
+		return nil
+	}
+	if isHighlight(kind) {
+		if st := s.highlight(n.id, kind); st != nil {
 			return &ComputedStyle{st}
 		}
 		return nil
@@ -374,20 +411,35 @@ func (s *Styles) isMulticol(id int32) bool {
 	return false
 }
 
-func names1(k string) []string { return []string{k} }
+// isHighlight reports whether kind is a highlight pseudo-element that takes
+// the properties of CSS Pseudo-Elements 4, section 3.2 and inherits from the
+// same pseudo-element of the parent.
+func isHighlight(kind string) bool {
+	switch kind {
+	case "selection", "target-text", "spelling-error", "grammar-error":
+		return true
+	}
+	return false
+}
 
 // highlight computes the style of a highlight pseudo-element: it inherits from
 // the same pseudo-element of the parent element, or from the parent element
 // when none has one. It is nil when neither the element nor any ancestor has a
 // rule for it. The caller holds s.mu.
-func (s *Styles) highlight(id int32, names []string) *style.Style {
+func (s *Styles) highlight(id int32, kind string) *style.Style {
 	d := s.doc
 	if s.hl == nil {
-		s.hl = map[int32]*style.Style{}
+		s.hl = map[string]map[int32]*style.Style{}
 	}
+	hl := s.hl[kind]
+	if hl == nil {
+		hl = map[int32]*style.Style{}
+		s.hl[kind] = hl
+	}
+	names := []string{kind}
 	var chain []int32
 	for x := id; x >= 0 && d.nodes[x].kind == ElementNode; x = s.flatParent(x) {
-		if _, ok := s.hl[x]; ok {
+		if _, ok := hl[x]; ok {
 			break
 		}
 		chain = append(chain, x)
@@ -397,21 +449,21 @@ func (s *Styles) highlight(id int32, names []string) *style.Style {
 		var parentHL *style.Style
 		var parent *style.Style
 		if p := s.flatParent(x); p >= 0 && d.nodes[p].kind == ElementNode {
-			parentHL = s.hl[p]
+			parentHL = hl[p]
 			parent = s.get(p)
 		}
 		decls := s.pseudoDecls(d.h(x), names, highlightProps)
 		switch {
 		case len(decls) == 0 && parentHL == nil:
-			s.hl[x] = nil
+			hl[x] = nil
 		default:
 			if parentHL != nil {
 				parent = parentHL
 			}
-			s.hl[x] = s.computeFor(x, parent, decls, true)
+			hl[x] = s.computeFor(x, parent, decls, true)
 		}
 	}
-	return s.hl[id]
+	return hl[id]
 }
 
 // scrollButtonStyle computes ::scroll-button(dir) of n (CSS Overflow 5,

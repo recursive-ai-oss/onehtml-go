@@ -222,18 +222,22 @@ func (s *Style) add(d *Declaration) {
 	}
 	if d.val.kw != wideNone {
 		for _, l := range p.leaves(nil) {
-			s.push(l, hentry{d: d, v: d.val})
+			if d.allows(l) {
+				s.push(l, hentry{d: d, v: d.val})
+			}
 		}
-		if keepsText(p) {
+		if keepsText(p) && d.only == nil {
 			s.push(p, hentry{d: d, v: d.val}) // read back under its own name
 		}
 		return
 	}
 	if d.hasVar {
 		for _, l := range p.leaves(nil) {
-			s.push(l, hentry{d: d, v: d.val, pending: true})
+			if d.allows(l) {
+				s.push(l, hentry{d: d, v: d.val, pending: true})
+			}
 		}
-		if keepsText(p) {
+		if keepsText(p) && d.only == nil {
 			// No longhands are known for it: the shorthand reads back the
 			// substituted text under its own name.
 			s.push(p, hentry{d: d, v: d.val, pending: true})
@@ -241,14 +245,19 @@ func (s *Style) add(d *Declaration) {
 		return
 	}
 	if d.exp == nil {
+		if d.only != nil {
+			return
+		}
 		// A shorthand without a grammar here: keep the value under its own name.
 		s.push(p, hentry{d: d, v: d.val})
 		return
 	}
 	for _, l := range d.exp {
-		s.push(l.p, hentry{d: d, v: l.v})
+		if d.allows(l.p) {
+			s.push(l.p, hentry{d: d, v: l.v})
+		}
 	}
-	if textKept[p.Name()] {
+	if textKept[p.Name()] && d.only == nil {
 		s.push(p, hentry{d: d, v: d.val}) // and under its own name, as before it had a grammar
 	}
 }

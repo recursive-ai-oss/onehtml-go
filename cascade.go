@@ -212,7 +212,7 @@ type Styles struct {
 
 	focusWithin, hover, active map[int32]bool
 	popover, modal             map[int32]bool
-	hl                         map[int32]*style.Style // ::selection styles by element, nil for none
+	hl                         map[string]map[int32]*style.Style // highlight pseudo-element styles by kind and element, nil for none
 
 	// startMode lets the rules inside @starting-style match; it is set only
 	// while a starting style is computed, under mu.

@@ -42,6 +42,8 @@ type Declaration struct {
 	hasVar bool      // the value holds var(), ident() or random-item(): it is substituted per element
 	exp    []longval // expansion of a shorthand without var()
 
+	only func(Prop) bool // when set, a shorthand sets only the longhands this accepts
+
 	usesAttr  bool     // the value holds attr(): it depends on the element's attributes
 	attrNames []string // the attributes attr() reads, lower-cased, when their names are plain identifiers
 	attrDyn   bool     // some attr() names its attribute through a substitution
@@ -256,4 +258,40 @@ func validVarSyntax(t *css.Tokens, lo, hi int) bool {
 		}
 	}
 	return true
+}
+
+// allows reports whether the declaration sets longhand l: always, unless it
+// was narrowed with [Declaration.Restrict].
+func (d *Declaration) allows(l Prop) bool { return d.only == nil || d.only(l) }
+
+// Restrict returns a copy of a shorthand declaration that sets only the
+// longhands accept approves, as a pseudo-element that takes a few properties
+// reads a shorthand (CSS Pseudo-Elements 4, section 3.2: background in
+// ::selection sets background-color). It returns nil when the shorthand has no
+// such longhand. A longhand declaration is returned as it is when accepted
+// and nil otherwise.
+func (d *Declaration) Restrict(accept func(name string) bool) *Declaration {
+	if d.Custom != "" {
+		return d
+	}
+	if !d.Prop.IsShorthand() {
+		if accept(d.Prop.Name()) {
+			return d
+		}
+		return nil
+	}
+	any := false
+	for _, l := range d.Prop.leaves(nil) {
+		if accept(l.Name()) {
+			any = true
+			break
+		}
+	}
+	if !any {
+		return nil
+	}
+	c := *d
+	c.id = declIDs.Add(1)
+	c.only = func(l Prop) bool { return accept(l.Name()) }
+	return &c
 }

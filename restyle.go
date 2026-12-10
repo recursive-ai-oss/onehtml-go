@@ -54,6 +54,13 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 	ctx := s.ctx
 	ctx.Focus, ctx.Hover, ctx.Active = s.carry(ctx.Focus, d), s.carry(ctx.Hover, d), s.carry(ctx.Active, d)
 	ctx.PopoverOpen, ctx.Modal = s.carryAll(ctx.PopoverOpen, d), s.carryAll(ctx.Modal, d)
+	if ctx.Forms.Len() > 0 {
+		// Overrides are keyed by node of the old snapshot: carry them over and
+		// compute again, since what each reads (a value, a validity) is not
+		// something the change set tells.
+		ctx.Forms = ctx.Forms.carried(func(n Node) Node { return s.carry(n, d) })
+		return d.styleWith(ctx, s.eng.cfg), nil
+	}
 	if d.slots != nil || s.doc.slots != nil {
 		// Slot assignment and the flat tree decide who inherits from whom, and
 		// the sensitivity map follows the light tree only: restyle in full.

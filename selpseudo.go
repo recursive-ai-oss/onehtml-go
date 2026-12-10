@@ -198,6 +198,18 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 	case selector.PseudoValid, selector.PseudoInvalid:
 		v, ok := m.validity(id)
 		return ok && v == (s.Class == selector.PseudoValid)
+	case selector.PseudoUserValid, selector.PseudoUserInvalid:
+		// The user's interaction is not in the markup: the caller says.
+		kind := FormUserValid
+		if s.Class == selector.PseudoUserInvalid {
+			kind = FormUserInvalid
+		}
+		v, _ := m.override(id, kind)
+		if !v {
+			return false
+		}
+		valid, ok := m.validity(id)
+		return ok && valid == (s.Class == selector.PseudoUserValid)
 	case selector.PseudoInRange, selector.PseudoOutOfRange:
 		v, ok := m.rangeState(id)
 		return ok && v == (s.Class == selector.PseudoInRange)

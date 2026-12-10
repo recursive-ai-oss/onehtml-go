@@ -428,6 +428,9 @@ func (m *matcher) placeholderShown(id int32) bool {
 	}
 	switch m.name(id) {
 	case "textarea":
+		if v, ok := m.override(id, FormPlaceholderShown); ok {
+			return v
+		}
 		for c := r.first; c >= 0; c = m.d.nodes[c].next {
 			if m.d.nodes[c].kind == TextNode && m.d.nodes[c].data.n > 0 {
 				return false
@@ -437,6 +440,9 @@ func (m *matcher) placeholderShown(id int32) bool {
 	case "input":
 		switch m.inputType(id) {
 		case "text", "search", "tel", "url", "email", "password", "number":
+			if v, ok := m.override(id, FormPlaceholderShown); ok {
+				return v
+			}
 			v, _ := m.attrStr(r, "value")
 			return v == ""
 		}

@@ -17,6 +17,29 @@ const (
 	// FormIndeterminate is whether a checkbox, radio button or progress bar
 	// is indeterminate, what :indeterminate reads.
 	FormIndeterminate
+	// FormPlaceholderShown is whether a text control's value is empty, so that
+	// its placeholder shows, what :placeholder-shown reads. The control still
+	// needs a non-empty placeholder attribute, and to be an input that takes
+	// one or a textarea; markup alone reads an input's value attribute and a
+	// textarea's text, which a user's typing does not change.
+	FormPlaceholderShown
+	// FormValid is whether a control, form or fieldset satisfies its
+	// constraints, what :valid and :invalid read (HTML, "Constraint
+	// validation"). It replaces the answer from markup, which cannot see the
+	// value the user typed. A control that is not a candidate for validation
+	// (a disabled one, say) matches neither whatever is set.
+	FormValid
+	// FormInRange is whether an input's value is within its min and max, what
+	// :in-range and :out-of-range read. It applies to the input types that
+	// have a range.
+	FormInRange
+	// FormUserValid and FormUserInvalid are whether :user-valid and
+	// :user-invalid match a control: the control is valid or invalid and the
+	// user has interacted with it enough for the page to show it (HTML,
+	// "User-interacted validity"). Markup alone never matches either; the
+	// caller says when the user has.
+	FormUserValid
+	FormUserInvalid
 )
 
 // FormStates is a set of overrides of form state, as the user's changes to a
@@ -48,6 +71,27 @@ func (f FormStates) WithDisabled(n Node, v bool) FormStates { return f.with(n, F
 // WithIndeterminate returns the states with n's indeterminacy set to v.
 func (f FormStates) WithIndeterminate(n Node, v bool) FormStates {
 	return f.with(n, FormIndeterminate, v)
+}
+
+// WithPlaceholderShown returns the states with n's placeholder shown or not.
+func (f FormStates) WithPlaceholderShown(n Node, v bool) FormStates {
+	return f.with(n, FormPlaceholderShown, v)
+}
+
+// WithValid returns the states with n's validity set: true makes it match
+// :valid, false :invalid.
+func (f FormStates) WithValid(n Node, v bool) FormStates { return f.with(n, FormValid, v) }
+
+// WithInRange returns the states with n's value in range (:in-range) or out
+// of it (:out-of-range).
+func (f FormStates) WithInRange(n Node, v bool) FormStates { return f.with(n, FormInRange, v) }
+
+// WithUserValid returns the states with n matching :user-valid or not.
+func (f FormStates) WithUserValid(n Node, v bool) FormStates { return f.with(n, FormUserValid, v) }
+
+// WithUserInvalid returns the states with n matching :user-invalid or not.
+func (f FormStates) WithUserInvalid(n Node, v bool) FormStates {
+	return f.with(n, FormUserInvalid, v)
 }
 
 // Without returns the states with the override of kind on n removed, so the
@@ -111,4 +155,22 @@ func (m *matcher) override(id int32, kind FormKind) (value, ok bool) {
 	}
 	value, ok = m.cfg.forms.p.m[formKey{m.d.h(id), kind}]
 	return value, ok
+}
+
+// carried returns the states with every node mapped through f; nodes it maps
+// to the zero Node are dropped.
+func (f FormStates) carried(carry func(Node) Node) FormStates {
+	if f.p == nil {
+		return f
+	}
+	m := make(map[formKey]bool, len(f.p.m))
+	for k, v := range f.p.m {
+		if n := carry(k.n); n.Valid() {
+			m[formKey{n, k.kind}] = v
+		}
+	}
+	if len(m) == 0 {
+		return FormStates{}
+	}
+	return FormStates{&formOverrides{m}}
 }

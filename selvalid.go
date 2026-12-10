@@ -204,6 +204,9 @@ func (m *matcher) validity(id int32) (valid, applies bool) {
 	}
 	switch m.name(id) {
 	case "form":
+		if v, ok := m.override(id, FormValid); ok {
+			return v, true
+		}
 		for n := range d.h(m.rootOf(id)).Descendants() {
 			if n.rec().kind == ElementNode && m.willValidate(n.id) && m.formOwner(n.id) == id && m.invalid(n.id) {
 				return false, true
@@ -211,6 +214,9 @@ func (m *matcher) validity(id int32) (valid, applies bool) {
 		}
 		return true, true
 	case "fieldset":
+		if v, ok := m.override(id, FormValid); ok {
+			return v, true
+		}
 		for n := range d.h(id).Descendants() {
 			if n.rec().kind == ElementNode && m.willValidate(n.id) && m.invalid(n.id) {
 				return false, true
@@ -220,6 +226,9 @@ func (m *matcher) validity(id int32) (valid, applies bool) {
 	case "input", "select", "textarea", "button":
 		if !m.willValidate(id) {
 			return false, false
+		}
+		if v, ok := m.override(id, FormValid); ok {
+			return v, true
 		}
 		return !m.invalid(id), true
 	}
@@ -606,9 +615,15 @@ func (m *matcher) rangeState(id int32) (inRange, applies bool) {
 			return false, false
 		}
 	case "range":
+		if v, ok := m.override(id, FormInRange); ok {
+			return v, true
+		}
 		return true, true
 	default:
 		return false, false
+	}
+	if v, ok := m.override(id, FormInRange); ok {
+		return v, true
 	}
 	under, over := m.rangeProblems(id, t, m.value(id))
 	return !under && !over, true
