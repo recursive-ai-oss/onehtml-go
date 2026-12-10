@@ -224,6 +224,11 @@ const (
 	StateFocus
 	StateFocusVisible
 	StateFocusWithin
+	// StatePopoverOpen is the showing state of a popover (:popover-open).
+	StatePopoverOpen
+	// StateModal is the modal state of an element in the top layer, such as a
+	// dialog opened with showModal() (:modal).
+	StateModal
 )
 
 // QueryOption configures a query or a [Matcher].
@@ -256,8 +261,9 @@ func WithTargetFragment(fragment string) QueryOption {
 }
 
 // WithState supplies the interaction state of elements: whether n is hovered,
-// active, focused, focus-visible or contains focus. Without it, :hover,
-// :active, :focus, :focus-visible and :focus-within never match. :visited is
+// active, focused, focus-visible or contains focus, whether a popover is
+// showing, and whether it is modal. Without it, :hover, :active, :focus,
+// :focus-visible, :focus-within, :popover-open and :modal never match. :visited is
 // static and never matches.
 func WithState(f func(n Node, s InteractionState) bool) QueryOption {
 	return func(c *queryConfig) { c.state = f }

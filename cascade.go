@@ -105,6 +105,14 @@ type StyleContext struct {
 	Hover Node
 	// Active is the element being activated, matched by :active like :hover.
 	Active Node
+	// PopoverOpen lists the popovers in the showing state. Each matches
+	// :popover-open, and the UA sheet shows it instead of hiding it (HTML
+	// Standard 6.12). Elements without a popover attribute never match.
+	PopoverOpen []Node
+	// Modal lists the elements in the top layer with the modal flag, such as
+	// a dialog opened with showModal(). Each matches :modal and gets the
+	// fixed, centred modal dialog rules of the UA sheet.
+	Modal []Node
 	// TargetFragment is the fragment of the document's URL, without "#", which
 	// :target and :target-within read.
 	TargetFragment string
@@ -203,6 +211,7 @@ type Styles struct {
 	cqResults map[cqKey]bool
 
 	focusWithin, hover, active map[int32]bool
+	popover, modal             map[int32]bool
 	hl                         map[int32]*style.Style // ::selection styles by element, nil for none
 
 	// startMode lets the rules inside @starting-style match; it is set only
@@ -359,7 +368,24 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 	s.focusWithin = s.ancestorsOf(ctx.Focus, false)
 	s.hover = s.ancestorsOf(ctx.Hover, true)
 	s.active = s.ancestorsOf(ctx.Active, true)
+	s.popover = s.nodeSet(ctx.PopoverOpen)
+	s.modal = s.nodeSet(ctx.Modal)
 	return s
+}
+
+// nodeSet is the set of the elements of this document among ns.
+func (s *Styles) nodeSet(ns []Node) map[int32]bool {
+	var m map[int32]bool
+	for _, n := range ns {
+		if n.doc != s.doc || n.Kind() != ElementNode {
+			continue
+		}
+		if m == nil {
+			m = map[int32]bool{}
+		}
+		m[n.id] = true
+	}
+	return m
 }
 
 // ancestorsOf is the set of an element and its ancestors. With labels it adds
@@ -438,6 +464,10 @@ func (s *Styles) interaction(n Node, st InteractionState) bool {
 		return s.ctx.Focus.doc == s.doc && s.ctx.Focus.id == n.id
 	case StateFocusWithin:
 		return s.focusWithin[n.id]
+	case StatePopoverOpen:
+		return s.popover[n.id]
+	case StateModal:
+		return s.modal[n.id]
 	case StateFocusVisible:
 		if s.ctx.Focus.doc != s.doc || s.ctx.Focus.id != n.id {
 			return false

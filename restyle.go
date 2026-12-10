@@ -53,6 +53,7 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 	}
 	ctx := s.ctx
 	ctx.Focus, ctx.Hover, ctx.Active = s.carry(ctx.Focus, d), s.carry(ctx.Hover, d), s.carry(ctx.Active, d)
+	ctx.PopoverOpen, ctx.Modal = s.carryAll(ctx.PopoverOpen, d), s.carryAll(ctx.Modal, d)
 	if d.slots != nil || s.doc.slots != nil {
 		// Slot assignment and the flat tree decide who inherits from whom, and
 		// the sensitivity map follows the light tree only: restyle in full.
@@ -76,7 +77,8 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 		// the elements below it, and the sensitivity map does not follow them.
 		return ns, nil
 	}
-	if !sameIDs(ns.focusWithin, s.focusWithin) || !sameIDs(ns.hover, s.hover) || !sameIDs(ns.active, s.active) {
+	if !sameIDs(ns.focusWithin, s.focusWithin) || !sameIDs(ns.hover, s.hover) || !sameIDs(ns.active, s.active) ||
+		!sameIDs(ns.popover, s.popover) || !sameIDs(ns.modal, s.modal) {
 		return ns, nil
 	}
 	dirty := &dirtySet{d: d, old: s.doc, sens: s.eng.engineSens()}
@@ -129,6 +131,18 @@ func (s *Styles) carry(n Node, d *Document) Node {
 		return Node{}
 	}
 	return Node{d, n.id}
+}
+
+// carryAll carries each node of a list to the new snapshot, dropping the ones
+// that are gone.
+func (s *Styles) carryAll(ns []Node, d *Document) []Node {
+	var out []Node
+	for _, n := range ns {
+		if c := s.carry(n, d); c.doc != nil {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func sameIDs(a, b map[int32]bool) bool {

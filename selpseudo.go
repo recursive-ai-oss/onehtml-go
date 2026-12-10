@@ -94,6 +94,15 @@ func (m *matcher) pseudo(s *cSimple, id int32) bool {
 	case selector.PseudoFocusWithin:
 		return m.interaction(id, StateFocusWithin)
 
+	case selector.PseudoPopoverOpen:
+		// HTML Standard 6.12.3: a popover in the showing state. A dialog
+		// shown as a popover has the attribute too.
+		return r.ns == HTML && m.hasAttr(r, "popover") && m.interaction(id, StatePopoverOpen)
+	case selector.PseudoModal:
+		// HTML Standard 4.16.3: an element in the top layer with its modal
+		// flag set.
+		return m.interaction(id, StateModal)
+
 	case selector.PseudoRoot:
 		p := r.parent
 		return p >= 0 && d.nodes[p].kind == DocumentNode

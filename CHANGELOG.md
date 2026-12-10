@@ -7,6 +7,7 @@ follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `:popover-open` and `:modal` match the elements the caller lists in `StyleContext.PopoverOpen` and `StyleContext.Modal` (or answer for through `WithState` with the new `StatePopoverOpen` and `StateModal`), as the popover and modal dialog states of the HTML Standard (sections 6.12 and 4.16.3). The user-agent sheet then shows a showing popover and places a modal dialog and its `::backdrop`; without them a popover stays hidden. A restyle after a change of either list recomputes the document.
 - `ComputedStyle.GetExact` reads a computed value with resolved lengths and numbers at full float64 precision. `Get` keeps the CSSOM serialization (six significant digits for px lengths), so a consumer that lays text out no longer loses sub-pixel amounts from `em`, `ch` and `calc()` lengths.
 
 - `Styles.StartingStyle` computes an element's starting style: its style with the rules inside `@starting-style` applied in addition (CSS Transitions 2, section 3.3). Those rules, written at the top level, inside `@media` and `@supports`, or nested in a style rule, take part in no other style, so `ComputedStyle` never shows them.
