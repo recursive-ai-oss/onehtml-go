@@ -7,6 +7,7 @@ follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `ComputedStyle.UsedDirection` gives the direction an element lays out in: the computed `direction`, except `ltr` in a vertical writing mode with `text-orientation: upright` (CSS Writing Modes 4, section 5.1). `Get("direction")` still reads the computed value that children inherit.
 - `:popover-open` and `:modal` match the elements the caller lists in `StyleContext.PopoverOpen` and `StyleContext.Modal` (or answer for through `WithState` with the new `StatePopoverOpen` and `StateModal`), as the popover and modal dialog states of the HTML Standard (sections 6.12 and 4.16.3). The user-agent sheet then shows a showing popover and places a modal dialog and its `::backdrop`; without them a popover stays hidden. A restyle after a change of either list recomputes the document.
 - `ComputedStyle.GetExact` reads a computed value with resolved lengths and numbers at full float64 precision. `Get` keeps the CSSOM serialization (six significant digits for px lengths), so a consumer that lays text out no longer loses sub-pixel amounts from `em`, `ch` and `calc()` lengths.
 
@@ -31,6 +32,8 @@ follows [Semantic Versioning](https://semver.org/).
 - `StyleContext.Open` also opens `details` and `dialog` elements: a listed one matches `:open` whatever its `open` attribute says.
 
 ### Fixed
+- A slider keeps the author's `background-color` where `forced-color-adjust` is `none` or `preserve-parent-color`; the forced colors rule that keeps its box transparent applies only to adjusted elements (CSS Color Adjust 1, section 3.2).
+- Corner radii (`border-*-radius`) and the lengths of the basic shapes of `clip-path` compute to absolute lengths: `em`, `rem`, `ch`, viewport, container and absolute units read as `px`, and a negative radius is invalid (CSS Backgrounds 3, section 5.1; CSS Shapes 1, section 3). Two equal radii read as one.
 - In forced colors mode the dark palette's `ButtonBorder` is white, as the other dark system colours are light on dark.
 - In forced colors mode an `input[type=range]` keeps a transparent background in the dark scheme too, instead of having its scheme-dependent fill forced to opaque `Canvas`.
 - In forced colors mode the initial `fill` of an element computes to `CanvasText` (stroke starts as `none` and is left alone), `svg` takes `forced-color-adjust: preserve-parent-color` and `foreignObject` takes `auto` (CSS Color Adjust 1, sections 3.1 and 3.3).

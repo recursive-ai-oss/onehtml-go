@@ -326,6 +326,13 @@ func (s *Style) mode() (wm uint8, rtl bool) {
 	return
 }
 
+// UsedRTL reports whether the used direction is rtl: the computed direction,
+// except that upright text in a vertical mode is always ltr.
+func (s *Style) UsedRTL() bool {
+	_, rtl := s.mode()
+	return rtl
+}
+
 // rawMode returns the writing mode, the computed direction and whether
 // text-orientation computes to upright (it matters only in vertical-rl and
 // vertical-lr; sideways modes ignore it); children inherit these, not the used

@@ -83,11 +83,11 @@ func TestCornerShorthands(t *testing.T) {
 		{"a", "corner-top-left-shape", "bevel"}, {"a", "corner-bottom-left-shape", "bevel"},
 		{"a", "border-top-left-radius", "10px 5px"}, {"a", "border-top-right-radius", "20px 5px"},
 		{"b", "corner-top-left-shape", "scoop"}, {"b", "border-top-left-radius", "8px 4px"},
-		{"b", "corner-top-right-shape", "round"}, {"b", "border-top-right-radius", "0"},
+		{"b", "corner-top-right-shape", "round"}, {"b", "border-top-right-radius", "0px"},
 		{"c", "corner-top-left-shape", "square"}, {"c", "corner-top-right-shape", "square"},
 		{"c", "corner-bottom-left-shape", "notch"}, {"c", "border-top-left-radius", "7px"},
 		{"c", "border-top-right-radius", "9px"}, {"c", "border-bottom-left-radius", "3px"},
-		{"d", "corner-bottom-right-shape", "round"}, {"d", "border-bottom-right-radius", "0"},
+		{"d", "corner-bottom-right-shape", "round"}, {"d", "border-bottom-right-radius", "0px"},
 		{"e", "corner-bottom-right-shape", "round"}, {"e", "border-bottom-right-radius", "3px"}, {"e", "border-bottom-left-radius", "4px"},
 		{"f", "corner-top-right-shape", "superellipse(3)"}, {"f", "corner-bottom-right-shape", "superellipse(3)"},
 		{"f", "border-top-right-radius", "2px"}, {"f", "border-bottom-right-radius", "4px"},
@@ -109,5 +109,24 @@ func TestForcedSliderOptOutKeepsAuthorFill(t *testing.T) {
 		if got := st.ComputedStyle(byID(t, doc, id)).Get("background-color"); got != want {
 			t.Errorf("#%s background = %q, want %q", id, got, want)
 		}
+	}
+}
+
+// Upright text in a vertical writing mode lays out left to right whatever
+// direction says (CSS Writing Modes 4 section 5.1); sideways and horizontal
+// text keep the computed direction.
+func TestUsedDirectionUpright(t *testing.T) {
+	doc, st := styled(t, `<!DOCTYPE html><style>div{direction:rtl}
+#a{writing-mode:vertical-rl;text-orientation:upright}#b{writing-mode:vertical-lr;text-orientation:upright}
+#c{writing-mode:vertical-rl}#d{writing-mode:sideways-rl;text-orientation:upright}#e{text-orientation:upright}</style>
+<div id=a><p id=a2></p></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div>`, onehtml.StyleContext{})
+	for id, want := range map[string]string{"a": "ltr", "b": "ltr", "c": "rtl", "d": "rtl", "e": "rtl", "a2": "ltr"} {
+		cs := st.ComputedStyle(byID(t, doc, id))
+		if got := cs.UsedDirection(); got != want {
+			t.Errorf("#%s used direction = %q, want %q", id, got, want)
+		}
+	}
+	if got := st.ComputedStyle(byID(t, doc, "a")).Get("direction"); got != "rtl" {
+		t.Errorf("computed direction = %q, want rtl", got)
 	}
 }

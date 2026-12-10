@@ -688,6 +688,22 @@ func (c *ComputedStyle) GetExact(name string) string {
 	return c.st.GetExact(name)
 }
 
+// UsedDirection returns the direction the element lays out in, "ltr" or "rtl".
+// It is the computed direction except in a vertical writing mode with
+// text-orientation: upright, where the used direction is always ltr (CSS
+// Writing Modes 4 section 5.1); Get("direction") still reads the computed
+// value, which is what children inherit. A nil or zero ComputedStyle gives
+// "ltr".
+func (c *ComputedStyle) UsedDirection() string {
+	if c == nil || c.st == nil {
+		return "ltr"
+	}
+	if c.st.UsedRTL() {
+		return "rtl"
+	}
+	return "ltr"
+}
+
 // SpecifiedDisplay returns the element's display as declared, in the short form
 // [ComputedStyle.Get] uses ("inline-flex", "table-cell", "block"), before the
 // blockification a float, an absolutely positioned element, the root element or

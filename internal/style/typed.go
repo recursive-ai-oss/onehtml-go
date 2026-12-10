@@ -62,6 +62,7 @@ const (
 	hBlockEllipsis     // no-ellipsis | ellipsis | <string>
 	hGapList           // column-rule-width, -style and -color and the row forms: lists with repeat() (gap.go)
 	hCornerShape       // corner-*-shape: a keyword or superellipse()
+	hRadius            // border-*-radius: one or two <length-percentage [0,inf]>
 	hScrollMarkerGroup // none | [ before | after ] || [ links | tabs ]
 	hTimeline          // the scroll-driven animation, view transition and transition-behavior grammars (timeline.go); kws names the grammar
 )
@@ -108,6 +109,7 @@ func init() {
 	set("color background-color caret-color text-decoration-color border-top-color border-right-color border-bottom-color border-left-color", handler{kind: hColor})
 	handlers[mustProp("caret-color")].flags = fAuto
 	handlers[mustProp("outline-color")] = handler{kind: hColor, flags: fAuto}
+	set("border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius", handler{kind: hRadius})
 	set("flex-grow flex-shrink", handler{kind: hFlexFactor})
 	// Flexbox 1, 7.2: content | <'width'>. A bare non-zero number or a
 	// negative length is invalid, as it is for width.
@@ -429,6 +431,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.lengthValue(v, h)
 	case hCornerShape:
 		return s.cornerShapeValue(v)
+	case hRadius:
+		return s.radiusValue(v)
 	case hBorderWidth:
 		return s.borderWidth(p, v)
 	case hOpacity:
@@ -2074,4 +2078,27 @@ func (s *Style) cornerShapeValue(v value) (string, bool) {
 		return "superellipse(" + arg + ")", true
 	}
 	return keywordValue(v, "round scoop bevel notch square squircle")
+}
+
+// radiusValue computes a corner radius: one or two non-negative
+// length-percentages, horizontal then vertical. Lengths are absolute in the
+// computed value, so em, rem and viewport units reach the consumer as px
+// (Backgrounds 3 section 5.1); two equal radii serialize as one.
+func (s *Style) radiusValue(v value) (string, bool) {
+	cs := components(v)
+	if len(cs) == 0 || len(cs) > 2 {
+		return "", false
+	}
+	var out [2]string
+	for i, c := range cs {
+		str, ok := s.lengthValue(pieceValue(v, c[0], c[1]), handler{kind: hLength, flags: fNonNeg})
+		if !ok {
+			return "", false
+		}
+		out[i] = str
+	}
+	if len(cs) == 1 || out[0] == out[1] {
+		return out[0], true
+	}
+	return out[0] + " " + out[1], true
 }

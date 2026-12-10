@@ -794,7 +794,33 @@ func (s *Style) clipPathValue(v value) (string, bool) {
 	if shape > 1 || box > 1 || len(cs) == 2 && (shape == 0 || box == 0) {
 		return "", false
 	}
-	return serializeTokens(v.t, v.lo, v.hi), true
+	return s.resolveLengthUnits(serializeTokens(v.t, v.lo, v.hi)), true
+}
+
+// resolveLengthUnits rewrites every length in text that is not already px to
+// px: font-relative, viewport, container-relative and absolute units are
+// resolved at computed-value time (Values 4 section 6, Shapes 1 section 3), so
+// a consumer reads one unit. Percentages and lengths inside a string stay.
+func (s *Style) resolveLengthUnits(text string) string {
+	t, err := css.Tokenize(text, nil)
+	if err != nil {
+		return text
+	}
+	lc := s.lenCtx()
+	for i := len(t.Toks) - 1; i >= 0; i-- {
+		if t.Kind(i) != css.Dimension {
+			continue
+		}
+		u := asciiLower(t.Unit(i))
+		if u == "px" {
+			continue
+		}
+		if k, f, ok := lc.unit(u); ok && k == dkLen {
+			tok := &t.Toks[i]
+			text = text[:tok.Start] + pxString(t.Number(i)*f) + text[tok.End:]
+		}
+	}
+	return text
 }
 
 // speakValue: the CSS Speech 'speak' keywords, with the legacy ones.
