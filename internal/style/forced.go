@@ -105,6 +105,37 @@ func (s *Style) fillStartsInitial(p Prop) bool {
 	return r.kind == resInitial || r.kind == resInherit && s.parent == nil
 }
 
+var pFill = mustProp("fill")
+
+// inheritsPlainColor reports whether the inherited property p takes, from the
+// nearest ancestor that gives it a value, a plain color rather than a system
+// color. A parent that is itself forced has been adjusted already, so only
+// colors that came through an element opted out with forced-color-adjust can
+// need forcing here: their computed value is not a system color (Color Adjust
+// 1 section 3.1).
+func (s *Style) inheritsPlainColor(p Prop) bool {
+	if s.parent == nil || s.parent.forcedCtx() {
+		return false
+	}
+	for a := s.parent; a != nil; a = a.parent {
+		r := a.resolve(p)
+		switch r.kind {
+		case resInherit:
+			continue
+		case resInitial:
+			return p == pFill // black, unlike the initial color, caret or stroke
+		}
+		v, ok := a.effective(p, r.e)
+		if !ok || isSystemColor(v) {
+			return false
+		}
+		c := v.cursor()
+		_, ok = a.colorCtx().parseColor(c)
+		return ok && c.done()
+	}
+	return false
+}
+
 // isSystemColor reports whether v is a single system color keyword or
 // currentcolor, which forcing leaves alone.
 func isSystemColor(v value) bool {
@@ -150,7 +181,16 @@ func (s *Style) forceColors() {
 		if !ok {
 			continue
 		}
+		// A system color the author wrote stays, whatever its importance or
+		// origin; currentcolor follows the element's own, forced, color.
+		if k := s.Specified(p).Kind; k == SpecSystemColor || k == SpecCurrentColor {
+			continue
+		}
 		v, ok := s.cascadedValue(p)
+		if !ok && p.Inherited() && s.resolve(p).kind == resInherit && s.inheritsPlainColor(p) {
+			s.forcedPush(p, "CanvasText")
+			continue
+		}
 		if !ok && n == "fill" && s.fillStartsInitial(p) {
 			// The initial fill is black, a color like any other, so it is
 			// forced too; stroke starts as none, which is not a color.

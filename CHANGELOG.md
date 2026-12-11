@@ -7,6 +7,7 @@ follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `ComputedStyle.Specified(name)` says how the winning declaration of a longhand specified its value: a CSS-wide keyword (`revert` and `revert-layer` included), a system color keyword, `currentcolor`, an ordinary value, or nothing (`Specified`, `SpecifiedKind`, with `Origin` and `Important`). A computed value cannot tell `color: CanvasText` from `color: inherit`, which forced colors treat differently. Reading allocates nothing.
 - `::search-text`, the highlight of find-in-page matches, and `::search-text:current` for the match the user is on (Selectors 4 time-dimensional `:current`, valid only after `::search-text`). `Styles.PseudoStyle` takes `search-text` and `search-text:current`; both take the highlight properties and inherit from the parent's highlight like `::selection`. The user agent sheet paints matches yellow (`#ffff00`) and the current one orange (`#ff9632`), with black text.
 - `:autofill` and `:-webkit-autofill` match the `input`, `textarea` and `select` elements the caller lists in `StyleContext.Autofill` (new `StateAutofill` for `WithState`). The user agent sheet gives them Chrome's autofill look: a `#e8f0fe` background with no image and `fieldtext` text, all `!important`.
 - `ComputedStyle.UsedDirection` gives the direction an element lays out in: the computed `direction`, except `ltr` in a vertical writing mode with `text-orientation: upright` (CSS Writing Modes 4, section 5.1). `Get("direction")` still reads the computed value that children inherit.
@@ -34,6 +35,7 @@ follows [Semantic Versioning](https://semver.org/).
 - `StyleContext.Open` also opens `details` and `dialog` elements: a listed one matches `:open` whatever its `open` attribute says.
 
 ### Fixed
+- Forced colors (`StyleContext.ApplyForcedColors`) now force a color that an element inherits through an ancestor opted out with `forced-color-adjust: none` (CSS Color Adjust 1 section 3.1). It used to keep the ancestor plain color. A system color the author wrote still stays on every adjusted property.
 - A slider keeps the author's `background-color` where `forced-color-adjust` is `none` or `preserve-parent-color`; the forced colors rule that keeps its box transparent applies only to adjusted elements (CSS Color Adjust 1, section 3.2).
 - Corner radii (`border-*-radius`) and the lengths of the basic shapes of `clip-path` compute to absolute lengths: `em`, `rem`, `ch`, viewport, container and absolute units read as `px`, and a negative radius is invalid (CSS Backgrounds 3, section 5.1; CSS Shapes 1, section 3). Two equal radii read as one.
 - In forced colors mode the dark palette's `ButtonBorder` is white, as the other dark system colours are light on dark.
