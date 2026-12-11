@@ -31,6 +31,10 @@ type Environment struct {
 	// "fine", "coarse" or "none". Empty means a mouse: "hover" and "fine".
 	Hover, AnyHover     string
 	Pointer, AnyPointer string
+	// AnyFine and AnyCoarse, when either is set, state every pointer accuracy
+	// the host has: any-pointer matches each of them and "none" matches
+	// nothing. They replace AnyPointer.
+	AnyFine, AnyCoarse bool
 	// ColorBits is the bits per colour component, zero meaning 8. Monochrome
 	// makes the display monochrome (color is 0, monochrome is 8).
 	ColorBits  int
@@ -45,7 +49,7 @@ func (e Environment) env() *cond.Env {
 		Dark: e.ColorScheme == "dark", ReducedMotion: e.ReducedMotion,
 		ReducedTransparency: e.ReducedTransparency, ReducedData: e.ReducedData,
 		ForcedColors: e.ForcedColors, HoverNone: e.Hover == "none", AnyHoverNone: e.AnyHover == "none",
-		Pointer: e.Pointer, AnyPointer: e.AnyPointer, ColorBits: e.ColorBits,
+		Pointer: e.Pointer, AnyPointer: e.AnyPointer, AnyFine: e.AnyFine, AnyCoarse: e.AnyCoarse, ColorBits: e.ColorBits,
 		Monochrome: e.Monochrome, Scripting: e.Scripting,
 	}
 	if e.Contrast != "no-preference" {

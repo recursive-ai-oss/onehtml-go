@@ -152,6 +152,8 @@ type AXTree struct {
 	actGen    uint32
 	nameStack []nframe
 	mu        sync.Mutex // Name and Description share caches and the work count
+	popOnce   sync.Once
+	popOpen   map[int]bool
 	locOnce   sync.Once
 	locIx     *onehtml.LocatorIndex
 	labelUsed map[int32]bool

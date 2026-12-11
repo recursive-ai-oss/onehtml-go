@@ -96,10 +96,23 @@ func (n Node) Relations() []Relation {
 				v, ok = l, true
 			}
 		}
+		var invoked onehtml.Node
+		if ra.kind == "details" && !ok {
+			// A popover invoker points at its popover while it shows, unless the
+			// author names something else with aria-details.
+			if tg, inv := t.popoverInvokerTarget(el); inv && t.popoverShowing(tg) {
+				invoked, ok = tg, true
+			}
+		}
 		if !ok {
 			continue
 		}
 		rel := Relation{Kind: ra.kind}
+		if invoked.Valid() {
+			rel.Targets = append(rel.Targets, invoked)
+			out = append(out, rel)
+			continue
+		}
 		seen := map[string]bool{}
 		for i, id := range fields(v) {
 			if i >= t.cfg.maxIDRefs {

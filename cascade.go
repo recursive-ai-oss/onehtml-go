@@ -50,6 +50,19 @@ const (
 	PointerNone   PointerKind = "none"
 )
 
+// PointerCapabilities is a set of pointer accuracies, the input devices a host
+// has (Media Queries 4 section 5.3). The zero value is the empty set.
+type PointerCapabilities uint8
+
+// The members of a PointerCapabilities set.
+const (
+	// PointerCapFine is a pointer with fine accuracy, such as a mouse.
+	PointerCapFine PointerCapabilities = 1 << iota
+	// PointerCapCoarse is a pointer with coarse accuracy, such as a finger on
+	// a touchscreen.
+	PointerCapCoarse
+)
+
 // StyleContext is what the cascade needs to know about the output and the
 // user: the media features that @media rules read, and the interaction state
 // that :hover, :focus and the like read. The zero value is a 1280 x 720
@@ -115,6 +128,13 @@ type StyleContext struct {
 	// Pointer and AnyPointer are the pointer and any-pointer media features
 	// (default fine).
 	Pointer, AnyPointer PointerKind
+	// AnyPointers states every pointer accuracy the host has. When it is not
+	// empty it replaces AnyPointer: with a mouse and a touchscreen both
+	// (any-pointer: fine) and (any-pointer: coarse) match, and none matches
+	// nothing. Left empty, AnyPointer alone says what any-pointer is (a
+	// one-device set; use PointerNone for no device). Pointer and hover stay the
+	// primary device.
+	AnyPointers PointerCapabilities
 	// ColorBits is the display's bits per colour component, which the color
 	// media feature reads (default 8). Monochrome makes the display
 	// monochrome: color is 0 and monochrome is 8.
@@ -235,7 +255,7 @@ func (c *StyleContext) env(scripting bool) cond.Env {
 		Scripting: scripting, DevicePixelRatio: c.DevicePixelRatio,
 		ReducedTransparency: c.ReducedTransparency, ReducedData: c.ReducedData,
 		HoverNone: c.NoHover, AnyHoverNone: c.NoAnyHover,
-		Pointer: string(c.Pointer), AnyPointer: string(c.AnyPointer),
+		Pointer: string(c.Pointer), AnyPointer: string(c.AnyPointer), AnyFine: c.AnyPointers&PointerCapFine != 0, AnyCoarse: c.AnyPointers&PointerCapCoarse != 0,
 		ColorBits: c.ColorBits, Monochrome: c.Monochrome,
 	}
 }

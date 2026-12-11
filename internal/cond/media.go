@@ -36,6 +36,10 @@ type Env struct {
 	HoverNone, AnyHoverNone bool
 	// Pointer and AnyPointer are "none", "coarse" or "fine"; empty means "fine".
 	Pointer, AnyPointer string
+	// AnyFine and AnyCoarse, when either is set, are the set of pointer
+	// accuracies of every input device and replace AnyPointer. Media Queries 4
+	// section 5.3: any-pointer matches every accuracy in the set.
+	AnyFine, AnyCoarse bool
 	// ColorBits is the bits per color component, zero meaning 8; Monochrome
 	// makes the display monochrome: color is 0 and monochrome is 8.
 	ColorBits  int
@@ -422,8 +426,17 @@ var features = map[string]feature{
 	"hover":                        {kind: fEnum, values: []string{"none", "hover"}, enum: func(e *Env) string { return hoverOrNone(e.HoverNone) }},
 	"any-hover":                    {kind: fEnum, values: []string{"none", "hover"}, enum: func(e *Env) string { return hoverOrNone(e.AnyHoverNone) }},
 	"pointer":                      {kind: fEnum, values: []string{"none", "coarse", "fine"}, enum: func(e *Env) string { return pointerOrFine(e.Pointer) }},
-	"any-pointer":                  {kind: fEnum, values: []string{"none", "coarse", "fine"}, enum: func(e *Env) string { return pointerOrFine(e.AnyPointer) }},
-	"display-mode":                 {kind: fEnum, values: []string{"fullscreen", "standalone", "minimal-ui", "browser", "picture-in-picture"}, enum: func(*Env) string { return "browser" }},
+	"any-pointer": {kind: fEnum, values: []string{"none", "coarse", "fine"}, enum: func(e *Env) string {
+		if e.AnyFine || e.AnyCoarse {
+			// The most accurate member stands for the set in a boolean context.
+			if e.AnyFine {
+				return "fine"
+			}
+			return "coarse"
+		}
+		return pointerOrFine(e.AnyPointer)
+	}},
+	"display-mode": {kind: fEnum, values: []string{"fullscreen", "standalone", "minimal-ui", "browser", "picture-in-picture"}, enum: func(*Env) string { return "browser" }},
 	"scripting": {kind: fEnum, values: []string{"none", "initial-only", "enabled"}, enum: func(e *Env) string {
 		if e.Scripting {
 			return "enabled"
@@ -723,6 +736,9 @@ func evalPlain(t *css.Tokens, lo, hi int, env *Env) tri {
 		}
 		if name == "color-gamut" {
 			return boolTri(gamutMatches(v.ident, f.enum(env)))
+		}
+		if name == "any-pointer" && (env.AnyFine || env.AnyCoarse) {
+			return boolTri((env.AnyFine && v.ident == "fine") || (env.AnyCoarse && v.ident == "coarse"))
 		}
 		have := f.enum(env)
 		if have == "" {

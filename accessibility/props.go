@@ -574,6 +574,11 @@ func (t *AXTree) checkedState(n onehtml.Node, role, typ string) (string, bool) {
 }
 
 func (t *AXTree) expandedState(n onehtml.Node, role string) (bool, bool) {
+	// A popover invoker states whether its popover shows, whatever aria-expanded
+	// says (HTML 4.8.4.3 and 4.11.1: the invoker controls the popover).
+	if tg, ok := t.popoverInvokerTarget(n); ok {
+		return t.popoverShowing(tg), true
+	}
 	if v, set := ariaBoolAttr(n, "aria-expanded"); set {
 		return v, true
 	}
