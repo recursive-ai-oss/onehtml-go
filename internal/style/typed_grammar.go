@@ -44,7 +44,7 @@ var grammarDefs = []struct{ names, def string }{
 	{"position-try-fallbacks", gTryFallbacks},
 	{"position-try-order", gTryOrder},
 	{"position-try", "[ " + gTryOrder + " ]? [ " + gTryFallbacks + " ]"},
-	{"position-visibility", "always | [ anchors-visible || no-overflow ]"},
+	{"position-visibility", "always | [ anchors-valid || anchors-visible || anchor-valid || anchor-visible || no-overflow ]"},
 	{"object-view-box", gViewBox},
 	// Multicol 2 section 4.2, which goes further than Chrome: auto and an
 	// integer of at least 1.
@@ -57,7 +57,7 @@ var grammarDefs = []struct{ names, def string }{
 	// Transforms 2 section 3.
 	{"rotate", "none | <angle> | [ x | y | z | <number>{3} ] && <angle>"},
 	// Text 4 section 6.3.
-	{"hyphenate-limit-chars", "[ auto | <integer [1,inf]> ]{1,3}"},
+	{"hyphenate-limit-chars", "[ auto | <integer [0,inf]> ]{1,3}"},
 	{"interest-delay", "[ normal | <time [0,inf]> ]{1,2}"},
 	{"interest-delay-start interest-delay-end", "normal | <time [0,inf]>"},
 	{"appearance", gAppearance},
