@@ -309,7 +309,10 @@ func (s *Styles) viewTransitionStyle(n Node, base, name string, classes []string
 func normalKind(kind string) string {
 	k := strings.TrimSpace(strings.TrimLeft(kind, ":"))
 	if len(k) > len("highlight()") && asciiLowerString(k[:len("highlight(")]) == "highlight(" && k[len(k)-1] == ')' {
-		return "highlight(" + strings.TrimSpace(k[len("highlight("):len(k)-1]) + ")"
+		if inner := k[len("highlight(") : len(k)-1]; strings.TrimSpace(inner) != inner {
+			return "highlight(" + strings.TrimSpace(inner) + ")"
+		}
+		return k
 	}
 	return asciiLowerString(k)
 }
@@ -490,12 +493,18 @@ func isHighlight(kind string) bool {
 func (s *Styles) highlight(id int32, kind string) *style.Style {
 	d := s.doc
 	if s.hl == nil {
-		s.hl = map[string]map[int32]*style.Style{}
+		s.hl = map[string]*highlightStyles{}
 	}
 	hl := s.hl[kind]
 	if hl == nil {
-		hl = map[int32]*style.Style{}
+		hl = &highlightStyles{styles: map[int32]*style.Style{}}
 		s.hl[kind] = hl
+	}
+	if hl.absent(id) {
+		return nil
+	}
+	if st, ok := hl.styles[id]; ok {
+		return st
 	}
 	// ::search-text:current is the highlight of the match the user is on: the
 	// rules of ::search-text apply, and :current matches while it is computed.
@@ -505,7 +514,7 @@ func (s *Styles) highlight(id int32, kind string) *style.Style {
 	defer func() { s.searchCur = false }()
 	var chain []int32
 	for x := id; x >= 0 && d.nodes[x].kind == ElementNode; x = s.flatParent(x) {
-		if _, ok := hl[x]; ok {
+		if hl.known(x) {
 			break
 		}
 		chain = append(chain, x)
@@ -515,21 +524,48 @@ func (s *Styles) highlight(id int32, kind string) *style.Style {
 		var parentHL *style.Style
 		var parent *style.Style
 		if p := s.flatParent(x); p >= 0 && d.nodes[p].kind == ElementNode {
-			parentHL = hl[p]
+			parentHL = hl.styles[p]
 			parent = s.get(p)
 		}
 		decls := s.pseudoDecls(d.h(x), names, highlightProps)
 		switch {
 		case len(decls) == 0 && parentHL == nil:
-			hl[x] = nil
+			hl.setAbsent(x)
 		default:
 			if parentHL != nil {
 				parent = parentHL
 			}
-			hl[x] = s.computeFor(x, parent, decls, true)
+			hl.styles[x] = s.computeFor(x, parent, decls, true)
 		}
 	}
-	return hl[id]
+	return hl.styles[id]
+}
+
+// highlightStyles holds the styles of one highlight pseudo-element by element.
+// An element known to have no style is one bit; only styles that exist are
+// kept as entries, so asking about every element costs a few bytes each
+// however few have a rule.
+type highlightStyles struct {
+	styles map[int32]*style.Style
+	none   []uint64
+}
+
+func (h *highlightStyles) absent(id int32) bool {
+	w := int(id) >> 6
+	return w < len(h.none) && h.none[w]&(1<<(uint(id)&63)) != 0
+}
+
+func (h *highlightStyles) known(id int32) bool {
+	_, ok := h.styles[id]
+	return ok || h.absent(id)
+}
+
+func (h *highlightStyles) setAbsent(id int32) {
+	w := int(id) >> 6
+	for len(h.none) <= w {
+		h.none = append(h.none, 0)
+	}
+	h.none[w] |= 1 << (uint(id) & 63)
 }
 
 // scrollButtonStyle computes ::scroll-button(dir) of n (CSS Overflow 5,

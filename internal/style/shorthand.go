@@ -165,6 +165,10 @@ func expandShorthand(p Prop, v value) ([]longval, bool) {
 	case "all":
 		return nil, false
 	}
+	if handlers[p].kind == hGrammar {
+		// A shorthand with a definition of its own but no expansion here.
+		return nil, matchGrammar(handlers[p].g, v.t, v.lo, v.hi)
+	}
 	return nil, validTopLevel(v.t, v.lo, v.hi)
 }
 

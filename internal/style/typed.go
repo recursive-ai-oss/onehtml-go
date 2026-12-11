@@ -65,6 +65,7 @@ const (
 	hCornerShape       // corner-*-shape: a keyword or superellipse()
 	hRadius            // border-*-radius: one or two <length-percentage [0,inf]>
 	hScrollMarkerGroup // none | [ before | after ] || [ links | tabs ]
+	hGrammar           // a value definition matched by matchGrammar (grammar.go); the value is kept as written
 	hTimeline          // the scroll-driven animation, view transition and transition-behavior grammars (timeline.go); kws names the grammar
 )
 
@@ -86,6 +87,7 @@ type handler struct {
 	flags uint16
 	kws   string   // keywords: the whole syntax for hKeyword, extra ones for hLength
 	item  itemKind // the item grammar of an hList
+	g     *gnode   // the definition of an hGrammar
 }
 
 var (
@@ -552,6 +554,10 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 			return "", false
 		}
 		return css.SerializeIdent(id), true
+	case hGrammar:
+		if !matchGrammar(h.g, v.t, v.lo, v.hi) {
+			return "", false
+		}
 	case hInteger, hIntegerAuto:
 		return s.integerValue(v, h.kind == hIntegerAuto)
 	case hShadow, hTextShadow:

@@ -336,8 +336,8 @@ type Styles struct {
 	focusWithin, hover, active map[int32]bool
 	popover, modal             map[int32]bool
 	formAssoc                  map[int32]bool
-	host                       [numHostStates]map[int32]bool     // media states and open, by state less StatePlaying
-	hl                         map[string]map[int32]*style.Style // highlight pseudo-element styles by kind and element, nil for none
+	host                       [numHostStates]map[int32]bool // media states and open, by state less StatePlaying
+	hl                         map[string]*highlightStyles   // highlight pseudo-element styles by kind and element
 
 	// visitedPass makes :visited match the visited links; it is set on the
 	// Styles that [Styles.VisitedStyle] computes with. visited is that Styles,
