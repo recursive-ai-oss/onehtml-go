@@ -285,6 +285,9 @@ type engine struct {
 	author *ruleSet
 	table  *style.Table
 	cq     bool // some rule is inside an @container rule
+	// buttonRules is set when a rule of the user or an author sheet names a
+	// ::scroll-button() pseudo-element; without one no scroll button has a style.
+	buttonRules bool
 
 	// shadow is true for a document with shadow roots. ntree counts the trees
 	// (the document and every root), and rootRank gives each root its rank in
@@ -484,6 +487,7 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 			e.rootRank[rs.root] = rs.tree
 		}
 	}
+	e.buttonRules = e.namesScrollButton()
 	return newStyles(d, ctx, e)
 }
 

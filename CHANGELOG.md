@@ -6,6 +6,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- `Styles.PseudoStyle` answers `scroll-button(direction)` without locking, scanning rule sets or allocating when no style sheet other than the user agent's has a rule that ends in `::scroll-button()`; the answer is the same as before (none, since a button has a style only when a sheet styles it). Looking up a property by name, which `ComputedStyle.Get` and `GetExact` do, is one hash lookup instead of a binary search.
+
 ### Added
 - `env(name)` and `env(name, fallback)` (CSS Environment Variables 1) substitute at computed-value time like `var()`, in any property, in shorthands, inside `calc()` and other functions, in fallbacks and in custom property values; an unknown name without a fallback makes the declaration invalid at computed-value time, and a malformed `env()` drops it at parse time. The values come from the new `StyleContext.Environment` (variable name to CSS text; indexed variables as `"viewport-segment-width 0 0"`), laid over the user agent's variables: `safe-area-inset-*` and `safe-area-max-inset-*` (`0px`), `keyboard-inset-*` (`0px`) and `preferred-text-scale` (`1`); `titlebar-area-*` and `viewport-segment-*` have no value until set. `EnvironmentDefaults()` returns them. Media queries and container queries do not read `env()`.
 - `Styles.WithEnvironment(values)` changes the environment and computes again only the elements whose declarations read `env()` (and what inherits from them), returning the new styles and the elements whose style was replaced; the result equals a fresh cascade under the new values.

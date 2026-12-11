@@ -30,6 +30,25 @@ func (rs *ruleSet) indexPseudo(r *rule) {
 	}
 }
 
+// namesScrollButton reports whether a rule outside the user agent sheet has a
+// selector ending in a ::scroll-button() pseudo-element. The user agent sheet
+// styles every button, but a button has a style only when some other sheet
+// styles it too (Overflow 5, section 3.2), so without such a rule the answer
+// for every element and direction is none.
+func (e *engine) namesScrollButton() bool {
+	for _, rs := range e.sets {
+		if rs.origin == OriginUserAgent {
+			continue
+		}
+		for name := range rs.pseudo {
+			if strings.HasPrefix(name, "scroll-button(") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // pseudoNames lists the names a pseudo-element kind goes by in selectors:
 // the standard name and the vendor names pages use.
 func pseudoNames(kind string) []string { return pseudoNamesFor(Node{}, kind) }
@@ -362,6 +381,9 @@ func (s *Styles) PseudoStyle(n Node, kind string) *ComputedStyle {
 	}
 	kind = normalKind(kind)
 	if strings.HasPrefix(kind, "scroll-button(") && strings.HasSuffix(kind, ")") {
+		if !s.eng.buttonRules {
+			return nil
+		}
 		return s.scrollButtonStyle(n, strings.TrimSpace(kind[len("scroll-button("):len(kind)-1]))
 	}
 	s.mu.Lock()

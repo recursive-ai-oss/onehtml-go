@@ -14,7 +14,10 @@
 // bounded by the limits in Limits.
 package style
 
-import "sort"
+import (
+	"sort"
+	"sync"
+)
 
 // propInfo is one row of the generated property table.
 type propInfo struct {
@@ -112,6 +115,31 @@ func asciiEq(a, b string) bool {
 // report false.
 func Lookup(name string) (Prop, bool) {
 	name = asciiLower(name)
+	lookupOnce.Do(buildLookup)
+	p, ok := lookupMap[name]
+	return p, ok
+}
+
+var (
+	lookupOnce sync.Once
+	lookupMap  map[string]Prop
+)
+
+// buildLookup indexes the property table by name, aliases resolved, so a
+// lookup is one hash instead of a binary search with a closure call per step.
+func buildLookup() {
+	m := make(map[string]Prop, len(propTable)+1)
+	for i := range propTable {
+		if p, ok := lookupSearch(propTable[i].name); ok {
+			m[propTable[i].name] = p
+		}
+	}
+	m["-webkit-user-select"], _ = lookupSearch("user-select")
+	lookupMap = m
+}
+
+// lookupSearch is Lookup by binary search over the table; name is lower case.
+func lookupSearch(name string) (Prop, bool) {
 	if name == "-webkit-user-select" {
 		// CSS UI 4 section 6.1 makes it an alias of user-select. The property
 		// table keeps the row of the property list it came from, so the alias
@@ -123,7 +151,7 @@ func Lookup(name string) (Prop, bool) {
 		return 0, false
 	}
 	if a := propTable[i].alias; a != "" {
-		return Lookup(a)
+		return lookupSearch(a)
 	}
 	return Prop(i + 1), true
 }
