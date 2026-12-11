@@ -30,6 +30,8 @@ type Spec struct {
 	// importance follow.
 	Group     int32
 	Important bool
+	// Forced is set when forced colors replaced the value the declaration gave.
+	Forced bool
 }
 
 // Origin is 0 for the user agent, 1 for the user and 2 for the author.
@@ -79,8 +81,17 @@ func (s *Style) Specified(p Prop) Spec {
 	if !ok {
 		return Spec{}
 	}
+	// A value forcing pushed over the cascade is not the author's: describe
+	// the declaration beneath it.
+	forced := false
+	for idx >= 0 && s.hist[idx].d.Group == forcedGroup {
+		forced, idx = true, s.hist[idx].prev
+	}
+	if idx < 0 {
+		return Spec{Forced: forced}
+	}
 	e := &s.hist[idx]
-	sp := Spec{Group: e.d.Group, Important: e.d.Important}
+	sp := Spec{Forced: forced, Group: e.d.Group, Important: e.d.Important}
 	kw := e.v.kw
 	v := e.v
 	if e.needsSubst() {

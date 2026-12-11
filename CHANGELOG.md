@@ -35,6 +35,7 @@ follows [Semantic Versioning](https://semver.org/).
 - `StyleContext.Open` also opens `details` and `dialog` elements: a listed one matches `:open` whatever its `open` attribute says.
 
 ### Fixed
+- `ComputedStyle.Specified` describes the declaration as the author wrote it, also under forced colors, where it used to report the forced `CanvasText`. New `Specified.Forced` says forcing replaced the value.
 - Forced colors (`StyleContext.ApplyForcedColors`) now force a color that an element inherits through an ancestor opted out with `forced-color-adjust: none` (CSS Color Adjust 1 section 3.1). It used to keep the ancestor plain color. A system color the author wrote still stays on every adjusted property.
 - A slider keeps the author's `background-color` where `forced-color-adjust` is `none` or `preserve-parent-color`; the forced colors rule that keeps its box transparent applies only to adjusted elements (CSS Color Adjust 1, section 3.2).
 - Corner radii (`border-*-radius`) and the lengths of the basic shapes of `clip-path` compute to absolute lengths: `em`, `rem`, `ch`, viewport, container and absolute units read as `px`, and a negative radius is invalid (CSS Backgrounds 3, section 5.1; CSS Shapes 1, section 3). Two equal radii read as one.

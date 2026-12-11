@@ -95,3 +95,22 @@ func TestForcedKeepsAuthorSystemColors(t *testing.T) {
 		}
 	}
 }
+
+// Under forced colors Specified still describes what the author wrote, and
+// Forced says whether forcing replaced it.
+func TestSpecifiedUnderForcedColors(t *testing.T) {
+	doc, st := styled(t, `<style>#a{color:CanvasText} #b{color:red} #c{color:Highlight} a.k{color:CanvasText}</style><a id=k class=k href=x>l</a><div id=a>x</div><div id=b>x</div><div id=c>x</div>`, onehtml.StyleContext{ApplyForcedColors: true, ForcedColors: true})
+	get := func(id string) onehtml.Specified { return st.ComputedStyle(byID(t, doc, id)).Specified("color") }
+	if g := get("a"); g.Kind != onehtml.SpecifiedSystemColor || g.SystemColor != "canvastext" || g.Forced {
+		t.Errorf("author CanvasText = %+v", g)
+	}
+	if g := get("b"); g.Kind != onehtml.SpecifiedValue || !g.Forced || g.Origin != onehtml.OriginAuthor {
+		t.Errorf("author red = %+v", g)
+	}
+	if g := get("k"); g.Kind != onehtml.SpecifiedSystemColor || g.SystemColor != "canvastext" || g.Forced {
+		t.Errorf("author CanvasText link = %+v", g)
+	}
+	if g := get("c"); g.Kind != onehtml.SpecifiedSystemColor || g.SystemColor != "highlight" || g.Forced {
+		t.Errorf("author Highlight = %+v", g)
+	}
+}

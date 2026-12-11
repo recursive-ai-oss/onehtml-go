@@ -42,6 +42,11 @@ type Specified struct {
 	Origin Origin
 	// Important is set when the winning declaration is !important.
 	Important bool
+	// Forced is set when forced colors mode replaced the value this declaration
+	// gave (CSS Color Adjust 1 section 3.1). Specified describes the declaration
+	// as the author wrote it either way, so color: CanvasText reads as a system
+	// color whether or not forcing then changed it.
+	Forced bool
 }
 
 // Specified says how the winning declaration of a longhand property, given by
@@ -61,7 +66,7 @@ func (c *ComputedStyle) Specified(name string) Specified {
 		return Specified{}
 	}
 	sp := c.st.Specified(p)
-	out := Specified{Keyword: sp.Keyword, SystemColor: sp.SystemColor, Important: sp.Important}
+	out := Specified{Keyword: sp.Keyword, SystemColor: sp.SystemColor, Important: sp.Important, Forced: sp.Forced}
 	switch sp.Kind {
 	case style.SpecValue:
 		out.Kind = SpecifiedValue
@@ -72,7 +77,7 @@ func (c *ComputedStyle) Specified(name string) Specified {
 	case style.SpecCSSWide:
 		out.Kind = SpecifiedCSSWide
 	default:
-		return Specified{}
+		return Specified{Forced: sp.Forced}
 	}
 	out.Origin = Origin(sp.Origin())
 	return out

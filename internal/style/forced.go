@@ -76,13 +76,17 @@ var forcedColorProps = [...]string{
 	"stop-color", "-webkit-text-fill-color", "-webkit-text-stroke-color",
 }
 
+// forcedGroup is the cascade group of a value forcing put above everything the
+// cascade gave; Specified looks through it to the declaration the author wrote.
+const forcedGroup int32 = 1 << 20
+
 // forcedPush records a forced value above everything the cascade gave.
 func (s *Style) forcedPush(p Prop, text string) {
 	v, ok := textValue(text)
 	if !ok {
 		return
 	}
-	d := &Declaration{Prop: p, Group: 1 << 20, val: v}
+	d := &Declaration{Prop: p, Group: forcedGroup, val: v}
 	s.push(p, hentry{d: d, v: v})
 }
 
