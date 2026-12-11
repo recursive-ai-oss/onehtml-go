@@ -93,24 +93,13 @@ var (
 	mProPhot = rgbToXYZ([2]float64{0.7347, 0.2653}, [2]float64{0.1596, 0.8404}, [2]float64{0.0366, 0.0001}, whiteD50)
 
 	// Bradford chromatic adaptation (Color 4 §10, "D50 to D65").
-	bradford = mat3{{0.8951, 0.2664, -0.1614}, {-0.7502, 1.7135, 0.0367}, {0.0389, -0.0685, 1.0296}}
-	d65ToD50 = adapt(whiteD65, whiteD50)
-	d50ToD65 = adapt(whiteD50, whiteD65)
-	// Lab and LCH go through the XYZ D50 of the standard sRGB profile: its
-	// colorants (s15Fixed16, over 65536) and the Lab white point 0.9642, 1,
-	// 0.8251 reproduce the values browsers write for colors converted from sRGB
-	// (red is lab(54.29 80.8198 69.8997)), which the matrices derived from the
-	// chromaticities miss by up to 0.02. d50ToD65Lab maps those colorants to
-	// the sRGB primaries exactly and stands in for a chromatic adaptation.
-	mSRGBD50 = mat3{{28578.0 / 65536, 25241.0 / 65536, 9376.0 / 65536}, {14581.0 / 65536, 46981.0 / 65536, 3972.0 / 65536},
-		{912.0 / 65536, 6362.0 / 65536, 46799.0 / 65536}}
-	labWhite    = [3]float64{0.9642, 1, 0.8251}
-	d65ToD50Lab = mSRGBD50.times(m709.inv())
-	d50ToD65Lab = m709.times(mSRGBD50.inv())
-	xyzToLMS    = mat3{{0.8190224379967030, 0.3619062600528904, -0.1288737815209879}, {0.0329836539323885, 0.9292868615863434, 0.0361446663506424}, {0.0481771893596242, 0.2642395317527308, 0.6335478284694309}}
-	lmsToOKLab  = mat3{{0.2104542683093140, 0.7936177747023054, -0.0040720430116193}, {1.9779985324311684, -2.4285922420485799, 0.4505937096174110}, {0.0259040424655478, 0.7827717124575296, -0.8086757549230774}}
-	lmsToXYZ    = xyzToLMS.inv()
-	okLabToLMS  = lmsToOKLab.inv()
+	bradford   = mat3{{0.8951, 0.2664, -0.1614}, {-0.7502, 1.7135, 0.0367}, {0.0389, -0.0685, 1.0296}}
+	d65ToD50   = adapt(whiteD65, whiteD50)
+	d50ToD65   = adapt(whiteD50, whiteD65)
+	xyzToLMS   = mat3{{0.8190224379967030, 0.3619062600528904, -0.1288737815209879}, {0.0329836539323885, 0.9292868615863434, 0.0361446663506424}, {0.0481771893596242, 0.2642395317527308, 0.6335478284694309}}
+	lmsToOKLab = mat3{{0.2104542683093140, 0.7936177747023054, -0.0040720430116193}, {1.9779985324311684, -2.4285922420485799, 0.4505937096174110}, {0.0259040424655478, 0.7827717124575296, -0.8086757549230774}}
+	lmsToXYZ   = xyzToLMS.inv()
+	okLabToLMS = lmsToOKLab.inv()
 )
 
 func adapt(src, dst [3]float64) mat3 {
@@ -236,7 +225,7 @@ func toXYZD65(s Space, c [3]float64) [3]float64 {
 		if l <= labKappa*labEps {
 			y = l / labKappa
 		}
-		return d50ToD65Lab.mul([3]float64{cube(f0) * labWhite[0], y * labWhite[1], cube(f2) * labWhite[2]})
+		return d50ToD65.mul([3]float64{cube(f0) * whiteD50[0], y * whiteD50[1], cube(f2) * whiteD50[2]})
 	case OKLab, OKLCH:
 		l, a, b := c[0], c[1], c[2]
 		if s == OKLCH {
@@ -283,14 +272,14 @@ func fromXYZD65(s Space, x [3]float64) [3]float64 {
 		l := mProPhot.inv().mul(d65ToD50.mul(x))
 		return [3]float64{linearToProphoto(l[0]), linearToProphoto(l[1]), linearToProphoto(l[2])}
 	case Lab, LCH:
-		d := d65ToD50Lab.mul(x)
+		d := d65ToD50.mul(x)
 		f := func(v float64) float64 {
 			if v > labEps {
 				return math.Cbrt(v)
 			}
 			return (labKappa*v + 16) / 116
 		}
-		f0, f1, f2 := f(d[0]/labWhite[0]), f(d[1]/labWhite[1]), f(d[2]/labWhite[2])
+		f0, f1, f2 := f(d[0]/whiteD50[0]), f(d[1]/whiteD50[1]), f(d[2]/whiteD50[2])
 		l, a, b := 116*f1-16, 500*(f0-f1), 200*(f1-f2)
 		if s == LCH {
 			ch, h := rectToPolar(a, b)
