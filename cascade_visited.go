@@ -48,3 +48,29 @@ func (s *Styles) VisitedStyle(n Node) *ComputedStyle {
 	})
 	return s.visited.ComputedStyle(n)
 }
+
+// VisitedPseudoStyle returns the style the pseudo-element kind of n paints
+// with when n, or a link above it, is one of [StyleContext.Visited]: the
+// pseudo-element counterpart of [Styles.VisitedStyle]. A rule such as
+// a:visited::before { color: red } applies to it, and it inherits from the
+// visited style of its element. kind is as for [Styles.PseudoStyle], and
+// the result is nil in the same cases. Read only [VisitedColorProperties]
+// from it (Selectors 4, section 6.1); every other property is the one
+// PseudoStyle gives.
+//
+// With no visited links in the context it is [Styles.PseudoStyle]. It
+// returns nil for a node that is not an element of the document.
+func (s *Styles) VisitedPseudoStyle(n Node, kind string) *ComputedStyle {
+	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
+		return nil
+	}
+	if len(s.ctx.Visited) == 0 || s.visitedPass {
+		return s.PseudoStyle(n, kind)
+	}
+	s.visitedOnce.Do(func() {
+		v := newStyles(s.doc, s.ctx, s.eng)
+		v.visitedPass = true
+		s.visited = v
+	})
+	return s.visited.PseudoStyle(n, kind)
+}

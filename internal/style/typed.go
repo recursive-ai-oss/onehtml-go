@@ -44,6 +44,7 @@ const (
 	hImage      // background-image
 	hImageAny   // other image properties: kept as written, container units resolved
 	hClipPath
+	hShapeOutside // shape-outside and offset-path: basic-shape lengths compute to px
 	hSpeakAs
 	hContent
 	hReject   // generic, except that the idents in kws make the value invalid
@@ -167,6 +168,7 @@ func init() {
 	set("background-image", handler{kind: hImage})
 	set("mask-image -webkit-mask-image border-image-source list-style-image", handler{kind: hImageAny})
 	set("clip-path", handler{kind: hClipPath})
+	set("shape-outside offset-path", handler{kind: hShapeOutside})
 	set("speak-as", handler{kind: hSpeakAs})
 	set("content", handler{kind: hContent})
 	set("z-index", handler{kind: hIntegerAuto})
@@ -482,6 +484,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return s.resolveContainerUnits(s.resolveLightDark(serializeTokens(v.t, v.lo, v.hi))), true
 	case hClipPath:
 		return s.clipPathValue(v)
+	case hShapeOutside:
+		return s.shapeOutsideValue(v)
 	case hSpeakAs:
 		return speakAsValue(v)
 	case hScrollMarkerGroup:

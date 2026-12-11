@@ -794,7 +794,64 @@ func (s *Style) clipPathValue(v value) (string, bool) {
 	if shape > 1 || box > 1 || len(cs) == 2 && (shape == 0 || box == 0) {
 		return "", false
 	}
-	return s.resolveLengthUnits(serializeTokens(v.t, v.lo, v.hi)), true
+	return s.resolveShapeLengths(v), true
+}
+
+// shapeFunctions are the basic shapes and offset-path functions whose lengths
+// compute to px.
+const shapeFunctions = "inset circle ellipse polygon rect xywh shape path ray"
+
+// shapeOutsideValue computes shape-outside (CSS Shapes 1 section 3): a
+// basic shape, a shape box and an image keep the value as written, with the
+// lengths of a basic shape resolved at computed-value time. A value that is
+// no basic shape (an image, a gradient, a var() leftover) stays as written.
+func (s *Style) shapeOutsideValue(v value) (string, bool) {
+	if !onlyShapeFunctions(v) {
+		return serializeTokens(v.t, v.lo, v.hi), true
+	}
+	return s.resolveShapeLengths(v), true
+}
+
+// onlyShapeFunctions reports whether every function at the top level of v is a
+// basic shape or ray(), so that resolving every length in it touches nothing
+// but shape arguments.
+func onlyShapeFunctions(v value) bool {
+	for _, c := range components(v) {
+		if v.t.Kind(c[0]) == css.Function && !identWord(shapeFunctions, asciiLower(v.t.Value(c[0]))) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveShapeLengths serializes a shape value with every length resolved to
+// px and every math function that has a value now folded: calc(1em + 2px)
+// becomes 22px and calc(1em + 10%) becomes calc(10% + 20px) (Values 4
+// sections 6 and 10.13; percentages stay for used-value time).
+func (s *Style) resolveShapeLengths(v value) string {
+	var b strings.Builder
+	m := mathCtx{len: s.lenCtx()}
+	for i := v.lo; i < v.hi; {
+		if v.t.Kind(i) == css.Function && isMathFn(v.t.Value(i)) {
+			if r, next, ok := m.parse(v.t, i); ok && !r.opaque() && r.kw == "" && !r.none &&
+				!math.IsNaN(r.v) && !math.IsInf(r.v, 0) && !math.IsNaN(r.pct) && !math.IsInf(r.pct, 0) {
+				if r.hasPct && !r.pctOnly() {
+					b.WriteString("calc(" + r.rawString() + ")")
+				} else {
+					b.WriteString(r.rawString())
+				}
+				i = next
+				continue
+			}
+		}
+		b.WriteString(v.t.Raw(i))
+		i++
+	}
+	out := b.String()
+	if nv, ok := textValue(out); ok {
+		out = serializeTokens(nv.t, nv.lo, nv.hi) // the whitespace as an untyped value has it
+	}
+	return s.resolveLengthUnits(out)
 }
 
 // resolveLengthUnits rewrites every length in text that is not already px to

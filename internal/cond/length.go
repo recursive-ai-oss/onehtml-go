@@ -19,10 +19,11 @@ const (
 	dimNum dim = iota // a number
 	dimLen            // a length, in px
 	dimRes            // a resolution, in dppx
+	dimAng            // an angle, in radians
 )
 
-// mv is a media-query calculation result: a number, a length in px or a
-// resolution in dppx.
+// mv is a media-query calculation result: a number, a length in px, a
+// resolution in dppx or an angle in radians.
 type mv struct {
 	v float64
 	d dim
@@ -78,16 +79,31 @@ func mediaLength(t *css.Tokens, lo, hi int, env *Env) (float64, bool) {
 	}
 	if t.Kind(lo) == css.Function && t.Next(lo) == hi {
 		if r, ok := mathFn(t, lo, env, 0); ok && r.d == dimLen {
-			return r.v, true
+			return lengthResult(r.v), true
 		}
 	}
 	return 0, false
 }
 
+// lengthResult is the length a calculation resolves to: NaN is zero and an
+// infinity is the largest length (Values 4 section 10.9, used values).
+func lengthResult(v float64) float64 {
+	switch {
+	case math.IsNaN(v):
+		return 0
+	case math.IsInf(v, 1):
+		return math.MaxFloat32
+	case math.IsInf(v, -1):
+		return -math.MaxFloat32
+	}
+	return v
+}
+
 // maxMathDepth bounds nested math functions and parentheses.
 const maxMathDepth = 32
 
-// mathFn evaluates the math function at token i: calc, min, max, clamp.
+// mathFn evaluates the math function at token i: any of the Values 4 math
+// functions.
 func mathFn(t *css.Tokens, i int, env *Env, depth int) (mv, bool) {
 	if depth > maxMathDepth {
 		return mv{}, false
@@ -114,6 +130,8 @@ func mathFn(t *css.Tokens, i int, env *Env, depth int) (mv, bool) {
 			return mv{-1, dimNum}, true
 		}
 		return mv{0, dimNum}, true
+	case "round", "mod", "rem", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "pow", "sqrt", "hypot", "log", "exp":
+		return stepFn(t, i, lo, hi, env, depth)
 	case "min", "max", "clamp":
 		var args []mv
 		bad := false
@@ -244,6 +262,23 @@ func factor(t *css.Tokens, i, hi int, env *Env, depth int) (mv, int, bool) {
 		if r, ok := resolutionDppx(t.Number(i), t.Unit(i)); ok {
 			return mv{r, dimRes}, i + 1, true
 		}
+		if r, ok := angleRad(t.Number(i), t.Unit(i)); ok {
+			return mv{r, dimAng}, i + 1, true
+		}
+	case css.Ident:
+		// The constants of Values 4 section 10.7.
+		switch css.ASCIILower(t.Value(i)) {
+		case "e":
+			return mv{v: math.E}, i + 1, true
+		case "pi":
+			return mv{v: math.Pi}, i + 1, true
+		case "infinity":
+			return mv{v: math.Inf(1)}, i + 1, true
+		case "-infinity":
+			return mv{v: math.Inf(-1)}, i + 1, true
+		case "nan":
+			return mv{v: math.NaN()}, i + 1, true
+		}
 	case css.LParen:
 		a, b := t.Inner(i)
 		r, ok := sum(t, a, b, env, depth+1)
@@ -259,7 +294,9 @@ func factor(t *css.Tokens, i, hi int, env *Env, depth int) (mv, int, bool) {
 // feature value in a range test, not a nested condition.
 func isMathFunction(name string) bool {
 	switch css.ASCIILower(name) {
-	case "calc", "-webkit-calc", "min", "max", "clamp", "sign", "abs":
+	case "calc", "-webkit-calc", "min", "max", "clamp", "sign", "abs",
+		"round", "mod", "rem", "sin", "cos", "tan", "asin", "acos", "atan", "atan2",
+		"pow", "sqrt", "hypot", "log", "exp":
 		return true
 	}
 	return false

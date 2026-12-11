@@ -12,7 +12,8 @@ import (
 // that it can be folded without knowing a font size or a viewport.
 func foldableResolution(t *css.Tokens, i int) bool {
 	switch css.ASCIILower(t.Value(i)) {
-	case "calc", "min", "max", "clamp", "round", "mod", "rem", "abs", "sign":
+	case "calc", "min", "max", "clamp", "round", "mod", "rem", "abs", "sign",
+		"sin", "cos", "tan", "asin", "acos", "atan", "atan2", "pow", "sqrt", "hypot", "log", "exp":
 	default:
 		return false
 	}
@@ -23,7 +24,7 @@ func foldableResolution(t *css.Tokens, i int) bool {
 		case css.Delim:
 		case css.Dimension:
 			switch css.ASCIILower(t.Unit(j)) {
-			case "x", "dppx", "dpi", "dpcm":
+			case "x", "dppx", "dpi", "dpcm", "deg", "rad", "grad", "turn":
 			default:
 				return false
 			}
