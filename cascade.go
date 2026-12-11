@@ -214,6 +214,17 @@ type StyleContext struct {
 	// the small viewport; style() container queries need no sizes and work
 	// either way. See [ContainerSizer] and [Styles.WithContainerSizes].
 	Containers ContainerSizer
+	// Environment gives the values env() reads (CSS Environment Variables 1):
+	// a variable name to the CSS text it stands for, such as
+	// "safe-area-inset-top": "44px". The user agent's variables keep their
+	// initial values (see [EnvironmentDefaults]) unless set here; any other
+	// name, including a custom one starting with "--", is defined by its entry.
+	// Names are case-sensitive; the indices of an indexed variable follow the
+	// name after single spaces ("viewport-segment-width 0 0"). An entry whose
+	// value is not a <declaration-value>, or holds var(), env() or another
+	// substitution, is ignored. Media queries and container queries do not read
+	// it. [Styles.WithEnvironment] changes it and restyles only what read it.
+	Environment map[string]string
 }
 
 // numHostStates is the number of interaction states the host lists per state:
@@ -347,6 +358,10 @@ type Styles struct {
 	// styled, set under mu.
 	vtName    string
 	vtClasses []string
+
+	// envOnce builds envVals, the environment env() reads, on first use.
+	envOnce sync.Once
+	envVals map[string]string
 }
 
 type matchedRule struct {
@@ -1180,8 +1195,8 @@ func (s *Styles) MatchedRules(n Node) []MatchedRule {
 // under parent. A declaration that uses attr() reads the attributes of the
 // element (of the originating element for a pseudo-element).
 func (s *Styles) computeFor(id int32, parent *style.Style, decls []*style.Declaration, pseudo bool) *style.Style {
-	attrs, cont := style.UsesAttr(decls), s.ctx.Containers != nil && style.UsesContainers(decls)
-	if !attrs && !cont {
+	attrs, cont, env := style.UsesAttr(decls), s.ctx.Containers != nil && style.UsesContainers(decls), style.UsesEnv(decls)
+	if !attrs && !cont && !env {
 		return s.eng.table.Compute(parent, decls)
 	}
 	el := &style.Element{}
@@ -1190,6 +1205,9 @@ func (s *Styles) computeFor(id int32, parent *style.Style, decls []*style.Declar
 	}
 	if cont {
 		el.Containers = s.containerFunc(id, pseudo)
+	}
+	if env {
+		el.Env = s.environment()
 	}
 	return s.eng.table.ComputeElement(parent, decls, el)
 }

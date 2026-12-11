@@ -42,7 +42,7 @@ func (t *Table) Len() int {
 // names its attribute through a substitution cannot be keyed, and its element
 // gets a style of its own); for container units, the sizes of the containers.
 func (t *Table) ComputeElement(parent *Style, decls []*Declaration, el *Element) *Style {
-	if el != nil && (el.Attrs != nil && UsesAttr(decls) || el.Containers != nil && UsesContainers(decls)) {
+	if el != nil && (el.Attrs != nil && UsesAttr(decls) || el.Containers != nil && UsesContainers(decls) || el.Env != nil && UsesEnv(decls)) {
 		return t.computeKeyed(parent, decls, el)
 	}
 	return t.Compute(parent, decls)
@@ -128,6 +128,21 @@ func (t *Table) computeKeyed(parent *Style, decls []*Declaration, el *Element) *
 			key = append(key, v...)
 		} else {
 			key = append(key, 0)
+		}
+	}
+	if el.Env != nil {
+		for _, d := range decls {
+			for _, n := range d.envNames {
+				key = append(key, 0xfd)
+				key = append(key, n...)
+				if v, ok := el.Env[n]; ok {
+					key = append(key, 1)
+					key = binary.LittleEndian.AppendUint64(key, uint64(len(v)))
+					key = append(key, v...)
+				} else {
+					key = append(key, 0)
+				}
+			}
 		}
 	}
 	if el.Containers != nil && UsesContainers(decls) {
