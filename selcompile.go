@@ -108,6 +108,11 @@ func (c *compiler) complex(x *selector.Complex) *cComplex {
 					if nm == "scroll-button" && len(s.Args) == 1 {
 						nm += "(" + asciiLowerString(s.Args[0].Value) + ")"
 					}
+					if nm == "highlight" && len(s.Args) == 1 {
+						// The name of a custom highlight is a case-sensitive identifier
+						// (CSS Pseudo-Elements 4, section 3.1).
+						nm += "(" + s.Args[0].Value + ")"
+					}
 					if out.pkey != "" {
 						nm = out.pkey + "::" + nm
 					}

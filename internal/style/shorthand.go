@@ -37,6 +37,8 @@ var unordered = map[string]bool{
 	"border": true, "border-top": true, "border-right": true, "border-bottom": true, "border-left": true,
 	"border-block-start": true, "border-block-end": true, "border-inline-start": true, "border-inline-end": true,
 	"outline": true, "text-decoration": true,
+	// CSS Text Decoration 4 section 4.1.4 and the compat -webkit-text-stroke.
+	"text-emphasis": true, "-webkit-text-stroke": true,
 }
 
 // textKept lists the shorthands that have a grammar but whose written value is
@@ -223,8 +225,37 @@ func slotAccepts(p Prop, v value) bool {
 		return identIn(v, "solid double dotted dashed wavy")
 	case "text-decoration-thickness":
 		return identIn(v, "auto from-font") || accepts(mustProp("margin-top"), v)
+	case "text-emphasis-style":
+		return emphasisStyleOK(v)
 	}
 	return accepts(p, v)
+}
+
+// emphasisStyleOK reports whether v is a text-emphasis-style value: none, a
+// string, or one fill keyword and one shape keyword in either order, each
+// optional (CSS Text Decoration 4, section 4.1.1).
+func emphasisStyleOK(v value) bool {
+	cs := components(v)
+	if len(cs) == 0 || len(cs) > 2 {
+		return false
+	}
+	if len(cs) == 1 && v.t.Kind(cs[0][0]) == css.String {
+		return true
+	}
+	fill, shape := 0, 0
+	for _, c := range cs {
+		w := pieceValue(v, c[0], c[1])
+		switch {
+		case identIn(w, "filled open"):
+			fill++
+		case identIn(w, "dot circle double-circle triangle sesame"):
+			shape++
+		case len(cs) == 1 && identIn(w, "none"):
+		default:
+			return false
+		}
+	}
+	return fill < 2 && shape < 2
 }
 
 func identIn(v value, words string) bool {
@@ -282,6 +313,11 @@ func expandUnordered(p Prop, v value) ([]longval, bool) {
 					i++
 					hi = cs[i][1]
 				}
+			}
+			if sl.Name() == "text-emphasis-style" && i+1 < len(cs) && slotAccepts(sl, pieceValue(v, lo, cs[i+1][1])) {
+				// "filled circle": the fill and the shape in either order.
+				i++
+				hi = cs[i][1]
 			}
 			got[k], set[k], matched = [2]int{lo, hi}, true, true
 			break

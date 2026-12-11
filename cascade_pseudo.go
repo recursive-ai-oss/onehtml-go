@@ -284,6 +284,17 @@ func (s *Styles) viewTransitionStyle(n Node, base, name string, classes []string
 	return &ComputedStyle{cur}
 }
 
+// normalKind strips the colons of a pseudo-element kind and folds its case,
+// except for the name inside ::highlight(), which is a case-sensitive
+// identifier (CSS Pseudo-Elements 4, section 3.1).
+func normalKind(kind string) string {
+	k := strings.TrimSpace(strings.TrimLeft(kind, ":"))
+	if len(k) > len("highlight()") && asciiLowerString(k[:len("highlight(")]) == "highlight(" && k[len(k)-1] == ')' {
+		return "highlight(" + strings.TrimSpace(k[len("highlight("):len(k)-1]) + ")"
+	}
+	return asciiLowerString(k)
+}
+
 // PseudoStyle returns the computed style of a pseudo-element of an element,
 // or nil when the element has none. kind is the pseudo-element's name without
 // colons: "before", "after", "marker", "selection", "placeholder",
@@ -308,6 +319,7 @@ func (s *Styles) viewTransitionStyle(n Node, base, name string, classes []string
 // a ::placeholder only on an input or textarea with a non-empty placeholder
 // attribute, the slider parts only on an input of type range. A highlight
 // pseudo-element ("selection", "target-text", "spelling-error", "grammar-error"
+// the custom "highlight(name)" of the CSS Custom Highlight API, whose name is case-sensitive,
 // and the find-in-page "search-text", whose current match is
 // "search-text:current", as :current after ::search-text selects it) takes only the properties highlights accept, and inherits from the
 // ::selection of its parent element, so it has a style when any ancestor
@@ -348,7 +360,7 @@ func (s *Styles) PseudoStyle(n Node, kind string) *ComputedStyle {
 	} else if strings.HasPrefix(asciiLowerString(strings.TrimLeft(kind, ":")), "view-transition") {
 		return nil // a view transition pseudo-element needs its name
 	}
-	kind = asciiLowerString(strings.TrimLeft(kind, ":"))
+	kind = normalKind(kind)
 	if strings.HasPrefix(kind, "scroll-button(") && strings.HasSuffix(kind, ")") {
 		return s.scrollButtonStyle(n, strings.TrimSpace(kind[len("scroll-button("):len(kind)-1]))
 	}
@@ -372,7 +384,7 @@ func (s *Styles) StartingPseudoStyle(n Node, kind string) *ComputedStyle {
 	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
 		return nil
 	}
-	kind = asciiLowerString(strings.TrimLeft(kind, ":"))
+	kind = normalKind(kind)
 	if isHighlight(kind) || strings.HasPrefix(kind, "view-transition") || strings.HasPrefix(kind, "scroll-button(") {
 		return nil
 	}
@@ -439,6 +451,9 @@ func (s *Styles) isMulticol(id int32) bool {
 // the properties of CSS Pseudo-Elements 4, section 3.2 and inherits from the
 // same pseudo-element of the parent.
 func isHighlight(kind string) bool {
+	if strings.HasPrefix(kind, "highlight(") && strings.HasSuffix(kind, ")") {
+		return true
+	}
 	switch kind {
 	case "selection", "target-text", "spelling-error", "grammar-error", "search-text", "search-text:current":
 		return true
