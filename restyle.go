@@ -103,7 +103,7 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 		!sameIDs(ns.popover, s.popover) || !sameIDs(ns.modal, s.modal) || !sameHost(&ns.host, &s.host) {
 		return ns, nil
 	}
-	dirty := &dirtySet{d: d, old: s.doc, sens: s.eng.engineSens()}
+	dirty := &dirtySet{d: d, old: s.doc, sens: s.eng.engineSens(), sibTree: s.eng.sibTree.Load()}
 	for i := range cs.Changes {
 		dirty.change(&cs.Changes[i])
 		if dirty.full {
@@ -261,11 +261,12 @@ func hasSheetSource(n Node) bool {
 // whose rule matching or declarations may differ, tree for subtrees to forget
 // whole.
 type dirtySet struct {
-	d, old *Document
-	sens   *sensitivity
-	self   map[int32]struct{}
-	tree   []int32
-	full   bool
+	d, old  *Document
+	sens    *sensitivity
+	sibTree bool // some style depends on the number and order of sibling elements
+	self    map[int32]struct{}
+	tree    []int32
+	full    bool
 }
 
 func (ds *dirtySet) addSelf(id int32) {
@@ -481,6 +482,11 @@ func (ds *dirtySet) structure(doc *Document, id, p int32) {
 		return
 	}
 	isElem := doc.nodes[id].kind == ElementNode
+	if isElem && ds.sibTree {
+		// Every sibling's index or count may have changed.
+		ds.full = true
+		return
+	}
 	ds.parentChange(p)
 	if !isElem || ds.full {
 		return

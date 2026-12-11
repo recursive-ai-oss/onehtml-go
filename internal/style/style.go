@@ -153,6 +153,9 @@ type Element struct {
 	// Env is the environment variables env() reads, as [EnvValues] builds
 	// them. Nil reads the user agent defaults only.
 	Env map[string]string
+	// Siblings gives the element's place among its siblings to sibling-index()
+	// and sibling-count(). Nil means the element is alone.
+	Siblings SiblingFunc
 }
 
 // ComputeElement is Compute for an element with attributes or containers.

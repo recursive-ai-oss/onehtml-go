@@ -32,6 +32,13 @@ func gradientsValid(t *css.Tokens, lo, hi int) bool {
 		if t.Kind(i) != css.Function {
 			continue
 		}
+		if isImageSetFn(t.Value(i)) {
+			a, b := t.Inner(i)
+			if !validImageSet(t, a, b) {
+				return false
+			}
+			continue
+		}
 		if k := gradientKind(t.Value(i)); k != 0 {
 			a, b := t.Inner(i)
 			if !validGradient(t, k, a, b) {
@@ -319,4 +326,58 @@ func validGradient(t *css.Tokens, kind byte, lo, hi int) bool {
 		}
 	}
 	return true
+}
+
+func isImageSetFn(name string) bool {
+	return asciiEq(name, "image-set") || asciiEq(name, "-webkit-image-set")
+}
+
+// validImageSet checks the options of image-set() (Images 4 section 2.4):
+// each is an image or a string, then in either order an optional resolution
+// and an optional type(). A resolution is not negative, and any gradient
+// inside an option is checked as elsewhere.
+func validImageSet(t *css.Tokens, lo, hi int) bool {
+	ok := true
+	n := 0
+	t.SplitComma(lo, hi, func(a, b int) bool {
+		n++
+		w := gradientWords(t, a, b)
+		if len(w) == 0 {
+			ok = false
+			return false
+		}
+		switch k := t.Kind(w[0]); {
+		case k == css.String, k == css.URL:
+		case k == css.Function:
+			// image-set() does not nest (Images 4 section 2.4).
+			if isImageSetFn(t.Value(w[0])) || !gradientsValid(t, w[0], t.Next(w[0])) {
+				ok = false
+				return false
+			}
+		default:
+			ok = false
+			return false
+		}
+		res, typ := false, false
+		for _, x := range w[1:] {
+			switch k := t.Kind(x); {
+			case k == css.Dimension && !res:
+				switch asciiLower(t.Unit(x)) {
+				case "x", "dppx", "dpi", "dpcm":
+					res = t.Number(x) >= 0
+				}
+				if !res {
+					ok = false
+					return false
+				}
+			case k == css.Function && !typ && asciiEq(t.Value(x), "type"):
+				typ = true
+			default:
+				ok = false
+				return false
+			}
+		}
+		return true
+	})
+	return ok && n > 0
 }

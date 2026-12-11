@@ -15,6 +15,7 @@ import (
 
 var restyleRules = []string{
 	".a .b { color: red }",
+	"li, span, p { width: calc(1px * sibling-index()); height: calc(1px * sibling-count()) }",
 	".a > .b { margin-left: 3px }",
 	".a + .b { padding-top: 4px }",
 	".a ~ .b { font-size: 20px }",

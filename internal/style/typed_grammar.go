@@ -69,6 +69,11 @@ var grammarDefs = []struct{ names, def string }{
 }
 
 func init() {
+	// Flexbox 2: balance spreads items evenly over the lines.
+	handlers[mustProp("flex-wrap")] = handler{kind: hKeyword, kws: "nowrap wrap wrap-reverse balance"}
+	// CSS Ruby 1 section 4.2: auto | none (spaces is the older name for the
+	// keyword that lets the annotation overhang spaces only).
+	handlers[mustProp("ruby-overhang")] = handler{kind: hKeyword, kws: "auto none spaces"}
 	for _, d := range grammarDefs {
 		g := parseGrammar(d.def)
 		for _, n := range splitSpace(d.names) {

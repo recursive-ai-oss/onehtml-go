@@ -40,7 +40,7 @@ func nameByte(c byte) bool {
 // isSubstFn reports whether a function name starts a substitution that needs
 // the element: var(), ident() or random-item().
 func isSubstFn(name string) bool {
-	return asciiEq(name, "var") || asciiEq(name, "env") || asciiEq(name, "ident") || asciiEq(name, "random-item") || asciiEq(name, "attr")
+	return asciiEq(name, "var") || asciiEq(name, "env") || asciiEq(name, "ident") || asciiEq(name, "random-item") || asciiEq(name, "attr") || isSiblingFn(name)
 }
 
 // hasSubstFn reports whether any token in the range is a substitution function.
@@ -188,6 +188,20 @@ func substitute(t *css.Tokens, lo, hi int, env *substEnv) (string, bool) {
 					return "", false
 				}
 				frames = append(frames, substFrame{t: tk, i: flo, hi: ihi, prevEnd: -1, fallbackF: true})
+				continue
+			case isSiblingFn(fn):
+				if !siblingArgsEmpty(tk, i) {
+					return "", false
+				}
+				idx, cnt := env.st.siblings()
+				if asciiEq(fn, "sibling-count") {
+					idx = cnt
+				}
+				f.i = tk.Next(i)
+				f.prevEnd = tk.Toks[f.i-1].End
+				if !write(strconv.Itoa(idx)) {
+					return "", false
+				}
 				continue
 			case asciiEq(fn, "attr"):
 				f.i = tk.Next(i)

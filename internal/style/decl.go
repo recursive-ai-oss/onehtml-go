@@ -44,13 +44,14 @@ type Declaration struct {
 
 	only func(Prop) bool // when set, a shorthand sets only the longhands this accepts
 
-	usesAttr  bool     // the value holds attr(): it depends on the element's attributes
-	attrNames []string // the attributes attr() reads, lower-cased, when their names are plain identifiers
-	attrDyn   bool     // some attr() names its attribute through a substitution
-	usesEnv   bool     // the value holds env(): it depends on the host's environment variables
-	envNames  []string // the variables env() reads, as lookup keys, sorted
-	usesCQ    bool     // the value has a container query unit, or a substitution that may bring one
-	id        uint64
+	usesAttr    bool     // the value holds attr(): it depends on the element's attributes
+	attrNames   []string // the attributes attr() reads, lower-cased, when their names are plain identifiers
+	attrDyn     bool     // some attr() names its attribute through a substitution
+	usesEnv     bool     // the value holds env(): it depends on the host's environment variables
+	envNames    []string // the variables env() reads, as lookup keys, sorted
+	usesSibling bool     // the value holds sibling-index() or sibling-count(): it depends on the element's place among its siblings
+	usesCQ      bool     // the value has a container query unit, or a substitution that may bring one
+	id          uint64
 }
 
 type longval struct {
@@ -87,6 +88,7 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 		d.scanAttr(t, d.val.lo, d.val.hi)
 		d.scanContainerUnits(t, d.val.lo, d.val.hi)
 		d.scanEnv(t, d.val.lo, d.val.hi)
+		d.scanSibling(t, d.val.lo, d.val.hi)
 		return d, validCustomValue(t, d.val.lo, d.val.hi) && validEnvSyntax(t, d.val.lo, d.val.hi)
 	}
 	p, ok := Lookup(name)
@@ -106,6 +108,7 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 	d.scanAttr(t, d.val.lo, d.val.hi)
 	d.scanContainerUnits(t, d.val.lo, d.val.hi)
 	d.scanEnv(t, d.val.lo, d.val.hi)
+	d.scanSibling(t, d.val.lo, d.val.hi)
 	d.hasVar = hasSubstFn(t, d.val.lo, d.val.hi)
 	d.mayKW = d.hasVar && mayYieldKeyword(t, d.val.lo, d.val.hi)
 	d.usesCQ = d.usesCQ || d.hasVar

@@ -697,7 +697,7 @@ func keywordSlots(p Prop, v value, slots [][2]string) ([]longval, bool) {
 func expandFlexFlow(p Prop, v value) ([]longval, bool) {
 	return keywordSlots(p, v, [][2]string{
 		{"flex-direction", "row row-reverse column column-reverse"},
-		{"flex-wrap", "nowrap wrap wrap-reverse"}})
+		{"flex-wrap", "nowrap wrap wrap-reverse balance"}})
 }
 
 // --- single-property validators ---

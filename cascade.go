@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"recursiveai.org/go/onehtml/internal/atom"
 	"recursiveai.org/go/onehtml/internal/cond"
@@ -308,7 +309,10 @@ type engine struct {
 	pt     map[string]*ptRule // winning @position-try rule of each name, built on first use
 
 	sensOnce sync.Once
-	sens     *sensitivity // what the rules read; built by the first restyle
+	// sibTree is set once some style read sibling-index() or sibling-count():
+	// from then on an inserted, removed or moved element restyles everything.
+	sibTree atomic.Bool
+	sens    *sensitivity // what the rules read; built by the first restyle
 }
 
 // Styles is the cascade of one document under one [StyleContext]: it gives
@@ -320,15 +324,16 @@ type Styles struct {
 	ctx StyleContext
 	eng *engine
 
-	mu      sync.Mutex
-	styles  []*style.Style
-	matcher *Matcher
-	stamps  [][]int32
-	gen     int32
-	cand    [][]entry
-	matched []matchedRule
-	entries []sentry
-	out     []*style.Declaration
+	mu       sync.Mutex
+	sibPlace map[int32][2]int32 // index and count among sibling elements, for sibling-index() and sibling-count()
+	styles   []*style.Style
+	matcher  *Matcher
+	stamps   [][]int32
+	gen      int32
+	cand     [][]entry
+	matched  []matchedRule
+	entries  []sentry
+	out      []*style.Declaration
 
 	cqInfos   map[int32]*cqInfo
 	cqResults map[cqKey]bool
@@ -1200,7 +1205,8 @@ func (s *Styles) MatchedRules(n Node) []MatchedRule {
 // element (of the originating element for a pseudo-element).
 func (s *Styles) computeFor(id int32, parent *style.Style, decls []*style.Declaration, pseudo bool) *style.Style {
 	attrs, cont, env := style.UsesAttr(decls), s.ctx.Containers != nil && style.UsesContainers(decls), style.UsesEnv(decls)
-	if !attrs && !cont && !env {
+	sib := style.UsesSibling(decls)
+	if !attrs && !cont && !env && !sib {
 		return s.eng.table.Compute(parent, decls)
 	}
 	el := &style.Element{}
@@ -1212,6 +1218,10 @@ func (s *Styles) computeFor(id int32, parent *style.Style, decls []*style.Declar
 	}
 	if env {
 		el.Env = s.environment()
+	}
+	if sib {
+		s.eng.sibTree.Store(true)
+		el.Siblings = func() (int, int) { return s.siblingPlace(id) }
 	}
 	return s.eng.table.ComputeElement(parent, decls, el)
 }
