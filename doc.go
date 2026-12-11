@@ -1,5 +1,10 @@
-// Package onehtml parses HTML exactly as a browser does and gives the result
-// as a read-only document tree.
+// Package onehtml parses HTML exactly as a browser does, matches Selectors
+// Level 4, computes the CSS cascade, edits a page without disturbing a byte
+// the edit did not touch, and builds the accessibility tree a browser gives
+// screen readers, in pure Go from the standard library alone. Compared with
+// golang.org/x/net/html and cascadia it parses and selects faster and adds the
+// cascade, source ranges, parse errors, lossless editing and accessibility
+// checks. The result of a parse is a read-only document tree.
 //
 // The parser is the WHATWG HTML standard's: the tokenizer state machine and
 // the tree construction algorithm in full, including fragments with a
