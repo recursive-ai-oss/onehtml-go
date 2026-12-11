@@ -39,7 +39,7 @@ type Declaration struct {
 
 	val    value
 	mayKW  bool      // substitution can leave a CSS-wide keyword: a var() has a fallback, or random-item() picks
-	hasVar bool      // the value holds var(), ident() or random-item(): it is substituted per element
+	hasVar bool      // the value holds var(), env(), ident(), attr() or random-item(): it is substituted per element
 	exp    []longval // expansion of a shorthand without var()
 
 	only func(Prop) bool // when set, a shorthand sets only the longhands this accepts
@@ -47,6 +47,8 @@ type Declaration struct {
 	usesAttr  bool     // the value holds attr(): it depends on the element's attributes
 	attrNames []string // the attributes attr() reads, lower-cased, when their names are plain identifiers
 	attrDyn   bool     // some attr() names its attribute through a substitution
+	usesEnv   bool     // the value holds env(): it depends on the host's environment variables
+	envNames  []string // the variables env() reads, as lookup keys, sorted
 	usesCQ    bool     // the value has a container query unit, or a substitution that may bring one
 	id        uint64
 }
@@ -84,7 +86,8 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 		d.Custom = name
 		d.scanAttr(t, d.val.lo, d.val.hi)
 		d.scanContainerUnits(t, d.val.lo, d.val.hi)
-		return d, validCustomValue(t, d.val.lo, d.val.hi)
+		d.scanEnv(t, d.val.lo, d.val.hi)
+		return d, validCustomValue(t, d.val.lo, d.val.hi) && validEnvSyntax(t, d.val.lo, d.val.hi)
 	}
 	p, ok := Lookup(name)
 	if !ok {
@@ -102,6 +105,7 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 	}
 	d.scanAttr(t, d.val.lo, d.val.hi)
 	d.scanContainerUnits(t, d.val.lo, d.val.hi)
+	d.scanEnv(t, d.val.lo, d.val.hi)
 	d.hasVar = hasSubstFn(t, d.val.lo, d.val.hi)
 	d.mayKW = d.hasVar && mayYieldKeyword(t, d.val.lo, d.val.hi)
 	d.usesCQ = d.usesCQ || d.hasVar
@@ -111,7 +115,7 @@ func NewDeclaration(name string, t *css.Tokens, lo, hi int, important bool) (*De
 		if !validDeclarationValue(t, d.val.lo, d.val.hi) {
 			return nil, false
 		}
-		return d, validVarSyntax(t, d.val.lo, d.val.hi)
+		return d, validVarSyntax(t, d.val.lo, d.val.hi) && validEnvSyntax(t, d.val.lo, d.val.hi)
 	}
 	if !validTopLevel(t, d.val.lo, d.val.hi) {
 		return nil, false

@@ -99,6 +99,7 @@ type Style struct {
 	id           uint64
 	ctx          *Context
 	parent, root *Style
+	readsEnv     bool     // a declaration holds env()
 	el           *Element // what the element's attributes and containers answer; nil reads none
 
 	hist       []hentry
@@ -149,6 +150,9 @@ type Element struct {
 	// container query units. Nil means there are none, so the units use the
 	// small viewport.
 	Containers ContainerFunc
+	// Env is the environment variables env() reads, as [EnvValues] builds
+	// them. Nil reads the user agent defaults only.
+	Env map[string]string
 }
 
 // ComputeElement is Compute for an element with attributes or containers.
@@ -163,6 +167,7 @@ func ComputeElement(ctx *Context, parent *Style, decls []*Declaration, el *Eleme
 	s.fontSize = s.parentFontSize() // registered lengths in em resolve against it until the real size is known
 	for _, d := range decls {
 		s.add(d)
+		s.readsEnv = s.readsEnv || d.usesEnv
 	}
 	registered := s.ctx != nil && len(s.ctx.Registered) > 0
 	if registered {

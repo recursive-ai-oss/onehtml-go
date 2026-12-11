@@ -40,7 +40,7 @@ func nameByte(c byte) bool {
 // isSubstFn reports whether a function name starts a substitution that needs
 // the element: var(), ident() or random-item().
 func isSubstFn(name string) bool {
-	return asciiEq(name, "var") || asciiEq(name, "ident") || asciiEq(name, "random-item") || asciiEq(name, "attr")
+	return asciiEq(name, "var") || asciiEq(name, "env") || asciiEq(name, "ident") || asciiEq(name, "random-item") || asciiEq(name, "attr")
 }
 
 // hasSubstFn reports whether any token in the range is a substitution function.
@@ -64,7 +64,7 @@ func mayYieldKeyword(t *css.Tokens, lo, hi int) bool {
 		switch name := t.Value(i); {
 		case asciiEq(name, "random-item"), asciiEq(name, "attr"):
 			return true
-		case asciiEq(name, "var"):
+		case asciiEq(name, "var"), asciiEq(name, "env"):
 			ilo, ihi := t.Inner(i)
 			for c := ilo; c < ihi; c = t.Next(c) {
 				if t.Kind(c) == css.Comma {
@@ -165,6 +165,28 @@ func substitute(t *css.Tokens, lo, hi int, env *substEnv) (string, bool) {
 					return "", false
 				}
 				flo := tk.SkipWS(c+1, ihi)
+				frames = append(frames, substFrame{t: tk, i: flo, hi: ihi, prevEnd: -1, fallbackF: true})
+				continue
+			case asciiEq(fn, "env"):
+				// Environment Variables 1 section 3: the variable's value, else
+				// the fallback, else invalid at computed-value time.
+				ilo, ihi := tk.Inner(i)
+				key, _, ok := envKey(tk, ilo, ihi)
+				if !ok {
+					return "", false
+				}
+				f.i = tk.Next(i)
+				f.prevEnd = tk.Toks[f.i-1].End
+				if v, found := env.st.envValue(key); found {
+					if !write(v) {
+						return "", false
+					}
+					continue
+				}
+				flo, has := envFallback(tk, ilo, ihi)
+				if !has {
+					return "", false
+				}
 				frames = append(frames, substFrame{t: tk, i: flo, hi: ihi, prevEnd: -1, fallbackF: true})
 				continue
 			case asciiEq(fn, "attr"):
