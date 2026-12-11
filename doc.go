@@ -135,7 +135,9 @@
 // [StyleContext], @supports and custom properties. [Styles.ComputedStyle] gives
 // the values getComputedStyle would; [Styles.MatchedRules] shows which rules
 // matched. There is no layout: values that need it (a percentage width) stay as
-// specified and @container never matches.
+// specified, and an @container rule matches only once the caller supplies
+// container sizes (see [ContainerSizer] and [Styles.WithContainerSizes]);
+// until then its size conditions do not match.
 //
 // # Serialization
 //

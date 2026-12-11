@@ -1,6 +1,6 @@
 # onehtml
 
-**A pure-Go HTML and CSS library that parses HTML exactly as a browser does, matches Selectors Level 4, computes the CSS cascade, edits a page without disturbing a byte the edit didn't touch, and builds the accessibility tree a browser gives screen readers.** It also checks pages against every WCAG level, from the standard library alone.
+**A pure-Go HTML and CSS library that parses HTML exactly as a browser does, matches Selectors Level 4, computes the CSS cascade, edits a page without disturbing a byte the edit didn't touch, and builds the accessibility tree a browser gives screen readers.** It also checks pages against WCAG 2.0, 2.1 and 2.2 at levels A, AA and AAA, from the standard library alone.
 
 If you use `golang.org/x/net/html` with cascadia today, onehtml parses 1.1 to 1.9 times faster on the pages measured, selects faster, and adds what they leave out: the cascade, source ranges, parse errors, lossless edits and accessibility ([numbers and method](docs/performance.md)).
 
