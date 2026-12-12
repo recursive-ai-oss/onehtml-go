@@ -78,26 +78,31 @@ func BenchmarkFirstEdit(b *testing.B) {
 	}
 }
 
-// BenchmarkTableBuild times the tree of a table of 10,000 rows, read in full.
+// BenchmarkTableBuild times the tree of a table of 10,000 rows (and of 40,000,
+// to show the cost grows in step), read in full.
 func BenchmarkTableBuild(b *testing.B) {
-	doc, err := onehtml.ParseBytes([]byte(tablePage(10000)))
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		t, err := Tree(doc)
+	for _, rows := range []int{10000, 40000} {
+		doc, err := onehtml.ParseBytes([]byte(tablePage(rows)))
 		if err != nil {
 			b.Fatal(err)
 		}
-		n := 0
-		for x := range t.Nodes() {
-			if x.Role() == "cell" {
-				n++
+		b.Run(fmt.Sprint(rows), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				t, err := Tree(doc)
+				if err != nil {
+					b.Fatal(err)
+				}
+				n := 0
+				for x := range t.Nodes() {
+					if x.Role() == "cell" {
+						n++
+					}
+				}
+				if n == 0 {
+					b.Fatal("no cells")
+				}
 			}
-		}
-		if n == 0 {
-			b.Fatal("no cells")
-		}
+		})
 	}
 }
