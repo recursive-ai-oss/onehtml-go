@@ -510,11 +510,11 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 	}
 	s.matcher = NewMatcher(s.matchOptions()...)
 	s.formAssoc = s.nodeSet(ctx.FormAssociated)
-	s.focusWithin = s.ancestorsOf(ctx.Focus, false)
-	s.hover = s.ancestorsOf(ctx.Hover, true)
-	s.active = s.ancestorsOf(ctx.Active, true)
 	s.popover = s.nodeSet(ctx.PopoverOpen)
 	s.modal = s.nodeSet(ctx.Modal)
+	s.focusWithin = s.ancestorsOf(ctx.Focus, false, false)
+	s.hover = s.ancestorsOf(ctx.Hover, true, true)
+	s.active = s.ancestorsOf(ctx.Active, true, true)
 	for i, ns := range ctx.hostNodes() {
 		s.host[i] = s.nodeSet(ns)
 	}
@@ -555,8 +555,11 @@ func (s *Styles) nodeSet(ns []Node) map[int32]bool {
 
 // ancestorsOf is the set of an element and its ancestors. With labels it adds
 // the control a label labels when the element is inside a label (HTML, the
-// :hover and :active pseudo-classes).
-func (s *Styles) ancestorsOf(n Node, labels bool) map[int32]bool {
+// :hover and :active pseudo-classes). With stopAtTop the chain ends at the
+// first element in the top layer, that element included: what is behind a
+// modal dialog or above a showing popover in the tree is not under the
+// pointer (HTML, the top layer; Selectors 4, section 11).
+func (s *Styles) ancestorsOf(n Node, labels, stopAtTop bool) map[int32]bool {
 	if n.doc != s.doc || n.Kind() != ElementNode {
 		return nil
 	}
@@ -565,6 +568,9 @@ func (s *Styles) ancestorsOf(n Node, labels bool) map[int32]bool {
 	add := func(id int32) {
 		for ; id >= 0 && d.nodes[id].kind == ElementNode; id = d.nodes[id].parent {
 			m[id] = true
+			if stopAtTop && (s.popover[id] || s.modal[id]) {
+				break
+			}
 		}
 	}
 	add(n.id)
