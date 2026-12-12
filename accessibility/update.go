@@ -240,7 +240,8 @@ type namedValue struct{ name, value string }
 
 // stated lists what a node states, in a fixed order.
 func stated(n Node) []namedValue {
-	r := n.rec()
+	r := n.full()
+	n.t.ensureSets()
 	out := []namedValue{{"role", r.role}, {"name", r.name}, {"description", r.desc}, {"ignored", boolText(r.ignored)},
 		{"hidden", strings.Join(r.reasons, ",")}}
 	for _, p := range r.props {

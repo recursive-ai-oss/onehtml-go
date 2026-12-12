@@ -20,6 +20,7 @@ import (
 	"errors"
 	"iter"
 	"sync"
+	"sync/atomic"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -45,6 +46,7 @@ type config struct {
 	maxIDRefs   int
 	maxOwnsWork int
 	maxNameLen  int
+	lazyAt      int // documents with at least this many nodes build lazily; negative: never
 }
 
 // Option configures [Tree].
@@ -91,6 +93,29 @@ func WithMaxIDReferences(n int) Option { return func(c *config) { c.maxIDRefs = 
 // [AXTree.LimitReached] reports it.
 func WithMaxOwnsWork(n int) Option { return func(c *config) { c.maxOwnsWork = n } }
 
+// DefaultLazyBuildThreshold is the number of document nodes from which [Tree]
+// builds lazily unless [WithLazyBuild] says otherwise.
+const DefaultLazyBuildThreshold = 8192
+
+// lazyWorkPerNode is how many name-computation steps per document node the
+// work limit must allow for a tree to be built lazily. Below it the names of
+// the whole page could reach the limit, and which names are cut short then
+// depends on the order they are worked out in, so the tree is built whole.
+const lazyWorkPerNode = 16
+
+// WithLazyBuild sets the size from which a tree is built lazily: a document of
+// at least threshold nodes gets its structure, hidden status and roles when
+// [Tree] returns, and each node's name, description, value, properties and
+// position the first time they are read. Every answer equals the one of a
+// whole build. The default is [DefaultLazyBuildThreshold]; a negative
+// threshold never builds lazily and zero always does. A tree is built whole
+// regardless when rendered facts are given and when the work limit
+// ([WithMaxNameWork]) is below sixteen steps per document node, since names
+// that could reach it must be worked out in tree order to be cut short in the
+// same places. A lazy tree answers [AXTree.LimitReached] by working out every
+// name.
+func WithLazyBuild(threshold int) Option { return func(c *config) { c.lazyAt = threshold } }
+
 // nodeKind says what an accessibility node stands for.
 type nodeKind uint8
 
@@ -119,6 +144,7 @@ type axNode struct {
 	nameSrc nameResult
 	pos     int32
 	size    int32
+	det     uint32 // 1 once name, description, value and properties are made (lazy trees)
 }
 
 // AXTree is the accessibility tree of one document under one style context.
@@ -177,6 +203,20 @@ type AXTree struct {
 	baseOnce    sync.Once
 	base        string
 	update      UpdateInfo
+
+	// A lazy tree makes the details of a node (name, description, value and
+	// properties) when the node is first read, and the sets and grids of the
+	// whole tree when the first position or grid fact is. lz guards that
+	// work and the copying of nodes a patch makes; it is taken before mu.
+	lazy     bool
+	lz       sync.Mutex
+	setsDone atomic.Bool
+	gridDone atomic.Bool
+	allDone  atomic.Bool
+	counters sync.Once // whether a pseudo-element content reads a counter
+	countMay bool
+
+	kidPool []int32 // spare room for child lists while the tree is built
 }
 
 // idOf is the element an ID names: the first in tree order, as the document's
@@ -210,7 +250,7 @@ type radioKey struct {
 // document's size limits and [WithMaxNameWork]) and there is nothing to wait
 // for. To stop early, run it in a goroutine and drop the result.
 func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
-	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20, maxNameLen: 1 << 20}
+	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20, maxNameLen: 1 << 20, lazyAt: DefaultLazyBuildThreshold}
 	for _, o := range opts {
 		if o != nil {
 			o(&cfg)
@@ -234,6 +274,7 @@ func newTree(doc *onehtml.Document, cfg config) (*AXTree, error) {
 		}
 		t.facts = fv
 	}
+	t.lazy = cfg.facts == nil && cfg.lazyAt >= 0 && doc.Len() >= cfg.lazyAt && cfg.maxNameWork >= lazyWorkPerNode*doc.Len()
 	t.build()
 	return t, nil
 }
@@ -250,7 +291,13 @@ func (t *AXTree) Document() *onehtml.Document {
 func (t *AXTree) ok() bool { return t != nil && t.doc != nil }
 
 // LimitReached reports whether a work limit cut a name short.
-func (t *AXTree) LimitReached() bool { return t != nil && t.limitHit }
+func (t *AXTree) LimitReached() bool {
+	if t == nil {
+		return false
+	}
+	t.fillAll()
+	return t.limitHit
+}
 
 func (t *AXTree) cstyle(n onehtml.Node) *onehtml.ComputedStyle {
 	i := n.Index()
@@ -321,7 +368,10 @@ func (t *AXTree) build() {
 	t.applyLayoutTables()
 	t.applySVG()
 	t.passNodes()
-	t.passDetails()
+	t.kidPool = nil
+	if !t.lazy {
+		t.passDetails()
+	}
 }
 
 // passHidden computes the hidden status of every element and text node.
@@ -680,22 +730,25 @@ func (n Node) Ignored() bool { return n.rec().ignored }
 func (n Node) IgnoredReasons() []string { return n.rec().reasons }
 
 // Name returns the accessible name, white space collapsed.
-func (n Node) Name() string { return n.rec().name }
+func (n Node) Name() string { return n.full().name }
 
 // Description returns the accessible description.
-func (n Node) Description() string { return n.rec().desc }
+func (n Node) Description() string { return n.full().desc }
 
 // Value returns the widget value (the text of a text field, the value of a
 // range, the selected option of a combo box) and whether the node has one.
-func (n Node) Value() (string, bool) { return n.rec().value, n.rec().hasVal }
+func (n Node) Value() (string, bool) {
+	r := n.full()
+	return r.value, r.hasVal
+}
 
 // Properties returns the states and properties the node states, under
 // Chrome's names, in a fixed order.
-func (n Node) Properties() []Property { return n.rec().props }
+func (n Node) Properties() []Property { return n.full().props }
 
 // Property returns one property by name.
 func (n Node) Property(name string) (Property, bool) {
-	for _, p := range n.rec().props {
+	for _, p := range n.full().props {
 		if p.Name == name {
 			return p, true
 		}
@@ -798,6 +851,9 @@ func (p Property) String() string {
 // Position returns the position in set and the set size of a list item, tab,
 // option, radio button, menu item or tree item. ok is false for other nodes.
 func (n Node) Position() (pos, size int, ok bool) {
+	if n.t != nil {
+		n.t.ensureSets()
+	}
 	r := n.rec()
 	if r.pos == 0 {
 		return 0, 0, false

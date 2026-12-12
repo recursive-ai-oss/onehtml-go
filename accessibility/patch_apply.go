@@ -221,6 +221,9 @@ func (p *patchPlan) apply() *patchTrace {
 			ax.parent, ax.depth = o.parent, o.depth
 			*o = ax
 			nt.fillTextProps(o)
+			if nt.lazy {
+				o.det = 1
+			}
 		case ok != had:
 			structural[int32(par.Index())] = struct{}{}
 		}
@@ -271,7 +274,9 @@ func (p *patchPlan) apply() *patchTrace {
 		if p.reason != "" {
 			return nil
 		}
-		p.sets(parents)
+		if !nt.lazy || nt.setsDone.Load() {
+			p.sets(parents)
+		}
 		for i, id := range dirtyNodes {
 			dirtyNodes[i] = nt.byDOM[old.nodes[id].dom] // -1 for a node that left the tree
 		}
@@ -279,14 +284,30 @@ func (p *patchPlan) apply() *patchTrace {
 	// Names, descriptions and properties of what was read again.
 	for _, id := range dirtyNodes {
 		if id >= 0 {
-			nt.detailsOf(int(id))
+			nt.detailed(id)
 		}
 	}
 	for _, id := range fresh {
-		nt.detailsOf(int(id))
+		nt.detailed(id)
 	}
-	p.regrid(keepGrid)
+	if !nt.lazy || nt.gridDone.Load() {
+		p.regrid(keepGrid)
+	}
 	return p.trace(structural)
+}
+
+// detailed makes the details of node id in a tree a patch is building. In a
+// lazy tree whose table facts are not made yet, a row or cell is left to be
+// made with them.
+func (t *AXTree) detailed(id int32) {
+	t.detailsOf(int(id))
+	if t.lazy {
+		ax := &t.nodes[id]
+		ax.det = 0
+		if !t.isGridNode(ax) || t.gridDone.Load() {
+			ax.det = 1
+		}
+	}
 }
 
 // emit renumbers the nodes in tree order, dropping those no longer

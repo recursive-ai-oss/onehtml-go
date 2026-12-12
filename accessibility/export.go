@@ -70,6 +70,7 @@ func (t *AXTree) WriteChromeJSON(w io.Writer, options ...ExportOption) error {
 			o(&cfg)
 		}
 	}
+	t.fillAll()
 	var b jbuf
 	b.WriteString(`{"schema":"` + ExportSchema + `","nodes":[`)
 	if t.ok() {

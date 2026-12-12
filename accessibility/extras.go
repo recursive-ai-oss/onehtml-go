@@ -357,7 +357,10 @@ func (t *AXTree) Diagnostics() []Diagnostic {
 	if !t.ok() {
 		return nil
 	}
-	t.diag.once.Do(func() { t.diag.list = t.computeDiagnostics() })
+	t.diag.once.Do(func() {
+		t.fillAll()
+		t.diag.list = t.computeDiagnostics()
+	})
 	return t.diag.list
 }
 

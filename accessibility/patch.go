@@ -104,6 +104,9 @@ func (t *AXTree) patchable(cs *onehtml.ChangeSet) string {
 	t.mu.Lock()
 	counters := t.counterText != nil
 	t.mu.Unlock()
+	if t.lazy && t.countersMayTakePart() {
+		return "CSS counters may take part in a name"
+	}
 	if counters {
 		return "CSS counters took part in a name"
 	}
@@ -171,7 +174,15 @@ func (t *AXTree) skeleton(d *onehtml.Document, ns *onehtml.Styles) *AXTree {
 		nt.cvRoot = map[int32]bool{}
 	}
 	nt.dupIDs = t.dupIDs
+	// The nodes are copied while no read is making a node's details, and
+	// with them what a lazy tree has made so far.
+	t.lz.Lock()
 	nt.nodes = slices.Grow(slices.Clone(t.nodes), 64)
+	nt.lazy = t.lazy
+	nt.setsDone.Store(t.setsDone.Load())
+	nt.gridDone.Store(t.gridDone.Load())
+	nt.allDone.Store(t.allDone.Load())
+	t.lz.Unlock()
 	nt.byDOM = make([]int32, n)
 	copy(nt.byDOM, t.byDOM)
 	for i := len(t.byDOM); i < n; i++ {
@@ -477,6 +488,13 @@ func (p *patchPlan) removeSubtree(root onehtml.Node) {
 			return
 		}
 		p.checkElement(n)
+		if i := n.Index(); p.old.hasOwns && i < len(p.old.owner) {
+			// An owner that goes gives what it owned back to its parent, and an
+			// owned element that goes leaves its owner.
+			if _, owns := p.old.owned[int32(i)]; owns || p.old.owner[i] >= 0 {
+				p.decline("an element involved in aria-owns was removed")
+			}
+		}
 		p.removed = append(p.removed, int32(n.Index()))
 		if id, ok := n.Get("id"); ok && id != "" {
 			p.idRemove = append(p.idRemove, idChange{id, int32(n.Index())})

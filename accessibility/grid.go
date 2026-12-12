@@ -36,7 +36,7 @@ type GridPosition struct {
 // aria-colcount, aria-rowspan or aria-colspan wins over the computed value; a
 // value below the lower bound the ARIA specification sets counts as absent.
 func (n Node) Grid() (g GridPosition, ok bool) {
-	for _, p := range n.rec().props {
+	for _, p := range n.full().props {
 		v := int(p.Num)
 		switch p.Name {
 		case "rowindex":
