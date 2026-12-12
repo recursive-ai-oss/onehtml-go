@@ -75,12 +75,38 @@ const (
 
 func isGridRole(r string) bool { return r == "table" || r == "grid" || r == "treegrid" }
 
+// gridCtx holds the facts and subtree ends of the nodes from base on, indexed
+// from there, so that one table can be placed without touching the others.
+type gridCtx struct {
+	base  int32
+	ends  []int32 // absolute index just past each node's subtree
+	facts []gridFact
+}
+
+func (g *gridCtx) end(i int32) int32      { return g.ends[i-g.base] }
+func (g *gridCtx) fact(i int32) *gridFact { return &g.facts[i-g.base] }
+
+// gridAttrs are the attributes that state the six facts, each with the lowest
+// value the ARIA specification allows.
+var gridAttrs = [...]struct {
+	attr string
+	bit  uint8
+	min  int
+}{{"aria-rowindex", gfRI, 1}, {"aria-rowcount", gfRC, -1}, {"aria-colindex", gfCI, 1}, {"aria-colcount", gfCC, -1}, {"aria-rowspan", gfRS, 1}, {"aria-colspan", gfCS, 1}}
+
+// gridPropNames are the names of the properties passGrid writes.
+var gridPropNames = setOf(`rowindex rowcount colindex colcount rowspan colspan`)
+
 // passGrid fills the row and column facts of every table, grid and tree grid
 // and of the rows and cells in them.
-func (t *AXTree) passGrid() {
-	var facts []gridFact
+func (t *AXTree) passGrid() { t.passGridRange(0, int32(len(t.nodes))) }
+
+// passGridRange is passGrid for the nodes from lo up to hi, which must end
+// where a subtree does.
+func (t *AXTree) passGridRange(lo, hi int32) {
+	var g gridCtx
 	var tables []int32
-	for i := range t.nodes {
+	for i := lo; i < hi; i++ {
 		ax := &t.nodes[i]
 		if ax.kind != kElement || ax.ignored {
 			continue
@@ -90,14 +116,10 @@ func (t *AXTree) passGrid() {
 			continue
 		}
 		if table {
-			tables = append(tables, int32(i))
+			tables = append(tables, i)
 		}
 		n := t.doc.NodeAt(int(ax.dom))
-		for _, a := range [...]struct {
-			attr string
-			bit  uint8
-			min  int
-		}{{"aria-rowindex", gfRI, 1}, {"aria-rowcount", gfRC, -1}, {"aria-colindex", gfCI, 1}, {"aria-colcount", gfCC, -1}, {"aria-rowspan", gfRS, 1}, {"aria-colspan", gfCS, 1}} {
+		for _, a := range gridAttrs {
 			v, has := n.Get(a.attr)
 			if !has {
 				continue
@@ -106,10 +128,10 @@ func (t *AXTree) passGrid() {
 			if !ok || x < a.min {
 				continue
 			}
-			if facts == nil {
-				facts = make([]gridFact, len(t.nodes))
+			if g.facts == nil {
+				g = gridCtx{base: lo, facts: make([]gridFact, hi-lo)}
 			}
-			f := &facts[i]
+			f := g.fact(i)
 			f.set |= a.bit
 			switch a.bit {
 			case gfRI:
@@ -128,20 +150,20 @@ func (t *AXTree) passGrid() {
 		}
 	}
 	if len(tables) > 0 {
-		if facts == nil {
-			facts = make([]gridFact, len(t.nodes))
+		if g.facts == nil {
+			g = gridCtx{base: lo, facts: make([]gridFact, hi-lo)}
 		}
-		ends := t.subtreeEnds()
+		g.ends = t.subtreeEnds(lo, hi)
 		for _, id := range tables {
-			t.placeGrid(id, ends, facts)
+			t.placeGrid(id, &g)
 		}
 	}
-	for i := range facts {
-		f := &facts[i]
+	for k := range g.facts {
+		f := &g.facts[k]
 		if f.set == 0 {
 			continue
 		}
-		ax := &t.nodes[i]
+		ax := &t.nodes[lo+int32(k)]
 		for _, e := range [...]struct {
 			name string
 			bit  uint8
@@ -154,19 +176,20 @@ func (t *AXTree) passGrid() {
 	}
 }
 
-// subtreeEnds gives, per node, the index just past its subtree.
-func (t *AXTree) subtreeEnds() []int32 {
-	ends := make([]int32, len(t.nodes))
+// subtreeEnds gives, per node from lo up to hi, the index just past its
+// subtree (never beyond hi).
+func (t *AXTree) subtreeEnds(lo, hi int32) []int32 {
+	ends := make([]int32, hi-lo)
 	var open []int32
-	for i := range t.nodes {
+	for i := lo; i < hi; i++ {
 		for len(open) > 0 && t.nodes[open[len(open)-1]].depth >= t.nodes[i].depth {
-			ends[open[len(open)-1]] = int32(i)
+			ends[open[len(open)-1]-lo] = i
 			open = open[:len(open)-1]
 		}
-		open = append(open, int32(i))
+		open = append(open, i)
 	}
 	for _, o := range open {
-		ends[o] = int32(len(t.nodes))
+		ends[o-lo] = hi
 	}
 	return ends
 }
@@ -181,16 +204,16 @@ type gridRow struct {
 // placeGrid numbers the rows of one grid in table order, places its cells in
 // slots the way the table processing model does and states what the author
 // did not.
-func (t *AXTree) placeGrid(id int32, ends []int32, facts []gridFact) {
+func (t *AXTree) placeGrid(id int32, g *gridCtx) {
 	var rows []*gridRow
 	var openRows, openGroups []int32
 	cells := 0
-	for j := id + 1; j < ends[id]; j++ {
+	for j := id + 1; j < g.end(id); j++ {
 		n := &t.nodes[j]
-		for len(openRows) > 0 && ends[openRows[len(openRows)-1]] <= j {
+		for len(openRows) > 0 && g.end(openRows[len(openRows)-1]) <= j {
 			openRows = openRows[:len(openRows)-1]
 		}
-		for len(openGroups) > 0 && ends[openGroups[len(openGroups)-1]] <= j {
+		for len(openGroups) > 0 && g.end(openGroups[len(openGroups)-1]) <= j {
 			openGroups = openGroups[:len(openGroups)-1]
 		}
 		if n.kind != kElement || n.ignored {
@@ -198,7 +221,7 @@ func (t *AXTree) placeGrid(id int32, ends []int32, facts []gridFact) {
 		}
 		switch {
 		case isGridRole(n.role):
-			j = ends[j] - 1 // a nested grid's parts are its own
+			j = g.end(j) - 1 // a nested grid's parts are its own
 		case n.role == "rowgroup":
 			openGroups = append(openGroups, j)
 		case n.role == "row":
@@ -237,8 +260,8 @@ func (t *AXTree) placeGrid(id int32, ends []int32, facts []gridFact) {
 	}
 
 	set := func(i int32, bit uint8, p *int32, v int) {
-		if facts[i].set&bit == 0 {
-			facts[i].set |= bit
+		if g.fact(i).set&bit == 0 {
+			g.fact(i).set |= bit
 			*p = int32(v)
 		}
 	}
@@ -247,17 +270,17 @@ func (t *AXTree) placeGrid(id int32, ends []int32, facts []gridFact) {
 	work, cols := 0, 0
 	rowOff := 0
 	for p, r := range rows {
-		f := &facts[r.id]
+		f := g.fact(r.id)
 		if f.set&gfRI != 0 {
 			rowOff = int(f.ri) - 1 - p
 		} else {
 			set(r.id, gfRI, &f.ri, p+1+rowOff)
 		}
-		ri := int(facts[r.id].ri)
+		ri := int(g.fact(r.id).ri)
 		colOff := 0
 		c := 0
 		for _, cid := range r.cells {
-			cf := &facts[cid]
+			cf := g.fact(cid)
 			cn := t.doc.NodeAt(int(t.nodes[cid].dom))
 			native := cn.Is("td") || cn.Is("th")
 			cs, rs := 1, 1
@@ -324,7 +347,7 @@ func (t *AXTree) placeGrid(id int32, ends []int32, facts []gridFact) {
 			}
 		}
 	}
-	gf := &facts[id]
+	gf := g.fact(id)
 	set(id, gfRC, &gf.rc, len(rows))
 	set(id, gfCC, &gf.cc, cols)
 }

@@ -124,3 +124,54 @@ func BenchmarkTreeFresh(b *testing.B) {
 		}
 	}
 }
+
+// tablePage is a table of rows rows of three cells under a caption.
+func tablePage(rows int) string {
+	var b strings.Builder
+	b.WriteString(`<!doctype html><title>t</title><table id=t><caption>Rows</caption><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead><tbody id=tb>`)
+	for i := 0; i < rows; i++ {
+		fmt.Fprintf(&b, `<tr id=r%d><td>%d</td><td>x</td><td><a href="/%d">go</a></td></tr>`, i, i, i)
+	}
+	b.WriteString(`</tbody></table>`)
+	return b.String()
+}
+
+// BenchmarkUpdateTableRowInsert times a row added in the middle of a table of
+// 1,500 rows, and the row removed again: the edit, the restyle and the tree
+// update.
+func BenchmarkUpdateTableRowInsert(b *testing.B) {
+	doc, err := onehtml.ParseBytes([]byte(tablePage(1500)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	tree, err := Tree(doc)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	patched := 0
+	for b.Loop() {
+		nd, cs, err := doc.Apply(onehtml.InsertHTMLBefore(benchID(b, doc, "r700"), `<tr id=nr><td>n</td><td>y</td><td>z</td></tr>`))
+		if err != nil {
+			b.Fatal(err)
+		}
+		tree, err = tree.Update(cs, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if tree.UpdateInfo().Incremental {
+			patched++
+		}
+		doc = nd
+		nd, cs, err = doc.Apply(onehtml.RemoveNode(benchID(b, doc, "nr")))
+		if err != nil {
+			b.Fatal(err)
+		}
+		tree, err = tree.Update(cs, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		doc = nd
+	}
+	b.ReportMetric(float64(patched)/float64(b.N), "patched/op")
+}

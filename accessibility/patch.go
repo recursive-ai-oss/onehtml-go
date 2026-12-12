@@ -27,12 +27,13 @@ aria-invalid aria-required aria-readonly aria-disabled aria-haspopup aria-keysho
 aria-placeholder aria-live aria-atomic aria-relevant aria-busy aria-valuenow aria-valuemin aria-valuemax aria-valuetext
 aria-hidden aria-modal aria-orientation aria-autocomplete aria-multiline
 title alt placeholder href src id for class style name value disabled readonly required min max step tabindex hidden
-inert role lang target rel download width height autofocus`)
+inert role lang target rel download width height autofocus
+colspan rowspan scope headers abbr aria-rowindex aria-colindex aria-rowcount aria-colcount aria-rowspan aria-colspan aria-sort`)
 
 // patchDeclineElements are elements whose structure or state other nodes read
-// beyond what the patch follows (tables, disclosure widgets, form groups,
-// option lists, captions, frames and media).
-var patchDeclineElements = setOf(`table thead tbody tfoot tr td th caption colgroup col details summary dialog fieldset
+// beyond what the patch follows (disclosure widgets, form groups, option
+// lists, captions of figures, frames and media).
+var patchDeclineElements = setOf(`details summary dialog fieldset
 legend select option optgroup datalist figure figcaption slot template iframe frame frameset object embed audio video
 canvas map area title`)
 
@@ -40,8 +41,7 @@ canvas map area title`)
 // contents (sets, grids, trees, menus, groups), so an edit around one is
 // not patched.
 var patchDeclineRoles = setOf(`listbox option combobox tab tablist tabpanel tree treeitem menu menubar menuitem
-menuitemcheckbox menuitemradio radiogroup radio grid treegrid table row rowgroup cell gridcell columnheader rowheader
-group toolbar`)
+menuitemcheckbox menuitemradio radiogroup radio treegrid group toolbar`)
 
 // A patchTrace says which nodes a patch recomputed, as DOM node indexes, so
 // that change records can be made from them alone.
@@ -65,6 +65,7 @@ type patchPlan struct {
 	texts      map[int32]struct{}
 	structural map[int32]struct{} // elements whose children changed
 	regions    map[int32]struct{} // blocks whose inline text may read a changed neighbour
+	gridDirty  map[int32]struct{} // elements whose place in a table, grid or row may have changed
 	seeds      []int32
 	items      []int32 // set items whose position or set size was worked out again
 
@@ -123,7 +124,7 @@ func (t *AXTree) patch(cs *onehtml.ChangeSet, ns *onehtml.Styles) (*AXTree, *pat
 	p := &patchPlan{
 		old: t, doc: cs.New, cs: cs,
 		elems: map[int32]struct{}{}, added: map[int32]struct{}{}, texts: map[int32]struct{}{},
-		structural: map[int32]struct{}{}, regions: map[int32]struct{}{},
+		structural: map[int32]struct{}{}, regions: map[int32]struct{}{}, gridDirty: map[int32]struct{}{},
 	}
 	p.nt = t.skeleton(cs.New, ns)
 	// The scan reads styles of the old tree, which fill in on demand.
@@ -239,6 +240,7 @@ func (p *patchPlan) scan(reach onehtml.StyleReach) {
 		case ch.Has(onehtml.ChangeRemoved):
 			par := n.Parent() // of the old snapshot
 			p.structural[int32(par.Index())] = struct{}{}
+			p.gridDirty[int32(par.Index())] = struct{}{}
 			p.seed(int32(par.Index()))
 			if n.Kind() == onehtml.TextNode || n.IsElement() {
 				p.removeSubtree(n)
@@ -246,11 +248,13 @@ func (p *patchPlan) scan(reach onehtml.StyleReach) {
 		case ch.Has(onehtml.ChangeAdded):
 			par := n.Parent()
 			p.structural[int32(par.Index())] = struct{}{}
+			p.gridDirty[int32(par.Index())] = struct{}{}
 			p.seed(int32(par.Index()))
 			p.addSubtree(n)
 		default:
 			if ch.Has(onehtml.ChangeChildren) && n.IsElement() {
 				p.structural[int32(n.Index())] = struct{}{}
+				p.gridDirty[int32(n.Index())] = struct{}{}
 				p.seed(int32(n.Index()))
 			}
 			if ch.Has(onehtml.ChangeText) && n.Kind() == onehtml.TextNode {
@@ -259,6 +263,17 @@ func (p *patchPlan) scan(reach onehtml.StyleReach) {
 			}
 			if ch.Has(onehtml.ChangeAttributes) {
 				p.attributes(n, ch)
+			}
+		}
+	}
+	// A th is a column or a row header by what its row holds, so a row whose
+	// cells changed reads its headers again.
+	for e := range p.structural {
+		if n := D.NodeAt(int(e)); n.IsElement() && n.Is("tr") {
+			for c := n.FirstChild(); c.Valid(); c = c.NextSibling() {
+				if c.Is("th") {
+					p.seed(int32(c.Index()))
+				}
 			}
 		}
 	}
@@ -456,6 +471,9 @@ func (p *patchPlan) attributes(n onehtml.Node, ch onehtml.Change) {
 			p.decline("the attribute " + name + " changed")
 			return
 		}
+		if gridAttrNames[name] {
+			p.gridDirty[int32(n.Index())] = struct{}{}
+		}
 		switch name {
 		case "id":
 			if a.HadOld && a.Old != "" {
@@ -616,3 +634,7 @@ func (p *patchPlan) idsOf(idx int32) []string {
 	}
 	return out
 }
+
+// gridAttrNames are the attributes that decide where a cell or row sits in
+// its table.
+var gridAttrNames = setOf(`colspan rowspan aria-rowindex aria-colindex aria-rowcount aria-colcount aria-rowspan aria-colspan`)

@@ -37,8 +37,9 @@ const patchPage = `<!doctype html><html lang=en><head><title>Page</title><style>
 <article><h3>Two</h3><p>more</p></article>
 <ol id=ol><li id=i1>one</li><li>two</li><li>three <span>x</span></li></ol>
 <ul id=ul2><li>x</li><li><a href="#">y</a></li></ul>
-<table id=t><thead><tr><th>H1</th><th>H2</th></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody></table>
-<div role=grid><div role=row><div role=gridcell>g</div></div></div>
+<table id=t><caption>Cap</caption><thead><tr id=hr><th>H1</th><th scope=col>H2</th></tr></thead><tbody id=tb><tr id=r1><td>a</td><td colspan=2>b</td></tr><tr id=r2><th>rh</th><td rowspan=2>c</td><td>d</td></tr><tr id=r3><td>e</td><td>f</td></tr></tbody><tfoot><tr><td>tot</td><td aria-colindex=4>x</td></tr></tfoot></table>
+<table id=t2><tr><td>one</td></tr><tr><td><table id=t3><tr><td>n1</td><td>n2</td></tr></table></td></tr></table>
+<div role=grid id=g1 aria-rowcount=40><div role=row aria-rowindex=7 id=gr1><div role=gridcell>g</div><div role=columnheader>h</div></div><div role=rowgroup><div role=row><div role=gridcell aria-colspan=2>w</div></div></div></div>
 <select id=s><option>a<option>b</select>
 <details><summary>Sum</summary>body</details>
 <div id=box>text <span id=sp>inline</span> text <i>it</i>
@@ -135,7 +136,8 @@ func changesText(c *Changes) string {
 }
 
 type patchRand struct {
-	r *rand.Rand
+	r    *rand.Rand
+	only func(onehtml.Node) bool // when set, the elements edits may target
 }
 
 func (p patchRand) pick(l []string) string { return l[p.r.Intn(len(l))] }
@@ -143,12 +145,15 @@ func (p patchRand) pick(l []string) string { return l[p.r.Intn(len(l))] }
 var (
 	patchAttrNames = []string{"aria-label", "aria-labelledby", "aria-describedby", "title", "alt", "for", "id", "class", "style", "hidden",
 		"role", "tabindex", "lang", "aria-hidden", "aria-owns", "contenteditable", "data-x", "value", "type", "name", "href", "disabled",
-		"aria-expanded", "aria-level", "aria-posinset", "aria-live", "placeholder", "aria-controls", "inert", "aria-checked", "open"}
-	patchIDs     = []string{"n1", "n2", "n3", "n4", "l1", "l2", "d1", "h1", "p1", "lb", "lk", "box", "sp", "f", "a1", "ol", "nw", "zz", "b1", "c1", "nav", "i1"}
+		"aria-expanded", "aria-level", "aria-posinset", "aria-live", "placeholder", "aria-controls", "inert", "aria-checked", "open",
+		"colspan", "rowspan", "scope", "headers", "aria-rowindex", "aria-colindex", "aria-colspan", "aria-rowspan", "aria-rowcount", "aria-colcount", "aria-sort"}
+	patchIDs     = []string{"n1", "n2", "n3", "n4", "l1", "l2", "d1", "h1", "p1", "lb", "lk", "box", "sp", "f", "a1", "ol", "nw", "zz", "b1", "c1", "nav", "i1", "t", "t2", "tb", "r1", "r2", "r3", "hr", "g1", "gr1"}
 	patchClasses = []string{"hide", "vis", "blk", "inl", "up", "flex", "pos", "", "hide up", "x"}
 	patchSnips   = []string{"<li>new item</li>", `<li id=nw>New <a href="#n">x</a></li>`, "<p>para <b>b</b></p>", "<span>s</span>", "text ", " ",
 		`<label for=n1>L2</label>`, "<input id=n9>", "<b>bold</b>", "<br>", "<h4>head</h4>", `<div role=row><div role=cell>c</div></div>`,
-		"<tr><td>c</td></tr>", `<a href="/z" id=zz>zed</a>`, "<ul><li>a</li><li>b</li></ul>", `<span id=l1>dup</span>`, "<div hidden>h</div>",
+		"<tr><td>c</td></tr>", "<tr><th>h</th><td>c</td><td colspan=2>w</td></tr>", "<td>cell</td>", "<th scope=row>rh</th>", "<caption>cap</caption>",
+		"<tbody><tr><td>t</td></tr></tbody>", `<table><tr><td>in</td></tr></table>`, `<div role=cell>dc</div>`, `<div role=row aria-rowindex=3><div role=gridcell>x</div></div>`,
+		`<a href="/z" id=zz>zed</a>`, "<ul><li>a</li><li>b</li></ul>", `<span id=l1>dup</span>`, "<div hidden>h</div>",
 		`<section aria-label=S><p>in</p></section>`}
 	patchTexts = []string{"changed", "", " ", "  two  words ", "x", "Hello world", "a\nb"}
 )
@@ -170,9 +175,11 @@ func (p patchRand) randomEdit(doc *onehtml.Document) (edits []onehtml.Edit, move
 					continue
 				}
 			}
-			els = append(els, n)
+			if p.only == nil || p.only(n) {
+				els = append(els, n)
+			}
 		}
-		if n.Kind() == onehtml.TextNode {
+		if n.Kind() == onehtml.TextNode && (p.only == nil || p.only(n.Parent())) {
 			texts = append(texts, n)
 		}
 	}
@@ -200,8 +207,10 @@ func (p patchRand) randomEdit(doc *onehtml.Document) (edits []onehtml.Edit, move
 			val = p.pick([]string{"text", "checkbox", "radio", "password", "button"})
 		case "tabindex":
 			val = p.pick([]string{"0", "-1", "3"})
-		case "aria-level", "aria-posinset":
-			val = p.pick([]string{"1", "2", "5"})
+		case "aria-level", "aria-posinset", "colspan", "rowspan", "aria-rowindex", "aria-colindex", "aria-colspan", "aria-rowspan", "aria-rowcount", "aria-colcount":
+			val = p.pick([]string{"1", "2", "5", "0", "-1", "x"})
+		case "scope":
+			val = p.pick([]string{"row", "col", "rowgroup", ""})
 		default:
 			val = p.pick([]string{"", "x", "true", "false", "Some label", "other words", "polite"})
 		}
@@ -249,11 +258,40 @@ func TestPatchedEqualsFresh(t *testing.T) {
 	if testing.Short() {
 		seeds, steps = 40, 8
 	}
+	runPatchSeeds(t, patchPage, nil, seeds, steps)
+}
+
+// TestPatchedTablesEqualFresh aims the same edits at the tables and grids of
+// the page, so rows, cells and their placing attributes come and go often.
+func TestPatchedTablesEqualFresh(t *testing.T) {
+	seeds, steps := 300, 12
+	if testing.Short() {
+		seeds, steps = 60, 8
+	}
+	inGrid := func(n onehtml.Node) bool {
+		for a := n; a.IsElement(); a = a.Parent() {
+			if a.Is("table") || a.Is("tr") || a.Is("td") || a.Is("th") || a.Is("tbody") || a.Is("thead") || a.Is("tfoot") || a.Is("caption") {
+				return true
+			}
+			if r, ok := a.Get("role"); ok && (r == "grid" || r == "row" || r == "gridcell" || r == "rowgroup" || r == "columnheader") {
+				return true
+			}
+		}
+		return false
+	}
+	patched := runPatchSeeds(t, patchPage, inGrid, seeds, steps)
+	if patched < seeds*steps/4 {
+		t.Errorf("only %d table edits were patched", patched)
+	}
+}
+
+// runPatchSeeds is the body of those tests: it returns how many updates were patched.
+func runPatchSeeds(t *testing.T, page string, only func(onehtml.Node) bool, seeds, steps int) int {
 	patched, declined := 0, 0
 	reasons := map[string]int{}
 	for seed := 0; seed < seeds; seed++ {
-		p := patchRand{rand.New(rand.NewSource(int64(seed)))}
-		doc, err := onehtml.ParseBytes([]byte(patchPage))
+		p := patchRand{r: rand.New(rand.NewSource(int64(seed))), only: only}
+		doc, err := onehtml.ParseBytes([]byte(page))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -321,6 +359,7 @@ func TestPatchedEqualsFresh(t *testing.T) {
 	if patched < declined/4 {
 		t.Errorf("the patch ran for only %d of %d updates", patched, patched+declined)
 	}
+	return patched
 }
 
 func csText(cs *onehtml.ChangeSet) string {

@@ -541,7 +541,7 @@ func (ds *dirtySet) structure(doc *Document, id, p int32) {
 	}
 	if s.nth.on {
 		for c := d.nodes[p].first; c >= 0; c = d.nodes[c].next {
-			if d.nodes[c].kind == ElementNode {
+			if s.nth.reads(d, c) {
 				ds.mark(c, s.nth.sub)
 			}
 		}
@@ -561,11 +561,13 @@ func (ds *dirtySet) structure(doc *Document, id, p int32) {
 			}
 		}
 		for _, x := range []int32{first, elemNext0(d, first), last, elemPrev0(d, last), prevN, nextN} {
-			ds.mark(x, s.firstEnd.sub)
+			if s.firstEnd.reads(d, x) {
+				ds.mark(x, s.firstEnd.sub)
+			}
 		}
 		if s.firstEnd.sib {
 			for c := d.nodes[p].first; c >= 0; c = d.nodes[c].next {
-				if d.nodes[c].kind == ElementNode {
+				if s.firstEnd.reads(d, c) {
 					ds.mark(c, s.firstEnd.sub)
 				}
 			}

@@ -187,7 +187,8 @@ func (p *patchPlan) apply() *patchTrace {
 	}
 
 	// Nodes of the elements read again keep their place and children.
-	var dirtyNodes []int32 // tree ids, in the old numbering
+	var dirtyNodes []int32             // tree ids, in the old numbering
+	keepGrid := map[int32][]Property{} // table facts of the nodes read again, by DOM index
 	for _, e := range existing {
 		id := old.byDOM[e]
 		if id < 0 {
@@ -201,6 +202,9 @@ func (p *patchPlan) apply() *patchTrace {
 			return nil
 		}
 		o.reasons = ax.reasons
+		if g := gridProps(o.props); g != nil {
+			keepGrid[old.nodes[id].dom] = g
+		}
 		o.name, o.desc, o.value, o.hasVal, o.props, o.nameSrc = "", "", "", false, nil, nameResult{}
 		dirtyNodes = append(dirtyNodes, id)
 	}
@@ -279,6 +283,7 @@ func (p *patchPlan) apply() *patchTrace {
 	for _, id := range fresh {
 		nt.detailsOf(int(id))
 	}
+	p.regrid(keepGrid)
 	return p.trace(structural)
 }
 
@@ -418,4 +423,116 @@ func (p *patchPlan) trace(structural map[int32]struct{}) *patchTrace {
 	}
 	slices.Sort(tr.examined)
 	return &tr
+}
+
+// gridProps lists the row and column facts among props, nil when none.
+func gridProps(props []Property) []Property {
+	var out []Property
+	for _, pr := range props {
+		if gridPropNames[pr.Name] {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// subtreeEnd gives the index just past the subtree of node id.
+func (t *AXTree) subtreeEnd(id int32) int32 {
+	j := id + 1
+	for int(j) < len(t.nodes) && t.nodes[j].depth > t.nodes[id].depth {
+		j++
+	}
+	return j
+}
+
+// regrid works out again the row and column facts of the tables an edit
+// reached: the nearest table, grid or tree grid around each element whose
+// children or whose placing attributes changed, and the tables of added
+// subtrees. Every node of those tables gets its facts anew; the nodes read
+// again elsewhere get back the facts they had. keep holds those, by DOM index.
+func (p *patchPlan) regrid(keep map[int32][]Property) {
+	nt := p.nt
+	type span struct{ lo, hi int32 }
+	var spans []span
+	for dom := range p.gridDirty {
+		if int(dom) >= len(nt.byDOM) {
+			continue
+		}
+		for c := nt.byDOM[dom]; c >= 0; c = nt.nodes[c].parent {
+			if nt.nodes[c].kind == kElement && isGridRole(nt.nodes[c].role) {
+				spans = append(spans, span{c, nt.subtreeEnd(c)})
+				break
+			}
+		}
+	}
+	for _, r := range p.addedRoots {
+		if id := nt.byDOM[r]; id >= 0 {
+			spans = append(spans, span{id, nt.subtreeEnd(id)})
+		}
+	}
+	slices.SortFunc(spans, func(a, b span) int { return int(a.lo) - int(b.lo) })
+	covered := func(id int32) bool {
+		for _, s := range spans {
+			if id >= s.lo && id < s.hi {
+				return true
+			}
+		}
+		return false
+	}
+	// Nodes read again outside every span keep their facts.
+	if len(spans) > 0 || len(keep) > 0 {
+		for dom, g := range keep {
+			id := nt.byDOM[dom]
+			if id < 0 || len(spans) > 0 && covered(id) {
+				continue
+			}
+			nt.nodes[id].props = append(nt.nodes[id].props, g...)
+		}
+	}
+	last := int32(-1)
+	for _, s := range spans {
+		if s.hi <= last {
+			continue
+		}
+		before := make([][]Property, s.hi-s.lo)
+		for k := s.lo; k < s.hi; k++ {
+			n := &nt.nodes[k]
+			n.props, before[k-s.lo] = splitGrid(n.props)
+		}
+		nt.passGridRange(s.lo, s.hi)
+		for k := s.lo; k < s.hi; k++ {
+			n := &nt.nodes[k]
+			if n.dom < 0 {
+				continue
+			}
+			if _, isNew := p.added[n.dom]; isNew {
+				continue
+			}
+			if _, after := splitGrid(n.props); !slices.Equal(after, before[k-s.lo]) {
+				p.items = append(p.items, n.dom)
+			}
+		}
+		last = s.hi
+	}
+}
+
+// splitGrid separates the row and column facts, which a build writes last,
+// from the other properties. The first result has no spare capacity, so a
+// later append does not write over the slice it came from.
+func splitGrid(props []Property) (rest, grid []Property) {
+	i := slices.IndexFunc(props, func(pr Property) bool { return gridPropNames[pr.Name] })
+	if i < 0 {
+		return props, nil
+	}
+	if !slices.ContainsFunc(props[i:], func(pr Property) bool { return !gridPropNames[pr.Name] }) {
+		return props[:i:i], props[i:]
+	}
+	for _, pr := range props {
+		if gridPropNames[pr.Name] {
+			grid = append(grid, pr)
+		} else {
+			rest = append(rest, pr)
+		}
+	}
+	return rest, grid
 }
