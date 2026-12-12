@@ -35,50 +35,69 @@ func (t *AXTree) passNodes() {
 	root := t.doc.Root()
 	t.nodes = append(t.nodes, axNode{dom: int32(root.Index()), kind: kDocument, role: "RootWebArea", parent: -1})
 	t.byDOM[root.Index()] = 0
+	t.grow([]nodeFrame{{0, t.kidsOf(root), 0}})
+	// Depth in tree order.
+	for i := range t.nodes {
+		if p := t.nodes[i].parent; p >= 0 {
+			t.nodes[i].depth = t.nodes[p].depth + 1
+		}
+	}
+}
 
-	type kid struct {
-		n   onehtml.Node
-		gen byte // 0 for a DOM node; 'm' marker, 'b' before, 'a' after
-		box genBox
-	}
-	type frame struct {
-		ax   int32
-		kids []kid
-		i    int
-	}
-	kidsOf := func(n onehtml.Node) []kid {
-		if n.Kind() == onehtml.DocumentNode {
-			var out []kid
-			for c := range flatKids(n) {
-				if c.IsElement() {
-					out = append(out, kid{n: c})
-				}
-			}
-			return out
-		}
-		var out []kid
-		var after []kid
-		if t.facts != nil {
-			for _, g := range t.facts.gen[int32(n.Index())] {
-				if g.layout < 0 {
-					continue
-				}
-				switch g.typ {
-				case "marker":
-					out = append([]kid{{n: n, gen: 'm', box: g}}, out...)
-				case "before":
-					out = append(out, kid{n: n, gen: 'b', box: g})
-				case "after":
-					after = append(after, kid{n: n, gen: 'a', box: g})
-				}
+// A nodeKid is one child still to be made into a node: a DOM node, or the
+// box a browser generates from layout (gen is 'm' for a marker, 'b' for
+// before, 'a' for after).
+type nodeKid struct {
+	n   onehtml.Node
+	gen byte
+	box genBox
+}
+
+// A nodeFrame is the children of a tree node that are still to be made.
+type nodeFrame struct {
+	ax   int32
+	kids []nodeKid
+	i    int
+}
+
+// kidsOf lists what becomes of n's children: the generated boxes and the DOM
+// children the names read.
+func (t *AXTree) kidsOf(n onehtml.Node) []nodeKid {
+	if n.Kind() == onehtml.DocumentNode {
+		var out []nodeKid
+		for c := range flatKids(n) {
+			if c.IsElement() {
+				out = append(out, nodeKid{n: c})
 			}
 		}
-		for _, c := range t.childrenForName(n) {
-			out = append(out, kid{n: c})
-		}
-		return append(out, after...)
+		return out
 	}
-	stack := []frame{{0, kidsOf(root), 0}}
+	var out []nodeKid
+	var after []nodeKid
+	if t.facts != nil {
+		for _, g := range t.facts.gen[int32(n.Index())] {
+			if g.layout < 0 {
+				continue
+			}
+			switch g.typ {
+			case "marker":
+				out = append([]nodeKid{{n: n, gen: 'm', box: g}}, out...)
+			case "before":
+				out = append(out, nodeKid{n: n, gen: 'b', box: g})
+			case "after":
+				after = append(after, nodeKid{n: n, gen: 'a', box: g})
+			}
+		}
+	}
+	for _, c := range t.childrenForName(n) {
+		out = append(out, nodeKid{n: c})
+	}
+	return append(out, after...)
+}
+
+// grow makes the nodes of the frames' children and of everything below them,
+// in tree order, without recursion.
+func (t *AXTree) grow(stack []nodeFrame) {
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]
 		if f.i >= len(f.kids) {
@@ -109,19 +128,13 @@ func (t *AXTree) passNodes() {
 			}
 			if !keep {
 				// Left out: its children belong to the nearest ancestor with a node.
-				stack = append(stack, frame{parent, kidsOf(c), 0})
+				stack = append(stack, nodeFrame{parent, t.kidsOf(c), 0})
 				continue
 			}
 			if t.facts != nil && t.roles[c.Index()].role == "combobox" && c.Is("select") && t.facts.has(c.Index()) {
 				id = t.link(id, axNode{dom: -1, kind: kGenerated, role: "MenuListPopup"})
 			}
-			stack = append(stack, frame{id, kidsOf(c), 0})
-		}
-	}
-	// Depth in tree order.
-	for i := range t.nodes {
-		if p := t.nodes[i].parent; p >= 0 {
-			t.nodes[i].depth = t.nodes[p].depth + 1
+			stack = append(stack, nodeFrame{id, t.kidsOf(c), 0})
 		}
 	}
 }
@@ -136,8 +149,7 @@ func (t *AXTree) link(parent int32, n axNode) int32 {
 
 func (t *AXTree) addElement(parent int32, n onehtml.Node) (int32, bool) {
 	ri := t.roles[n.Index()]
-	ax := axNode{dom: int32(n.Index()), kind: kElement, role: computedRoleName(ri.role), chrome: ri.chrome}
-	ax.reasons = t.ignoredReasons(n, ri)
+	ax := t.baseElement(n, ri)
 	if t.facts != nil && (len(ax.reasons) == 0 || ax.reasons[0] == "uninteresting" && ri.role == "generic") {
 		if ig, none := t.pruneGeneric(n, ri); none {
 			return parent, false
@@ -147,13 +159,26 @@ func (t *AXTree) addElement(parent int32, n onehtml.Node) (int32, bool) {
 			ax.reasons = nil
 		}
 	}
+	t.finishElement(&ax)
+	id := t.link(parent, ax)
+	t.byDOM[n.Index()] = id
+	return id, true
+}
+
+// baseElement is the node of an element before the reasons are final: its
+// role and why it might be ignored.
+func (t *AXTree) baseElement(n onehtml.Node, ri roleInfo) axNode {
+	ax := axNode{dom: int32(n.Index()), kind: kElement, role: computedRoleName(ri.role), chrome: ri.chrome}
+	ax.reasons = t.ignoredReasons(n, ri)
+	return ax
+}
+
+// finishElement settles whether the node is ignored from its reasons.
+func (t *AXTree) finishElement(ax *axNode) {
 	ax.ignored = len(ax.reasons) > 0
 	if ax.ignored && ax.role == "" {
 		ax.role = "none"
 	}
-	id := t.link(parent, ax)
-	t.byDOM[n.Index()] = id
-	return id, true
 }
 
 // ignoredReasons gives why an element's node is ignored, in Chrome's order of
@@ -261,8 +286,17 @@ func (t *AXTree) isLabelForCheck(n onehtml.Node) bool {
 }
 
 func (t *AXTree) addText(parent int32, n onehtml.Node) {
+	if ax, ok := t.textNode(parent, n); ok {
+		id := t.link(parent, ax)
+		t.byDOM[n.Index()] = id
+	}
+}
+
+// textNode makes the node of a text, and reports false when Chrome keeps no
+// node for it. parent is the tree node of the text's parent.
+func (t *AXTree) textNode(parent int32, n onehtml.Node) (axNode, bool) {
 	if t.hid[n.Index()]&hDisplay != 0 {
-		return
+		return axNode{}, false
 	}
 	pn := t.doc.NodeAt(int(t.nodes[parent].dom))
 	txt := t.transformed(n)
@@ -273,19 +307,19 @@ func (t *AXTree) addText(parent int32, n onehtml.Node) {
 		prev, next := prevOf(n), nextOf(n)
 		if !(v.textBoxed(v.lay[n.Index()]) && prev.IsElement() && next.IsElement() &&
 			v.style(prev.Index(), "display") == "inline" && v.style(next.Index(), "display") == "inline") {
-			return
+			return axNode{}, false
 		}
 	} else if ws {
 		// White space alone is kept, ignored, only between inline neighbours.
 		if !pn.IsElement() || t.displayOf(pn) != "inline" {
-			return
+			return axNode{}, false
 		}
 	}
 	txt = collapseKeepEdges(txt)
 	if !ws {
 		txt = t.trimBlockEdges(n, txt)
 		if txt == "" {
-			return
+			return axNode{}, false
 		}
 	} else {
 		txt = " "
@@ -305,8 +339,7 @@ func (t *AXTree) addText(parent int32, n onehtml.Node) {
 		ax.reasons = []string{"uninteresting"}
 	}
 	ax.ignored = len(ax.reasons) > 0
-	id := t.link(parent, ax)
-	t.byDOM[n.Index()] = id
+	return ax, true
 }
 
 // collapseKeepEdges collapses runs of white space to one space but keeps a

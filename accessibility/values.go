@@ -226,7 +226,7 @@ func (t *AXTree) transformText(n onehtml.Node, s string) string {
 
 // passSets computes position in set and set size (Core-AAM 5.4; profile:
 // set-position).
-func (t *AXTree) passSets() {
+func (t *AXTree) passSets(lo, hi int) {
 	type key struct {
 		cont   int32
 		family string
@@ -234,9 +234,9 @@ func (t *AXTree) passSets() {
 	}
 	type counter struct{ n int }
 	counts := map[key]*counter{}
-	order := make([]*counter, len(t.nodes))
-	pos := make([]int, len(t.nodes))
-	for i := range t.nodes {
+	order := make([]*counter, hi-lo)
+	pos := make([]int, hi-lo)
+	for i := lo; i < hi; i++ {
 		ax := &t.nodes[i]
 		if ax.kind != kElement || ax.ignored || !setItemRoles[ax.role] {
 			continue
@@ -279,21 +279,22 @@ func (t *AXTree) passSets() {
 			counts[k] = c
 		}
 		c.n++
-		order[i] = c
-		pos[i] = c.n
+		order[i-lo] = c
+		pos[i-lo] = c.n
 		if v, ok := n.Get("aria-posinset"); ok {
 			if p, ok := parseInt(v); ok && p >= 1 {
-				pos[i] = p
+				pos[i-lo] = p
 				c.n = p
 			}
 		}
 	}
-	for i, c := range order {
+	for j, c := range order {
 		if c == nil {
 			continue
 		}
+		i := j + lo
 		ax := &t.nodes[i]
-		ax.pos = int32(pos[i])
+		ax.pos = int32(pos[j])
 		ax.size = int32(c.n)
 		n := t.doc.NodeAt(int(ax.dom))
 		if v, ok := n.Get("aria-setsize"); ok {

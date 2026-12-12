@@ -114,6 +114,30 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 	return ns, nil
 }
 
+// StyleReach lists the elements of a snapshot whose styles a restyle may have
+// changed. It over-approximates: an element it names can have come out the
+// same.
+type StyleReach struct {
+	// Elements are elements whose own style, or whose pseudo-element styles,
+	// may differ; nothing is implied for the elements below them.
+	Elements []Node
+	// Subtrees are elements whose style, and that of everything below them,
+	// may differ. Subtrees that were added are included.
+	Subtrees []Node
+}
+
+// ReachSince reports what the restyle that made s from prev may have
+// changed. It answers false when s did not come from prev through
+// [Styles.Restyle], or when the restyle had to drop every style; then any
+// element may differ. The nodes belong to s's snapshot; subtrees removed by
+// the edit are not listed.
+func (s *Styles) ReachSince(prev *Styles) (StyleReach, bool) {
+	if !s.ok() || !prev.ok() || s.reachFrom == 0 || s.reachFrom != prev.serial {
+		return StyleReach{}, false
+	}
+	return s.reach, true
+}
+
 // carryStyles gives ns, the styles of the same or an edited snapshot, every
 // style of s except those of the elements dirty names, which are computed
 // again: those of whole subtrees when read, and those named one by one now,
@@ -122,9 +146,15 @@ func (s *Styles) carryStyles(ns *Styles, dirty *dirtySet) {
 	s.mu.Lock()
 	copy(ns.styles, s.styles)
 	s.mu.Unlock()
+	ns.reachFrom = s.serial
+	n := len(ns.doc.nodes)
+	var att map[int32]int32
 	// Everything an edit removed or placed anew starts over.
 	for _, id := range dirty.tree {
 		ns.dropSubtree(id)
+		if id >= 0 && int(id) < n && ns.doc.nodes[id].kind == ElementNode && isAttached(ns.doc, id, &att) {
+			ns.reach.Subtrees = append(ns.reach.Subtrees, Node{ns.doc, id})
+		}
 	}
 	// What recomputes to the very same style leaves its descendants alone,
 	// because the table hands out one style for one parent and one set of
@@ -137,6 +167,7 @@ func (s *Styles) carryStyles(ns *Styles, dirty *dirtySet) {
 	ns.mu.Lock()
 	defer ns.mu.Unlock()
 	for _, id := range own {
+		ns.reach.Elements = append(ns.reach.Elements, Node{ns.doc, id})
 		old := ns.styles[id]
 		if old == nil {
 			continue // never computed, or dropped with an ancestor: nothing below it is kept either
@@ -144,6 +175,7 @@ func (s *Styles) carryStyles(ns *Styles, dirty *dirtySet) {
 		ns.styles[id] = nil
 		if ns.get(id) != old {
 			ns.dropBelow(id)
+			ns.reach.Subtrees = append(ns.reach.Subtrees, Node{ns.doc, id})
 		}
 	}
 }

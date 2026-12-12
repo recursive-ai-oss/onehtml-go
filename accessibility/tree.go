@@ -172,6 +172,9 @@ type AXTree struct {
 	focus       focusInfo
 	diag        diagInfo
 	ownsIgnored []int32 // aria-owns owners with a reference not honoured
+	hasOwns     bool    // some element states aria-owns
+	dupIDs      bool    // some ID is carried by more than one element
+	ref         refState
 	baseOnce    sync.Once
 	base        string
 	update      UpdateInfo
@@ -310,6 +313,8 @@ func (t *AXTree) build() {
 			if id, ok := n.Get("id"); ok && id != "" {
 				if _, dup := t.ids[id]; !dup {
 					t.ids[id] = int32(n.Index())
+				} else {
+					t.dupIDs = true
 				}
 			}
 		}
@@ -327,56 +332,63 @@ func (t *AXTree) build() {
 func (t *AXTree) passHidden() {
 	root := t.doc.Root()
 	for n := nextNode(root, root, false); n.Valid(); n = nextNode(n, root, false) {
-		idx := n.Index()
-		p := parentOf(n)
-		var pb uint8
-		if p.Valid() && p.Index() != root.Index() {
-			pb = t.hid[p.Index()]
+		t.hideNode(n)
+	}
+}
+
+// hideNode computes the hidden status of one element or text node from its
+// parent's, which must be known already.
+func (t *AXTree) hideNode(n onehtml.Node) {
+	root := t.doc.Root()
+	idx := n.Index()
+	p := parentOf(n)
+	var pb uint8
+	if p.Valid() && p.Index() != root.Index() {
+		pb = t.hid[p.Index()]
+	}
+	switch n.Kind() {
+	case onehtml.TextNode:
+		t.hid[idx] = pb
+		if p.Is("details") && !p.Has("open") {
+			// Text inside a closed details is not rendered.
+			t.hid[idx] |= hDisplay
 		}
-		switch n.Kind() {
-		case onehtml.TextNode:
-			t.hid[idx] = pb
-			if p.Is("details") && !p.Has("open") {
-				// Text inside a closed details is not rendered.
-				t.hid[idx] |= hDisplay
-			}
-		case onehtml.ElementNode:
-			b := pb &^ hVis
-			cs := t.cstyle(n)
-			own := cs.Get("display") == "none"
-			if n.Is("template") || n.Is("noscript") {
-				own = true
-			}
-			if own && n.Is("area") && hasAncestor(n, "map") {
-				own = false
-			}
-			if p.Is("details") && !p.Has("open") && !t.isFirstSummary(n) {
-				own = true
-			}
-			if t.cvRoot[int32(p.Index())] {
-				own = true
-			}
-			if !own && t.noBox(n) {
-				own = true
-			}
-			if own {
-				b |= hDisplay
-			}
-			// content-visibility: hidden keeps the element and drops its contents.
-			if cs.Get("content-visibility") == "hidden" {
-				t.cvRoot[int32(idx)] = true
-			}
-			if v := cs.Get("visibility"); v == "hidden" || v == "collapse" {
-				b |= hVis
-			}
-			if v, ok := n.Get("aria-hidden"); ok && asciiLower(trimSpace(v)) == "true" {
-				b |= hAria
-			}
-			if n.Has("inert") {
-				b |= hInert
-			}
-			t.hid[idx] = b
+	case onehtml.ElementNode:
+		b := pb &^ hVis
+		cs := t.cstyle(n)
+		own := cs.Get("display") == "none"
+		if n.Is("template") || n.Is("noscript") {
+			own = true
 		}
+		if own && n.Is("area") && hasAncestor(n, "map") {
+			own = false
+		}
+		if p.Is("details") && !p.Has("open") && !t.isFirstSummary(n) {
+			own = true
+		}
+		if t.cvRoot[int32(p.Index())] {
+			own = true
+		}
+		if !own && t.noBox(n) {
+			own = true
+		}
+		if own {
+			b |= hDisplay
+		}
+		// content-visibility: hidden keeps the element and drops its contents.
+		if cs.Get("content-visibility") == "hidden" {
+			t.cvRoot[int32(idx)] = true
+		}
+		if v := cs.Get("visibility"); v == "hidden" || v == "collapse" {
+			b |= hVis
+		}
+		if v, ok := n.Get("aria-hidden"); ok && asciiLower(trimSpace(v)) == "true" {
+			b |= hAria
+		}
+		if n.Has("inert") {
+			b |= hInert
+		}
+		t.hid[idx] = b
 	}
 }
 
@@ -392,6 +404,7 @@ func (t *AXTree) passOwns() {
 		if !ok {
 			continue
 		}
+		t.hasOwns = true
 		idx := int32(n.Index())
 		if t.hid[idx]&(hDisplay|hAria|hInert) != 0 {
 			continue
@@ -498,11 +511,15 @@ func (t *AXTree) passRoles() {
 			}
 		}
 	}
+	t.roleNames(needName)
+}
+
+// roleNames decides again the roles of the elements that asked whether they
+// have a name, now that the roles of the others are known.
+func (t *AXTree) roleNames(needName []onehtml.Node) {
 	if len(needName) == 0 {
 		return
 	}
-	// The roles of other elements are known now; recompute the ones that
-	// asked whether they have a name.
 	for _, n := range needName {
 		var memo, have bool
 		named := func() bool {

@@ -1,0 +1,618 @@
+package accessibility
+
+import (
+	"maps"
+	"slices"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// An edit is patched into the tree when it stays inside what the patch can
+// follow; otherwise [AXTree.Update] builds the tree afresh, which is always
+// correct. Everything the patch does not carry over is computed again by the
+// code a full build uses, so a patched tree is the tree a build of the new
+// document gives.
+
+// maxPatchNodes bounds the elements and texts one patch computes again.
+const maxPatchNodes = 4096
+
+// patchAttrs are the attributes whose change the patch follows: each is read
+// by the element that states it, by the elements that name it by ID, and by
+// the elements that read its contents. Attributes that other elements read
+// from afar (role-defining ancestors, form and table structure, editing
+// hosts, set positions) are not here, and an edit to one is not patched.
+var patchAttrs = setOf(`aria-label aria-labelledby aria-describedby aria-description aria-details aria-errormessage
+aria-flowto aria-controls aria-activedescendant aria-expanded aria-pressed aria-checked aria-selected aria-current
+aria-invalid aria-required aria-readonly aria-disabled aria-haspopup aria-keyshortcuts aria-roledescription aria-level
+aria-placeholder aria-live aria-atomic aria-relevant aria-busy aria-valuenow aria-valuemin aria-valuemax aria-valuetext
+aria-hidden aria-modal aria-orientation aria-autocomplete aria-multiline
+title alt placeholder href src id for class style name value disabled readonly required min max step tabindex hidden
+inert role lang target rel download width height autofocus`)
+
+// patchDeclineElements are elements whose structure or state other nodes read
+// beyond what the patch follows (tables, disclosure widgets, form groups,
+// option lists, captions, frames and media).
+var patchDeclineElements = setOf(`table thead tbody tfoot tr td th caption colgroup col details summary dialog fieldset
+legend select option optgroup datalist figure figcaption slot template iframe frame frameset object embed audio video
+canvas map area title`)
+
+// patchDeclineRoles are roles whose members count each other or their
+// contents (sets, grids, trees, menus, groups), so an edit around one is
+// not patched.
+var patchDeclineRoles = setOf(`listbox option combobox tab tablist tabpanel tree treeitem menu menubar menuitem
+menuitemcheckbox menuitemradio radiogroup radio grid treegrid table row rowgroup cell gridcell columnheader rowheader
+group toolbar`)
+
+// A patchTrace says which nodes a patch recomputed, as DOM node indexes, so
+// that change records can be made from them alone.
+type patchTrace struct {
+	examined []int32 // DOM indexes of the nodes read again, made or dropped
+}
+
+// patchPlan is the work of one patch.
+type patchPlan struct {
+	old *AXTree
+	nt  *AXTree
+	doc *onehtml.Document
+	cs  *onehtml.ChangeSet
+
+	elems      map[int32]struct{} // existing elements read again
+	queue      []int32
+	added      map[int32]struct{} // every node of the added subtrees
+	addedRoots []int32
+	removed    []int32 // removed elements, old indexes
+	removedAll []int32 // removed elements and texts, old indexes
+	texts      map[int32]struct{}
+	structural map[int32]struct{} // elements whose children changed
+	regions    map[int32]struct{} // blocks whose inline text may read a changed neighbour
+	seeds      []int32
+	items      []int32 // set items whose position or set size was worked out again
+
+	idRemove   []idChange
+	idAdd      []idChange
+	refsTouch  bool
+	labelTouch bool
+	reason     string
+}
+
+type idChange struct {
+	id  string
+	idx int32
+}
+
+func (p *patchPlan) decline(reason string) {
+	if p.reason == "" {
+		p.reason = reason
+	}
+}
+
+// patchable checks what must hold of the old tree and the edit as a whole.
+func (t *AXTree) patchable(cs *onehtml.ChangeSet) string {
+	switch {
+	case t.facts != nil:
+		return "the tree was built with rendered facts"
+	case t.hasOwns:
+		return "the page has aria-owns"
+	case t.limitHit:
+		return "a work limit was reached"
+	case t.work > t.cfg.maxNameWork/4:
+		return "the names used much of the work limit"
+	case cs.Old.HasShadowRoots() || cs.New.HasShadowRoots():
+		return "the page has shadow trees"
+	case cs.Old.IsFragment():
+		return "the document is a fragment"
+	}
+	t.mu.Lock()
+	counters := t.counterText != nil
+	t.mu.Unlock()
+	if counters {
+		return "CSS counters took part in a name"
+	}
+	return ""
+}
+
+// patch makes the tree of cs.New from t, or says why it cannot.
+func (t *AXTree) patch(cs *onehtml.ChangeSet, ns *onehtml.Styles) (*AXTree, *patchTrace, string) {
+	if r := t.patchable(cs); r != "" {
+		return nil, nil, r
+	}
+	reach, ok := ns.ReachSince(t.styles)
+	if !ok {
+		return nil, nil, "the styles are not a restyle of the tree's, or the restyle dropped every style"
+	}
+	p := &patchPlan{
+		old: t, doc: cs.New, cs: cs,
+		elems: map[int32]struct{}{}, added: map[int32]struct{}{}, texts: map[int32]struct{}{},
+		structural: map[int32]struct{}{}, regions: map[int32]struct{}{},
+	}
+	p.nt = t.skeleton(cs.New, ns)
+	// The scan reads styles of the old tree, which fill in on demand.
+	t.mu.Lock()
+	if p.scan(reach); p.reason == "" {
+		p.closure()
+	}
+	t.mu.Unlock()
+	if p.reason != "" {
+		return nil, nil, p.reason
+	}
+	tr := p.apply()
+	if p.reason != "" {
+		return nil, nil, p.reason
+	}
+	return p.nt, tr, ""
+}
+
+// skeleton is a tree of the new snapshot that shares with t everything the
+// edit can leave alone and holds copies of what a patch writes.
+func (t *AXTree) skeleton(d *onehtml.Document, ns *onehtml.Styles) *AXTree {
+	n := d.Len()
+	nt := &AXTree{doc: d, cfg: t.cfg, styles: ns}
+	nt.cfg.styles = ns
+	nt.hid = make([]uint8, n)
+	copy(nt.hid, t.hid)
+	nt.roles = make([]roleInfo, n)
+	copy(nt.roles, t.roles)
+	nt.cs = make([]*onehtml.ComputedStyle, n)
+	nt.csOK = make([]bool, n)
+	nt.owner = t.owner
+	nt.cvRoot = maps.Clone(t.cvRoot)
+	if nt.cvRoot == nil {
+		nt.cvRoot = map[int32]bool{}
+	}
+	nt.ids = t.ids
+	nt.dupIDs = t.dupIDs
+	nt.nodes = slices.Grow(slices.Clone(t.nodes), 64)
+	nt.byDOM = make([]int32, n)
+	copy(nt.byDOM, t.byDOM)
+	for i := len(t.byDOM); i < n; i++ {
+		nt.byDOM[i] = -1
+	}
+	return nt
+}
+
+// maxPatchDepth bounds how far up the patch climbs from one node; a page
+// nested deeper is built afresh.
+const maxPatchDepth = 1024
+
+// attached reports whether n is in the document, climbing at most
+// maxPatchDepth parents; past that it declines the patch.
+func (p *patchPlan) attached(n onehtml.Node) bool {
+	for steps := 0; n.Valid(); n = n.Parent() {
+		if n.Kind() == onehtml.DocumentNode {
+			return true
+		}
+		if steps++; steps > maxPatchDepth {
+			p.decline("the page is nested very deeply")
+			return false
+		}
+	}
+	return false
+}
+
+func (p *patchPlan) depthOf(n onehtml.Node) int {
+	d := 0
+	for q := n.Parent(); q.Valid(); q = q.Parent() {
+		if d++; d > maxPatchDepth {
+			p.decline("the page is nested very deeply")
+			return d
+		}
+	}
+	return d
+}
+
+// checkElement declines elements the patch does not follow.
+func (p *patchPlan) checkElement(n onehtml.Node) {
+	if n.Namespace() != onehtml.HTML {
+		p.decline("a foreign element is involved")
+		return
+	}
+	name := n.Name()
+	if patchDeclineElements[name] {
+		p.decline("a <" + name + "> element is involved")
+		return
+	}
+	if n.Has("aria-owns") {
+		p.decline("an element states aria-owns")
+		return
+	}
+	if name == "input" && asciiLower(trimSpace(attrOr(n, "type"))) == "radio" {
+		p.decline("a radio button is involved")
+	}
+}
+
+func (p *patchPlan) isLabelish(n onehtml.Node) bool {
+	return n.Is("label") || p.nt.labelable(n)
+}
+
+// scan reads the change set and the style reach into seeds.
+func (p *patchPlan) scan(reach onehtml.StyleReach) {
+	D, old := p.doc, p.old.doc
+	for _, ch := range p.cs.Changes {
+		if p.reason != "" {
+			return
+		}
+		n := ch.Node
+		switch {
+		case ch.Has(onehtml.ChangeMoved):
+			p.decline("a node moved")
+			return
+		case ch.Has(onehtml.ChangeRemoved):
+			par := n.Parent() // of the old snapshot
+			p.structural[int32(par.Index())] = struct{}{}
+			p.seed(int32(par.Index()))
+			if n.Kind() == onehtml.TextNode || n.IsElement() {
+				p.removeSubtree(n)
+			}
+		case ch.Has(onehtml.ChangeAdded):
+			par := n.Parent()
+			p.structural[int32(par.Index())] = struct{}{}
+			p.seed(int32(par.Index()))
+			p.addSubtree(n)
+		default:
+			if ch.Has(onehtml.ChangeChildren) && n.IsElement() {
+				p.structural[int32(n.Index())] = struct{}{}
+				p.seed(int32(n.Index()))
+			}
+			if ch.Has(onehtml.ChangeText) && n.Kind() == onehtml.TextNode {
+				p.texts[int32(n.Index())] = struct{}{}
+				p.seed(int32(n.Parent().Index()))
+			}
+			if ch.Has(onehtml.ChangeAttributes) {
+				p.attributes(n, ch)
+			}
+		}
+	}
+	for _, e := range reach.Elements {
+		p.styled(e, false)
+	}
+	for _, e := range reach.Subtrees {
+		p.styled(e, true)
+	}
+	_ = D
+	_ = old
+	if len(p.elems)+len(p.texts)+len(p.added) > maxPatchNodes {
+		p.decline("the edit reaches too many nodes")
+	}
+}
+
+// styled marks an element whose style may differ (with everything below it
+// when sub).
+func (p *patchPlan) styled(e onehtml.Node, sub bool) {
+	if !e.IsElement() || !p.attached(e) {
+		return
+	}
+	if _, isNew := p.added[int32(e.Index())]; isNew {
+		return
+	}
+	if !sub && p.sameStyle(e) {
+		return
+	}
+	mark := func(x onehtml.Node) {
+		if _, isNew := p.added[int32(x.Index())]; isNew {
+			return
+		}
+		p.seed(int32(x.Index()))
+		for c := x.FirstChild(); c.Valid(); c = c.NextSibling() {
+			if c.Kind() == onehtml.TextNode {
+				p.texts[int32(c.Index())] = struct{}{}
+			}
+		}
+	}
+	mark(e)
+	if sub {
+		for d := range e.Descendants() {
+			if d.IsElement() {
+				mark(d)
+			}
+			if len(p.elems)+len(p.texts) > maxPatchNodes {
+				p.decline("the edit reaches too many nodes")
+				return
+			}
+		}
+	}
+}
+
+// sameStyle reports whether an element has the very style it had, with no
+// generated content either time: the restyle names the siblings an edit can
+// reach through selectors, and most come out unchanged. The cascade gives
+// one style for one parent and one set of winning declarations, so equal
+// styles are the same value.
+func (p *patchPlan) sameStyle(e onehtml.Node) bool {
+	idx := e.Index()
+	if idx >= p.old.doc.Len() {
+		return false
+	}
+	o := p.old.doc.NodeAt(idx)
+	if !o.IsElement() || !p.old.cstyle(o).Same(p.nt.cstyle(e)) {
+		return false
+	}
+	for _, kind := range [...]string{"before", "after"} {
+		if p.old.styles.PseudoStyle(o, kind) != nil || p.nt.styles.PseudoStyle(e, kind) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// seed marks an existing element to be read again, with the block whose
+// inline texts may read it.
+func (p *patchPlan) seed(idx int32) {
+	n := p.doc.NodeAt(int(idx))
+	if !n.IsElement() {
+		return
+	}
+	if _, isNew := p.added[idx]; isNew {
+		return
+	}
+	if _, ok := p.elems[idx]; !ok {
+		p.elems[idx] = struct{}{}
+		p.queue = append(p.queue, idx)
+		p.seeds = append(p.seeds, idx)
+	}
+	p.regionOf(n.Parent())
+	p.regionOf(n)
+}
+
+// regionOf records the block whose inline content contains n: a text's
+// trimming at a line edge reads its neighbours, however deep.
+func (p *patchPlan) regionOf(n onehtml.Node) {
+	for steps := 0; n.IsElement() && p.nt.displayOf(n) == "inline"; steps++ {
+		if steps > maxPatchDepth {
+			p.decline("the page is nested very deeply")
+			return
+		}
+		n = n.Parent()
+	}
+	if n.IsElement() {
+		p.regions[int32(n.Index())] = struct{}{}
+	}
+}
+
+func (p *patchPlan) addSubtree(root onehtml.Node) {
+	p.addedRoots = append(p.addedRoots, int32(root.Index()))
+	p.added[int32(root.Index())] = struct{}{}
+	if root.IsElement() {
+		p.checkElement(root)
+		p.noteAdded(root)
+	}
+	p.regionOf(root.Parent())
+	if root.IsElement() {
+		p.regionOf(root)
+	}
+	for d := range root.Descendants() {
+		p.added[int32(d.Index())] = struct{}{}
+		if d.IsElement() {
+			p.checkElement(d)
+			p.noteAdded(d)
+		}
+		if len(p.added) > maxPatchNodes {
+			p.decline("the edit adds too many nodes")
+			return
+		}
+	}
+}
+
+// noteAdded records the IDs and references an added element brings.
+func (p *patchPlan) noteAdded(n onehtml.Node) {
+	if id, ok := n.Get("id"); ok && id != "" {
+		p.idAdd = append(p.idAdd, idChange{id, int32(n.Index())})
+	}
+	if statesRefs(n) {
+		p.refsTouch = true
+	}
+	if p.isLabelish(n) {
+		p.labelTouch = true
+	}
+}
+
+// removeSubtree records the elements of a removed subtree, in the old
+// snapshot.
+func (p *patchPlan) removeSubtree(root onehtml.Node) {
+	p.regionOf(p.doc.NodeAt(root.Parent().Index()))
+	visit := func(n onehtml.Node) {
+		p.removedAll = append(p.removedAll, int32(n.Index()))
+		if !n.IsElement() {
+			return
+		}
+		p.checkElement(n)
+		p.removed = append(p.removed, int32(n.Index()))
+		if id, ok := n.Get("id"); ok && id != "" {
+			p.idRemove = append(p.idRemove, idChange{id, int32(n.Index())})
+		}
+		if statesRefs(n) {
+			p.refsTouch = true
+		}
+		if n.Is("label") || p.old.labelable(n) {
+			p.labelTouch = true
+		}
+	}
+	visit(root)
+	for d := range root.Descendants() {
+		visit(d)
+		if len(p.removed) > maxPatchNodes {
+			p.decline("the edit removes too many nodes")
+			return
+		}
+	}
+}
+
+// attributes handles an element whose attributes changed.
+func (p *patchPlan) attributes(n onehtml.Node, ch onehtml.Change) {
+	if !n.IsElement() {
+		return
+	}
+	p.checkElement(n)
+	for _, a := range ch.Attrs {
+		if a.Namespace != onehtml.NoNamespace {
+			p.decline("a namespaced attribute changed")
+			return
+		}
+		name := asciiLower(a.Name)
+		ok := patchAttrs[name] || len(name) > 5 && name[:5] == "data-"
+		if name == "value" && (n.Is("li") || n.Is("option")) {
+			ok = false
+		}
+		if !ok {
+			p.decline("the attribute " + name + " changed")
+			return
+		}
+		switch name {
+		case "id":
+			if a.HadOld && a.Old != "" {
+				p.idRemove = append(p.idRemove, idChange{a.Old, int32(n.Index())})
+			}
+			if a.HasNew && a.New != "" {
+				p.idAdd = append(p.idAdd, idChange{a.New, int32(n.Index())})
+			}
+		case "for":
+			p.labelTouch = true
+			p.refsTouch = true
+		default:
+			if refAttrs[name] {
+				p.refsTouch = true
+			}
+		}
+	}
+	if p.isLabelish(n) {
+		p.labelTouch = true
+	}
+	p.seed(int32(n.Index()))
+}
+
+// labelTarget finds the element a label labels in the tree t describes.
+func (t *AXTree) labelTarget(n onehtml.Node) onehtml.Node {
+	var target onehtml.Node
+	if f, ok := n.Get("for"); ok {
+		if id, ok := t.ids[f]; ok {
+			target = t.doc.NodeAt(int(id))
+		}
+	} else {
+		for d := range n.Descendants() {
+			if t.labelable(d) {
+				target = d
+				break
+			}
+		}
+	}
+	if target.Valid() && t.labelable(target) {
+		return target
+	}
+	return onehtml.Node{}
+}
+
+// closure adds to the elements read again every element that reads them:
+// their ancestors (names read contents), the elements naming their IDs, and
+// the labels and controls tied to them.
+func (p *patchPlan) closure() {
+	old, D := p.old, p.doc
+	var refs *refIndex
+	index := func() *refIndex {
+		if refs == nil {
+			refs = old.refs()
+		}
+		return refs
+	}
+	readers := func(id string) {
+		for _, r := range index().by[id] {
+			if int(r) < D.Len() {
+				p.addReader(D.NodeAt(int(r)))
+			}
+		}
+	}
+	// Elements that left the document are read through the ones that named
+	// them, and a removed label through the control it labelled.
+	for _, r := range p.removed {
+		o := old.doc.NodeAt(int(r))
+		if id, ok := o.Get("id"); ok && id != "" {
+			readers(id)
+		}
+		if o.Is("label") {
+			if tg := old.labelTarget(o); tg.Valid() && tg.Index() < D.Len() {
+				p.addReader(D.NodeAt(tg.Index()))
+			}
+		}
+	}
+	// Elements that entered the document are read through the ones naming
+	// their IDs, and an added label through its control.
+	for _, a := range p.idAdd {
+		readers(a.id)
+	}
+	for _, r := range p.addedRoots {
+		root := D.NodeAt(int(r))
+		check := func(x onehtml.Node) {
+			if x.IsElement() && x.Is("label") {
+				if tg := p.nt.labelTarget(x); tg.Valid() {
+					p.addReader(tg)
+				}
+			}
+		}
+		check(root)
+		for d := range root.Descendants() {
+			check(d)
+		}
+	}
+	for len(p.queue) > 0 {
+		if len(p.elems) > maxPatchNodes {
+			p.decline("the edit reaches too many nodes")
+			return
+		}
+		idx := p.queue[len(p.queue)-1]
+		p.queue = p.queue[:len(p.queue)-1]
+		n := D.NodeAt(int(idx))
+		p.checkElement(n)
+		if p.reason != "" {
+			return
+		}
+		p.addReader(n.Parent())
+		// The elements that name this one's ID, before and after.
+		for _, id := range p.idsOf(idx) {
+			readers(id)
+		}
+		// A label and its control read each other.
+		if n.Is("label") {
+			if int(idx) < old.doc.Len() {
+				if o := old.doc.NodeAt(int(idx)); o.IsElement() {
+					if tg := old.labelTarget(o); tg.Valid() && tg.Index() < D.Len() {
+						p.addReader(D.NodeAt(tg.Index()))
+					}
+				}
+			}
+			if tg := p.nt.labelTarget(n); tg.Valid() {
+				p.addReader(tg)
+			}
+		}
+	}
+}
+
+// addReader marks an existing element to be read again.
+func (p *patchPlan) addReader(x onehtml.Node) {
+	if !x.IsElement() || !p.attached(x) {
+		return
+	}
+	xi := int32(x.Index())
+	if _, isNew := p.added[xi]; isNew {
+		return
+	}
+	if _, ok := p.elems[xi]; !ok {
+		p.elems[xi] = struct{}{}
+		p.queue = append(p.queue, xi)
+	}
+}
+
+// idsOf lists the IDs an element has now and had before the edit.
+func (p *patchPlan) idsOf(idx int32) []string {
+	var out []string
+	if n := p.doc.NodeAt(int(idx)); n.IsElement() {
+		if id, ok := n.Get("id"); ok && id != "" {
+			out = append(out, id)
+		}
+	}
+	if int(idx) < p.old.doc.Len() {
+		if o := p.old.doc.NodeAt(int(idx)); o.IsElement() {
+			if id, ok := o.Get("id"); ok && id != "" && (len(out) == 0 || out[0] != id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}

@@ -73,8 +73,8 @@ func TestUpdateEqualsFresh(t *testing.T) {
 			if got, want := dump(up), dump(fresh); got != want {
 				t.Fatalf("updated tree differs from a fresh build:\n%s\nwant:\n%s", got, want)
 			}
-			if up.UpdateInfo().Incremental || up.UpdateInfo().Reason == "" {
-				t.Errorf("UpdateInfo = %+v, want a rebuild with a reason", up.UpdateInfo())
+			if i := up.UpdateInfo(); !i.Incremental && (i.Reason == "" || i.PatchDeclined == "") {
+				t.Errorf("UpdateInfo = %+v, want a patch, or a rebuild with reasons", i)
 			}
 			d := old.Diff(up, cs)
 			if d.IsEmpty() {

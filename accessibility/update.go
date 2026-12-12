@@ -1,6 +1,7 @@
 package accessibility
 
 import (
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/onehtml"
@@ -9,18 +10,25 @@ import (
 // UpdateInfo says how a tree made by [AXTree.Update] or [AXTree.WithContext]
 // came about.
 type UpdateInfo struct {
-	// Incremental is true when the tree was updated in place, reusing the
-	// previous tree's work. The tree is always equal to a fresh build of the
-	// new document; this only says how it was reached.
+	// Incremental is true when the tree was patched from the previous tree,
+	// which carries over every node the edit did not reach. The tree is
+	// always equal to a fresh build of the new document; this only says how
+	// it was reached.
 	Incremental bool
+	// Examined is the number of DOM nodes a patch read again, made or
+	// dropped; zero for a tree that was built afresh.
+	Examined int
 	// Reason says why the tree was built afresh. It is empty for a tree
-	// that was not made by an update, or that was updated incrementally.
+	// that was not made by an update, or that was patched.
 	Reason string
+	// PatchDeclined says why an update did not patch the tree and built it
+	// afresh instead: what in the edit or the page the patch does not follow.
+	PatchDeclined string
 }
 
 // Reasons an update builds the tree afresh.
 const (
-	reasonRebuilt = "the tree is rebuilt from the new snapshot; names are not carried over"
+	reasonRebuilt = "the edit is not one the patch follows; the tree is built afresh"
 	reasonContext = "the style context changed; the tree is rebuilt under it"
 )
 
@@ -38,30 +46,54 @@ func (t *AXTree) UpdateInfo() UpdateInfo {
 // styles (nil: the receiver's cascade restyled through cs). The receiver is
 // not changed.
 //
-// This version always builds the tree afresh, so [UpdateInfo] reports
-// Incremental false with the reason. Update returns [onehtml.ErrStaleChanges]
-// when cs does not start at the receiver's document, and [ErrFacts] when the
-// receiver was built with rendered facts, which describe only the old
-// snapshot.
+// An edit that stays inside what the tree can follow is patched: every node
+// the edit did not reach is carried over, and only the elements it touched,
+// the elements that read them (their ancestors, the elements that name their
+// IDs, labels and their controls) and the nodes the edit added are computed
+// again; when rows come or go, the set positions around them are worked out
+// again too. Edits to tables, form groups, option lists, disclosure widgets
+// and the like, to attributes other elements read from afar (role-defining
+// ancestors, editing hosts), that move nodes or change what is hidden or an
+// element's role, and pages with aria-owns or shadow trees are built afresh.
+// [UpdateInfo] says which happened and, when the tree was built afresh,
+// why. Styles passed in must come from the receiver's by [onehtml.Styles.Restyle]
+// for a patch to be possible.
+//
+// Update returns [onehtml.ErrStaleChanges] when cs does not start at the
+// receiver's document, and [ErrFacts] when the receiver was built with
+// rendered facts, which describe only the old snapshot.
 func (t *AXTree) Update(cs *onehtml.ChangeSet, styles *onehtml.Styles) (*AXTree, error) {
+	nt, _, err := t.updateWith(cs, styles)
+	return nt, err
+}
+
+func (t *AXTree) updateWith(cs *onehtml.ChangeSet, styles *onehtml.Styles) (*AXTree, *patchTrace, error) {
 	if !t.ok() {
-		return nil, ErrNoDocument
+		return nil, nil, ErrNoDocument
 	}
 	if cs == nil || cs.New == nil || cs.Old != t.doc {
-		return nil, onehtml.ErrStaleChanges
+		return nil, nil, onehtml.ErrStaleChanges
 	}
 	if styles == nil {
 		var err error
 		if styles, err = t.styles.Restyle(cs); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+	}
+	if cs.New == t.doc && styles == t.styles {
+		return t, &patchTrace{}, nil
+	}
+	nt, tr, reason := t.patch(cs, styles)
+	if nt != nil {
+		nt.update = UpdateInfo{Incremental: true, Examined: len(tr.examined)}
+		return nt, tr, nil
 	}
 	nt, err := Tree(cs.New, func(c *config) { *c = t.cfg; c.styles = styles })
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	nt.update = UpdateInfo{Reason: reasonRebuilt}
-	return nt, nil
+	nt.update = UpdateInfo{Reason: reasonRebuilt, PatchDeclined: reason}
+	return nt, nil, nil
 }
 
 // WithContext returns the tree of the same document under another style
@@ -197,39 +229,11 @@ func (t *AXTree) keys(remap map[int32]int32) []nodeKey {
 // edited snapshot of it. Nodes are matched by identity: the DOM node, whose
 // index survives edits; cs, when given, is the change set between the two
 // snapshots, and lets a text node that an edit replaced match its successor.
-// Either tree nil or empty counts as having no nodes.
+// Either tree nil or empty counts as having no nodes. [AXTree.ChangesTo]
+// gives the same comparison with the structure spelled out.
 func (t *AXTree) Diff(later *AXTree, cs *onehtml.ChangeSet) *TreeDiff {
-	d := &TreeDiff{}
-	var ka, kb []nodeKey
-	if t.ok() {
-		ka = t.keys(textRemap(cs))
-	}
-	if later.ok() {
-		kb = later.keys(nil)
-	}
-	inOld := make(map[nodeKey]int32, len(ka))
-	for i, k := range ka {
-		inOld[k] = int32(i)
-	}
-	inNew := make(map[nodeKey]bool, len(kb))
-	for i, k := range kb {
-		inNew[k] = true
-		o, ok := inOld[k]
-		if !ok {
-			d.Added = append(d.Added, Node{later, int32(i)})
-			continue
-		}
-		a, b := Node{t, o}, Node{later, int32(i)}
-		if props := diffProps(a, b); len(props) > 0 {
-			d.Changed = append(d.Changed, NodeChange{Old: a, New: b, Properties: props})
-		}
-	}
-	for i, k := range ka {
-		if !inNew[k] {
-			d.Removed = append(d.Removed, Node{t, int32(i)})
-		}
-	}
-	return d
+	c := changesBetween(t, later, textRemap(cs), false, nil, nil)
+	return &TreeDiff{Added: c.Added, Removed: c.Removed, Changed: c.Changed}
 }
 
 type namedValue struct{ name, value string }
@@ -241,6 +245,9 @@ func stated(n Node) []namedValue {
 		{"hidden", strings.Join(r.reasons, ",")}}
 	for _, p := range r.props {
 		out = append(out, namedValue{p.Name, p.String()})
+	}
+	if r.pos != 0 {
+		out = append(out, namedValue{"posinset", strconv.Itoa(int(r.pos))}, namedValue{"setsize", strconv.Itoa(int(r.size))})
 	}
 	return out
 }

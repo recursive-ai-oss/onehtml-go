@@ -1,0 +1,421 @@
+package accessibility
+
+import (
+	"maps"
+	"slices"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// collectRegions adds to the texts read again every text whose edge trimming
+// may read what changed: the inline texts of each block that holds a changed
+// node (CSS Text 3: a segment break or block boundary ends a line).
+func (p *patchPlan) collectRegions() {
+	nt := p.nt
+	for _, b := range slices.Sorted(maps.Keys(p.regions)) {
+		root := p.doc.NodeAt(int(b))
+		stack := []onehtml.Node{root}
+		visited := 0
+		for len(stack) > 0 {
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for c := cur.FirstChild(); c.Valid(); c = c.NextSibling() {
+				if visited++; visited > 4*maxPatchNodes {
+					p.decline("the edit reaches too many nodes")
+					return
+				}
+				ci := int32(c.Index())
+				if _, isNew := p.added[ci]; isNew {
+					continue
+				}
+				switch c.Kind() {
+				case onehtml.TextNode:
+					p.texts[ci] = struct{}{}
+				case onehtml.ElementNode:
+					if nt.displayOf(c) == "inline" {
+						stack = append(stack, c)
+					}
+				}
+			}
+			if len(p.texts) > maxPatchNodes {
+				p.decline("the edit reaches too many nodes")
+				return
+			}
+		}
+	}
+}
+
+// updateIDs gives the new tree the IDs of the new document.
+func (p *patchPlan) updateIDs() {
+	if len(p.idRemove) == 0 && len(p.idAdd) == 0 {
+		return
+	}
+	if p.old.dupIDs {
+		p.decline("an ID changed on a page that repeats IDs")
+		return
+	}
+	ids := maps.Clone(p.old.ids)
+	for _, r := range p.idRemove {
+		if ids[r.id] == r.idx {
+			delete(ids, r.id)
+		}
+	}
+	for _, a := range p.idAdd {
+		if cur, ok := ids[a.id]; ok && cur != a.idx {
+			p.decline("an element took an ID another element has")
+			return
+		}
+		ids[a.id] = a.idx
+	}
+	p.nt.ids = ids
+}
+
+// sortedByDepth orders element indexes so that ancestors come first.
+func (p *patchPlan) sortedByDepth(set map[int32]struct{}) []int32 {
+	type ent struct {
+		idx   int32
+		depth int
+	}
+	l := make([]ent, 0, len(set))
+	for i := range set {
+		l = append(l, ent{i, p.depthOf(p.doc.NodeAt(int(i)))})
+	}
+	slices.SortFunc(l, func(a, b ent) int {
+		if a.depth != b.depth {
+			return a.depth - b.depth
+		}
+		return int(a.idx) - int(b.idx)
+	})
+	out := make([]int32, len(l))
+	for i, e := range l {
+		out[i] = e.idx
+	}
+	return out
+}
+
+// addedInOrder lists the nodes of the added subtrees, each subtree in tree
+// order, parents before children.
+func (p *patchPlan) addedInOrder() []onehtml.Node {
+	var out []onehtml.Node
+	for _, r := range p.addedRoots {
+		root := p.doc.NodeAt(int(r))
+		out = append(out, root)
+		for d := range root.Descendants() {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// apply makes the new tree from the plan.
+func (p *patchPlan) apply() *patchTrace {
+	old, nt, D := p.old, p.nt, p.doc
+	p.collectRegions()
+	if p.updateIDs(); p.reason != "" {
+		return nil
+	}
+	if !p.labelTouch && len(p.idRemove) == 0 && len(p.idAdd) == 0 {
+		old.mu.Lock()
+		nt.labelMap = old.labelMap
+		old.mu.Unlock()
+	}
+	if !p.refsTouch {
+		nt.ref.idx = old.builtRefs()
+	}
+
+	existing := p.sortedByDepth(p.elems)
+	texts := slices.Sorted(maps.Keys(p.texts))
+	added := p.addedInOrder()
+
+	// Hidden status. What came out the same leaves everything below it alone;
+	// what differs is not patched.
+	for _, e := range existing {
+		n := D.NodeAt(int(e))
+		wasCV := old.cvRoot[e]
+		delete(nt.cvRoot, e)
+		nt.hideNode(n)
+		if nt.hid[e] != old.hid[e] || nt.cvRoot[e] != wasCV {
+			p.decline("the hidden status of an element changed")
+			return nil
+		}
+	}
+	for _, t := range texts {
+		nt.hideNode(D.NodeAt(int(t)))
+		if nt.hid[t] != old.hid[t] {
+			p.decline("the hidden status of a text changed")
+			return nil
+		}
+	}
+	for _, n := range added {
+		nt.hideNode(n)
+	}
+
+	// Roles.
+	var need []onehtml.Node
+	role := func(n onehtml.Node) {
+		used := false
+		ri := nt.computeRole(n, func() bool { used = true; return true })
+		nt.roles[n.Index()] = ri
+		if used {
+			need = append(need, n)
+		}
+	}
+	for _, e := range existing {
+		role(D.NodeAt(int(e)))
+	}
+	for _, n := range added {
+		if n.IsElement() {
+			role(n)
+		}
+	}
+	nt.roleNames(need)
+	for _, e := range existing {
+		if nt.roles[e] != old.roles[e] {
+			p.decline("the role of an element changed")
+			return nil
+		}
+		if patchDeclineRoles[nt.roles[e].role] {
+			p.decline("an element with the role " + nt.roles[e].role + " is involved")
+			return nil
+		}
+	}
+	for _, n := range added {
+		if n.IsElement() && patchDeclineRoles[nt.roles[n.Index()].role] {
+			p.decline("an added element has the role " + nt.roles[n.Index()].role)
+			return nil
+		}
+	}
+
+	// Nodes of the elements read again keep their place and children.
+	var dirtyNodes []int32 // tree ids, in the old numbering
+	for _, e := range existing {
+		id := old.byDOM[e]
+		if id < 0 {
+			continue
+		}
+		ax := nt.baseElement(D.NodeAt(int(e)), nt.roles[e])
+		nt.finishElement(&ax)
+		o := &nt.nodes[id]
+		if ax.role != o.role || ax.chrome != o.chrome || ax.ignored != o.ignored {
+			p.decline("the role or ignored status of a node changed")
+			return nil
+		}
+		o.reasons = ax.reasons
+		o.name, o.desc, o.value, o.hasVal, o.props, o.nameSrc = "", "", "", false, nil, nameResult{}
+		dirtyNodes = append(dirtyNodes, id)
+	}
+
+	// Texts: kept in place when they still have a node, else their parent's
+	// children are made again.
+	structural := maps.Clone(p.structural)
+	for _, t := range texts {
+		n := D.NodeAt(int(t))
+		par := n.Parent()
+		if !par.IsElement() || noChildren(par) || nt.cvRoot[int32(par.Index())] || nt.svgLeaf(par) {
+			continue
+		}
+		pid := old.byDOM[par.Index()]
+		if pid < 0 {
+			continue
+		}
+		had := int(t) < len(old.byDOM) && old.byDOM[t] >= 0
+		ax, ok := nt.textNode(pid, n)
+		switch {
+		case ok && had:
+			o := &nt.nodes[old.byDOM[t]]
+			ax.parent, ax.depth = o.parent, o.depth
+			*o = ax
+			nt.fillTextProps(o)
+		case ok != had:
+			structural[int32(par.Index())] = struct{}{}
+		}
+	}
+
+	// Children lists of the elements whose children changed.
+	var parents []int32
+	for _, e := range slices.Sorted(maps.Keys(structural)) {
+		n := D.NodeAt(int(e))
+		if !n.IsElement() || int(e) >= len(old.byDOM) || old.byDOM[e] < 0 {
+			continue
+		}
+		if noChildren(n) || nt.cvRoot[e] || nt.svgLeaf(n) {
+			continue
+		}
+		parents = append(parents, e)
+	}
+	var fresh []int32 // final tree ids of the nodes made anew
+	if len(parents) > 0 {
+		base := int32(len(old.nodes))
+		for _, e := range parents {
+			pid := old.byDOM[e]
+			nt.nodes[pid].kids = nil
+			for _, c := range nt.childrenForName(D.NodeAt(int(e))) {
+				ci := int32(c.Index())
+				_, isNew := p.added[ci]
+				_, redo := p.texts[ci]
+				switch {
+				case c.Kind() == onehtml.TextNode && (isNew || redo):
+					nt.addText(pid, c)
+				case isNew:
+					nt.grow([]nodeFrame{{pid, []nodeKid{{n: c}}, 0}})
+				case ci < int32(len(old.byDOM)) && old.byDOM[ci] >= 0:
+					nt.nodes[pid].kids = append(nt.nodes[pid].kids, old.byDOM[ci])
+				}
+			}
+		}
+		fresh = nt.emit(base)
+		if p.reason != "" {
+			return nil
+		}
+		p.sets(parents)
+		for i, id := range dirtyNodes {
+			dirtyNodes[i] = nt.byDOM[old.nodes[id].dom]
+		}
+	}
+	// Names, descriptions and properties of what was read again.
+	for _, id := range dirtyNodes {
+		nt.detailsOf(int(id))
+	}
+	for _, id := range fresh {
+		nt.detailsOf(int(id))
+	}
+	return p.trace(structural)
+}
+
+// emit renumbers the nodes in tree order, dropping those no longer
+// reachable, and gives the new tree its byDOM table. base is the first id of
+// a node made by the patch. It returns the new ids of those nodes.
+func (t *AXTree) emit(base int32) []int32 {
+	work := t.nodes
+	total := 0
+	for i := range work {
+		total += len(work[i].kids)
+	}
+	backing := make([]int32, total)
+	final := make([]axNode, 0, len(work))
+	var fresh []int32
+	for i := range t.byDOM {
+		t.byDOM[i] = -1
+	}
+	type frame struct {
+		work, final int32
+		next        int
+	}
+	root := work[0]
+	root.kids = nil
+	if k := len(work[0].kids); k > 0 {
+		root.kids, backing = backing[:k:k], backing[k:]
+	}
+	final = append(final, root)
+	t.byDOM[root.dom] = 0
+	stack := []frame{{0, 0, 0}}
+	for len(stack) > 0 {
+		f := &stack[len(stack)-1]
+		wk := work[f.work].kids
+		if f.next >= len(wk) {
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		k := wk[f.next]
+		parent := final[f.final]
+		fid := int32(len(final))
+		node := work[k]
+		node.parent = f.final
+		node.depth = parent.depth + 1
+		node.kids = nil
+		if n := len(work[k].kids); n > 0 {
+			node.kids, backing = backing[:n:n], backing[n:]
+		}
+		final = append(final, node)
+		final[f.final].kids[f.next] = fid
+		f.next++
+		if node.dom >= 0 {
+			t.byDOM[node.dom] = fid
+		}
+		if k >= base {
+			fresh = append(fresh, fid)
+		}
+		if len(work[k].kids) > 0 {
+			stack = append(stack, frame{k, fid, 0})
+		}
+	}
+	t.nodes = final
+	return fresh
+}
+
+// sets works out again the position in set and set size of the items in the
+// containers around the elements whose children changed.
+func (p *patchPlan) sets(parents []int32) {
+	nt := p.nt
+	type span struct{ lo, hi int }
+	var spans []span
+	for _, e := range parents {
+		id := nt.byDOM[e]
+		if id < 0 {
+			continue
+		}
+		c := id
+		for c > 0 {
+			n := &nt.nodes[c]
+			if !n.ignored && n.role != "generic" && n.role != "none" && n.role != "" {
+				break
+			}
+			c = n.parent
+		}
+		if c < 0 {
+			c = 0
+		}
+		hi := int(c) + 1
+		for hi < len(nt.nodes) && nt.nodes[hi].depth > nt.nodes[c].depth {
+			hi++
+		}
+		// The container is not a member of its own sets.
+		spans = append(spans, span{int(c) + 1, hi})
+	}
+	slices.SortFunc(spans, func(a, b span) int { return a.lo - b.lo })
+	last := 0
+	for i, s := range spans {
+		if i > 0 && s.hi <= last {
+			continue
+		}
+		nt.passSets(s.lo, s.hi)
+		for i := s.lo; i < s.hi; i++ {
+			if n := &nt.nodes[i]; n.kind == kElement && n.pos != 0 {
+				p.items = append(p.items, n.dom)
+			}
+		}
+		last = s.hi
+	}
+}
+
+// trace lists the DOM nodes whose nodes may differ between the two trees.
+func (p *patchPlan) trace(structural map[int32]struct{}) *patchTrace {
+	seen := map[int32]struct{}{}
+	var tr patchTrace
+	add := func(i int32) {
+		if _, ok := seen[i]; !ok {
+			seen[i] = struct{}{}
+			tr.examined = append(tr.examined, i)
+		}
+	}
+	for i := range p.elems {
+		add(i)
+	}
+	for i := range p.texts {
+		add(i)
+	}
+	for i := range p.added {
+		add(i)
+	}
+	for i := range structural {
+		add(i)
+	}
+	for _, i := range p.removedAll {
+		add(i)
+	}
+	for _, i := range p.items {
+		add(i)
+	}
+	slices.Sort(tr.examined)
+	return &tr
+}

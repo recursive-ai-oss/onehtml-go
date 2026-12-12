@@ -374,7 +374,17 @@ type Styles struct {
 	// envOnce builds envVals, the environment env() reads, on first use.
 	envOnce sync.Once
 	envVals map[string]string
+
+	// serial names these styles; reach says what a restyle from the styles
+	// with serial reachFrom may have changed (see [Styles.ReachSince]).
+	serial    uint64
+	reachFrom uint64
+	reach     StyleReach
 }
+
+// stylesSerial numbers every Styles made, so that a restyle can name its
+// source without keeping it alive.
+var stylesSerial atomic.Uint64
 
 type matchedRule struct {
 	r    *rule
@@ -502,7 +512,7 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 }
 
 func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
-	s := &Styles{doc: d, ctx: ctx, eng: e}
+	s := &Styles{doc: d, ctx: ctx, eng: e, serial: stylesSerial.Add(1)}
 	s.styles = make([]*style.Style, len(d.nodes))
 	s.stamps = make([][]int32, len(e.sets))
 	for i, rs := range e.sets {
@@ -743,6 +753,15 @@ func (s *Styles) WithContext(ctx StyleContext, opts ...StyleOption) *Styles {
 // getComputedStyle gives, as the CSSOM serializes them.
 type ComputedStyle struct {
 	st *style.Style
+}
+
+// Same reports whether c and o are the very same computed style. The cascade
+// gives one style for one parent style and one set of winning declarations,
+// so two elements, or one element before and after an edit, that came out
+// the same have the same style; the answer is false for a nil or empty style.
+// A false answer does not mean the values differ.
+func (c *ComputedStyle) Same(o *ComputedStyle) bool {
+	return c != nil && o != nil && c.st != nil && c.st == o.st
 }
 
 // Get returns the computed value of a property by its lower-case name

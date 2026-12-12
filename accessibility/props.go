@@ -40,26 +40,31 @@ func parseFloat(s string) (float64, bool) {
 // then the set positions.
 func (t *AXTree) passDetails() {
 	for i := range t.nodes {
-		ax := &t.nodes[i]
-		switch ax.kind {
-		case kDocument:
-			if title := t.documentTitle(); title != "" {
-				ax.name = title
-			}
-		case kElement:
-			n := t.doc.NodeAt(int(ax.dom))
-			if !ax.ignored {
-				ax.nameSrc = t.computeName(n)
-				ax.name = ax.nameSrc.text
-				ax.desc = t.computeDescription(n, ax.nameSrc)
-			}
-			t.fillProps(ax, n)
-		case kText:
-			t.fillTextProps(ax)
-		}
+		t.detailsOf(i)
 	}
-	t.passSets()
+	t.passSets(0, len(t.nodes))
 	t.passGrid()
+}
+
+// detailsOf fills the name, description, value and properties of node i.
+func (t *AXTree) detailsOf(i int) {
+	ax := &t.nodes[i]
+	switch ax.kind {
+	case kDocument:
+		if title := t.documentTitle(); title != "" {
+			ax.name = title
+		}
+	case kElement:
+		n := t.doc.NodeAt(int(ax.dom))
+		if !ax.ignored {
+			ax.nameSrc = t.computeName(n)
+			ax.name = ax.nameSrc.text
+			ax.desc = t.computeDescription(n, ax.nameSrc)
+		}
+		t.fillProps(ax, n)
+	case kText:
+		t.fillTextProps(ax)
+	}
 }
 
 func (t *AXTree) documentTitle() string {
