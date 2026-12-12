@@ -702,7 +702,9 @@ func (s *Styles) Diagnostics() []StyleDiagnostic {
 	return slices.Clone(s.eng.diags)
 }
 
-// WithContext returns the styles under another context. When only the
+// WithContext returns the styles under another context. When the context is
+// equal to the receiver's in every field, the receiver itself is returned.
+// When only the
 // interaction state differs (hover, focus, active, target) the rules and
 // shared styles are reused and elements are computed again on demand; a change
 // of media features or of the viewport size gathers the style sources again,
@@ -713,6 +715,11 @@ func (s *Styles) WithContext(ctx StyleContext, opts ...StyleOption) *Styles {
 	}
 	if ctx.env(s.doc.scripting) == s.eng.env && ctx.ViewportWidth == s.eng.vw && ctx.ViewportHeight == s.eng.vh &&
 		maps.Equal(ctx.SystemColors, s.ctx.SystemColors) && ctx.ApplyForcedColors == s.ctx.ApplyForcedColors {
+		if ctx.sameState(&s.ctx) {
+			// Nothing the cascade reads has changed, so every style held is
+			// still the one a new computation would give.
+			return s
+		}
 		return newStyles(s.doc, ctx, s.eng)
 	}
 	return s.doc.Style(append(opts[:len(opts):len(opts)], WithStyleContext(ctx))...)

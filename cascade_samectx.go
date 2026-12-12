@@ -1,0 +1,45 @@
+package onehtml
+
+import (
+	"maps"
+	"slices"
+)
+
+// sameState reports whether two contexts give every element the same style:
+// all their fields are equal. It is conservative: a container sizer is
+// consulted lazily and may answer differently from one call to the next, so
+// contexts that carry one are never the same, and form overrides count as
+// equal only when they hold the same overrides.
+func (c *StyleContext) sameState(o *StyleContext) bool {
+	if c.Containers != nil || o.Containers != nil {
+		return false
+	}
+	if c.Print != o.Print || c.ViewportWidth != o.ViewportWidth || c.ViewportHeight != o.ViewportHeight ||
+		c.MediaWidth != o.MediaWidth || c.MediaHeight != o.MediaHeight || c.DarkScheme != o.DarkScheme ||
+		c.ReducedMotion != o.ReducedMotion || c.Contrast != o.Contrast || c.ForcedColors != o.ForcedColors ||
+		c.ApplyForcedColors != o.ApplyForcedColors || c.DevicePixelRatio != o.DevicePixelRatio ||
+		c.ReducedTransparency != o.ReducedTransparency || c.ReducedData != o.ReducedData ||
+		c.NoHover != o.NoHover || c.NoAnyHover != o.NoAnyHover || c.Pointer != o.Pointer ||
+		c.AnyPointer != o.AnyPointer || c.AnyPointers != o.AnyPointers || c.ColorBits != o.ColorBits ||
+		c.Monochrome != o.Monochrome || c.Focus != o.Focus || c.FocusSource != o.FocusSource ||
+		c.Hover != o.Hover || c.Active != o.Active || c.TargetFragment != o.TargetFragment ||
+		c.ViewTransition != o.ViewTransition {
+		return false
+	}
+	if !maps.Equal(c.SystemColors, o.SystemColors) || !maps.Equal(c.Environment, o.Environment) ||
+		!slices.Equal(c.ViewTransitionTypes, o.ViewTransitionTypes) ||
+		!slices.Equal(c.DisabledScrollButtons, o.DisabledScrollButtons) {
+		return false
+	}
+	a, b := c.hostNodes(), o.hostNodes()
+	for i := range a {
+		if !slices.Equal(a[i], b[i]) {
+			return false
+		}
+	}
+	if !slices.Equal(c.PopoverOpen, o.PopoverOpen) || !slices.Equal(c.Modal, o.Modal) ||
+		!slices.Equal(c.FormAssociated, o.FormAssociated) {
+		return false
+	}
+	return c.Forms.p == o.Forms.p || c.Forms.p != nil && o.Forms.p != nil && maps.Equal(c.Forms.p.m, o.Forms.p.m)
+}
