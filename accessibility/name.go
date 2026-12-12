@@ -327,7 +327,7 @@ func (t *AXTree) labelsOf(idx int32) []int32 {
 			}
 			var target onehtml.Node
 			if f, ok := n.Get("for"); ok {
-				if id, ok := t.ids[f]; ok {
+				if id, ok := t.idOf(f); ok {
 					target = t.doc.NodeAt(int(id))
 				}
 			} else {

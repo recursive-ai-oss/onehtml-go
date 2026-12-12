@@ -58,20 +58,11 @@ func (p *patchPlan) updateIDs() {
 		p.decline("an ID changed on a page with aria-owns")
 		return
 	}
-	ids := maps.Clone(p.old.ids)
-	for _, r := range p.idRemove {
-		if ids[r.id] == r.idx {
-			delete(ids, r.id)
-		}
+	// The new document's own index already answers for the new IDs; an ID
+	// that now repeats is the one case the patch does not follow.
+	if p.doc.HasDuplicateIDs() {
+		p.decline("an element took an ID another element has")
 	}
-	for _, a := range p.idAdd {
-		if cur, ok := ids[a.id]; ok && cur != a.idx {
-			p.decline("an element took an ID another element has")
-			return
-		}
-		ids[a.id] = a.idx
-	}
-	p.nt.ids = ids
 }
 
 // sortedByDepth orders element indexes so that ancestors come first.

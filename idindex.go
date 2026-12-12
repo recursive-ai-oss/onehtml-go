@@ -228,3 +228,26 @@ func appendIDs(out []idEntry, root Node) []idEntry {
 	}
 	return out
 }
+
+// HasDuplicateIDs reports whether two elements of the document carry the same
+// non-empty id, in which case ID references name the first in tree order and
+// the others are unreachable by ID. It uses the ID index. A nil or zero
+// document has none.
+func (d *Document) HasDuplicateIDs() bool {
+	if d.empty() {
+		return false
+	}
+	if t := d.idTab(); t != nil {
+		return len(t.dups) > 0
+	}
+	seen := map[string]struct{}{}
+	for e := range d.Root().DescendantElements() {
+		if v, ok := e.Get("id"); ok && v != "" {
+			if _, dup := seen[v]; dup {
+				return true
+			}
+			seen[v] = struct{}{}
+		}
+	}
+	return false
+}

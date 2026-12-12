@@ -137,7 +137,6 @@ type AXTree struct {
 	cs    []*onehtml.ComputedStyle
 	csOK  []bool
 
-	ids      map[string]int32
 	owner    []int32
 	owned    map[int32][]int32
 	labelMap map[int32][]int32
@@ -178,6 +177,15 @@ type AXTree struct {
 	baseOnce    sync.Once
 	base        string
 	update      UpdateInfo
+}
+
+// idOf is the element an ID names: the first in tree order, as the document's
+// own index gives it.
+func (t *AXTree) idOf(id string) (int32, bool) {
+	if n := t.doc.ElementByID(id); n.Valid() {
+		return int32(n.Index()), true
+	}
+	return -1, false
 }
 
 // ErrNoDocument is returned by [Tree] for a nil or zero document.
@@ -305,20 +313,8 @@ func (t *AXTree) build() {
 	for i := range t.owner {
 		t.owner[i] = -1
 	}
-	t.ids = map[string]int32{}
 	t.cvRoot = map[int32]bool{}
-	root := t.doc.Root()
-	for n := nextNode(root, root, false); n.Valid(); n = nextNode(n, root, false) {
-		if n.IsElement() {
-			if id, ok := n.Get("id"); ok && id != "" {
-				if _, dup := t.ids[id]; !dup {
-					t.ids[id] = int32(n.Index())
-				} else {
-					t.dupIDs = true
-				}
-			}
-		}
-	}
+	t.dupIDs = t.doc.HasDuplicateIDs()
 	t.passHidden()
 	t.passOwns()
 	t.passRoles()
@@ -414,7 +410,7 @@ func (t *AXTree) passOwns() {
 				t.limitHit = true
 				break
 			}
-			tg, ok := t.ids[id]
+			tg, ok := t.idOf(id)
 			if !ok || tg == idx {
 				continue
 			}

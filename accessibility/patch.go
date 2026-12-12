@@ -170,7 +170,6 @@ func (t *AXTree) skeleton(d *onehtml.Document, ns *onehtml.Styles) *AXTree {
 	if nt.cvRoot == nil {
 		nt.cvRoot = map[int32]bool{}
 	}
-	nt.ids = t.ids
 	nt.dupIDs = t.dupIDs
 	nt.nodes = slices.Grow(slices.Clone(t.nodes), 64)
 	nt.byDOM = make([]int32, n)
@@ -549,7 +548,7 @@ func (p *patchPlan) attributes(n onehtml.Node, ch onehtml.Change) {
 func (t *AXTree) labelTarget(n onehtml.Node) onehtml.Node {
 	var target onehtml.Node
 	if f, ok := n.Get("for"); ok {
-		if id, ok := t.ids[f]; ok {
+		if id, ok := t.idOf(f); ok {
 			target = t.doc.NodeAt(int(id))
 		}
 	} else {

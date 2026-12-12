@@ -494,7 +494,7 @@ func (t *AXTree) inputRole(n onehtml.Node) (string, string) {
 	switch ty {
 	case "", "text", "search", "tel", "url", "email":
 		if l, ok := n.Get("list"); ok && l != "" {
-			if id, ok := t.ids[l]; ok && t.doc.NodeAt(int(id)).Is("datalist") {
+			if id, ok := t.idOf(l); ok && t.doc.NodeAt(int(id)).Is("datalist") {
 				suggestion = true
 			}
 		}
@@ -559,7 +559,7 @@ func (t *AXTree) computeRole(n onehtml.Node, named func() bool) roleInfo {
 
 func (t *AXTree) refersToElement(list string) bool {
 	for _, id := range fields(list) {
-		if _, ok := t.ids[id]; ok {
+		if _, ok := t.idOf(id); ok {
 			return true
 		}
 	}

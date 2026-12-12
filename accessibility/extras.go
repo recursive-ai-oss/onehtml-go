@@ -122,7 +122,7 @@ func (n Node) Relations() []Relation {
 				continue
 			}
 			seen[id] = true
-			tg, found := t.ids[id]
+			tg, found := t.idOf(id)
 			if !found {
 				rel.Broken = append(rel.Broken, id)
 				continue
@@ -410,14 +410,14 @@ func (t *AXTree) computeDiagnostics() []Diagnostic {
 				if i >= t.cfg.maxIDRefs {
 					break
 				}
-				if tg, found := t.ids[ref]; found && t.byDOM[tg] < 0 {
+				if tg, found := t.idOf(ref); found && t.byDOM[tg] < 0 {
 					add("broken-id-reference", n, ra.attr)
 					break
 				}
 			}
 		}
 		if l, ok := n.Get("list"); ok && n.Is("input") {
-			if tg, found := t.ids[l]; found && t.byDOM[tg] < 0 {
+			if tg, found := t.idOf(l); found && t.byDOM[tg] < 0 {
 				add("broken-id-reference", n, "list")
 			}
 		}

@@ -264,7 +264,7 @@ func (t *AXTree) isLabelForCheck(n onehtml.Node) bool {
 	}
 	var target onehtml.Node
 	if f, ok := n.Get("for"); ok {
-		if id, ok := t.ids[f]; ok {
+		if id, ok := t.idOf(f); ok {
 			target = t.doc.NodeAt(int(id))
 		}
 	} else {
