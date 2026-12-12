@@ -219,17 +219,15 @@ func (n Node) HasClass(token string) bool {
 
 // ElementByID returns the first element in tree order whose id attribute is
 // exactly id (case-sensitive), or the zero Node. An empty id matches nothing.
-// Template contents are not searched.
+// Template contents are not searched. The lookup uses an index the document
+// builds the first time it is asked, and a snapshot an edit makes keeps it up
+// to date as long as the edit does not touch an ID that several elements
+// share, so repeated lookups cost a map read, not a walk of the page.
 func (d *Document) ElementByID(id string) Node {
-	if id == "" {
+	if d.empty() {
 		return Node{}
 	}
-	for e := range d.Root().DescendantElements() {
-		if v, ok := e.Get("id"); ok && v == id {
-			return e
-		}
-	}
-	return Node{}
+	return d.h(d.elementIndexByID(id))
 }
 
 // ElementsByTagName iterates over the element descendants of n (n itself

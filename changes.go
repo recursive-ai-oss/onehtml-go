@@ -128,6 +128,7 @@ func (e *Editor) Commit() *ChangeSet {
 	}
 	b, w := e.base, e.work
 	cs := diffSnapshots(b, w, e.marks, e.baseLen)
+	w.ids = deriveIDs(b, w, cs)
 	baseLen := e.baseLen
 	e.work, e.marks, e.dynCopy = nil, nil, false
 	if len(cs.Changes) == 0 && len(w.nodes) == int(baseLen) {

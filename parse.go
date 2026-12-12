@@ -313,7 +313,7 @@ func newDocParser(src []byte, cfg *config, enc encoding.Encoding, frag *Fragment
 	if over {
 		return nil, nil, &LimitError{LimitOffsetRuns, cfg.maxRuns}
 	}
-	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, xml: cfg.xml, declShadowOff: cfg.noDeclShadow, lin: &lineage{}}
+	d := &Document{source: src, text: text, omap: omap, enc: enc, scripting: cfg.scripting, xml: cfg.xml, declShadowOff: cfg.noDeclShadow, lin: &lineage{}, ids: &idCell{}}
 	// Size the arena from the number of tags: real markup has about 1.4 nodes
 	// per "<" (elements, and the text between them). Growing by doubling
 	// would copy the arena and allocate twice what it holds. The estimate is

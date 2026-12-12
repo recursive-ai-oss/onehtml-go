@@ -239,6 +239,9 @@ type Document struct {
 	// is nil for one without, and fresh for every snapshot an edit makes.
 	slots *slotCell
 
+	// ids is the ID index; nil while the snapshot is still being edited.
+	ids *idCell
+
 	lin *lineage // shared by every snapshot derived from one parse
 	gen int      // number of commits since the parse
 }
