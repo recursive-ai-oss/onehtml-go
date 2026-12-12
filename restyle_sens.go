@@ -1,6 +1,10 @@
 package onehtml
 
-import "recursiveai.org/go/onehtml/internal/selector"
+import (
+	"slices"
+
+	"recursiveai.org/go/onehtml/internal/selector"
+)
 
 // What a style rule can notice. Restyling after an edit has to find every
 // element whose rule matching the edit can change, and no more. The rules say
@@ -19,6 +23,13 @@ type mention struct {
 	sub, sib bool // on an ancestor / on a preceding sibling of the styled element
 	sibAll   bool // inside the "of S" of :nth-child(): any sibling is affected
 	has      bool // inside :has(): the elements :has() is on are affected
+
+	// A state mention reaches elements around the one whose state flipped only
+	// when the compound that holds the pseudo-class changes its truth for that
+	// element: gates are those compounds, and ungated says some mention could
+	// not be tied to one.
+	gates   []*cCompound
+	ungated bool
 }
 
 // structure is where a structural pseudo-class is used.
@@ -42,6 +53,11 @@ type sensitivity struct {
 	sibAdj   structure // the + combinator (sub: a descendant combinator lies to its right)
 	sibGen   structure // the ~ combinator
 
+	// state is where each interaction state (hover, focus, an open popover and
+	// so on) is read, by state; nil when no rule reads it. A change of the state
+	// of an element reaches what the mention says around it.
+	state [numStateKinds]*mention
+
 	usesHas     bool
 	hasSibling  bool // a sibling combinator inside :has()
 	hasOuter    bool // a :has() on a compound that is not the styled element
@@ -50,9 +66,22 @@ type sensitivity struct {
 	fullAny     bool // a pseudo-class whose state reaches too far to follow
 }
 
+// numStateKinds bounds the interaction states a selector can read.
+const numStateKinds = int(StateAutofill) + 1
+
 type analyzer struct {
 	s      *sensitivity
 	sibAll int
+
+	// items are the compiled selectors of the rule being read, which the
+	// parsed ones of the top level list match one for one. depth counts the
+	// lists being read, gate is the compiled top level compound being read
+	// (nil when it cannot be named), and ungate counts the nested selectors
+	// whose combinators put the state on other elements than that compound's.
+	items  []*cComplex
+	depth  int
+	gate   *cCompound
+	ungate int
 }
 
 func newSensitivity(sets []*ruleSet) *sensitivity {
@@ -61,7 +90,9 @@ func newSensitivity(sets []*ruleSet) *sensitivity {
 	for _, rs := range sets {
 		for _, r := range rs.rules {
 			if r.sel != nil && r.sel.list != nil {
+				a.items = r.sel.items
 				a.list(r.sel.list, chain{}, false)
+				a.items = nil
 			}
 			if sc := r.scope; sc != nil {
 				// The scoping root and limit decide which elements the rule
@@ -79,14 +110,32 @@ func newSensitivity(sets []*ruleSet) *sensitivity {
 }
 
 func (a *analyzer) list(l *selector.List, outer chain, inHas bool) {
+	top := a.depth == 0
+	a.depth++
+	defer func() { a.depth-- }()
 	for i := range l.Items {
 		c := &l.Items[i]
 		if c.Invalid {
 			continue
 		}
+		var cx *cComplex
+		if top && i < len(a.items) && a.items[i] != nil && len(a.items[i].comps) == len(c.Compounds) &&
+			!a.items[i].scoped && !a.items[i].never {
+			cx = a.items[i]
+		}
+		nested := !top && len(c.Compounds) > 1
+		if nested {
+			a.ungate++
+		}
 		run := outer
 		for j := len(c.Compounds) - 1; j >= 0; j-- {
 			cp := &c.Compounds[j]
+			if top {
+				a.gate = nil
+				if cx != nil {
+					a.gate = &cx.comps[j]
+				}
+			}
 			a.compound(cp, run, inHas)
 			switch cp.Comb {
 			case selector.CombDescendant, selector.CombChild:
@@ -106,6 +155,9 @@ func (a *analyzer) list(l *selector.List, outer chain, inHas bool) {
 				}
 				run.sib = true
 			}
+		}
+		if nested {
+			a.ungate--
 		}
 	}
 }
@@ -132,6 +184,28 @@ func (a *analyzer) mention(m map[string]*mention, key string, run chain, inHas b
 		mm = &mention{}
 		m[key] = mm
 	}
+	a.note(mm, run, inHas)
+}
+
+// state records a selector that reads an interaction state.
+func (a *analyzer) state(st InteractionState, run chain, inHas bool) {
+	mm := a.s.state[st]
+	if mm == nil {
+		mm = &mention{}
+		a.s.state[st] = mm
+	}
+	a.note(mm, run, inHas)
+	if inHas || !(run.sub || run.sib || a.sibAll > 0) {
+		return
+	}
+	if a.gate == nil || a.ungate > 0 || a.sibAll > 0 {
+		mm.ungated = true
+	} else if !slices.Contains(mm.gates, a.gate) {
+		mm.gates = append(mm.gates, a.gate)
+	}
+}
+
+func (a *analyzer) note(mm *mention, run chain, inHas bool) {
 	switch {
 	case inHas:
 		mm.has = true
@@ -188,6 +262,42 @@ func (a *analyzer) pseudo(sp *selector.Simple, run chain, inHas bool) {
 		s.firstEnd.add(run)
 	case selector.PseudoEmpty:
 		s.empty.add(run)
+	case selector.PseudoHover:
+		a.state(StateHover, run, inHas)
+	case selector.PseudoActive:
+		a.state(StateActive, run, inHas)
+	case selector.PseudoFocus:
+		a.state(StateFocus, run, inHas)
+	case selector.PseudoFocusVisible:
+		a.state(StateFocusVisible, run, inHas)
+	case selector.PseudoFocusWithin:
+		a.state(StateFocusWithin, run, inHas)
+	case selector.PseudoPopoverOpen:
+		a.state(StatePopoverOpen, run, inHas)
+		a.implicit("popover", run, inHas, false, false)
+	case selector.PseudoModal:
+		a.state(StateModal, run, inHas)
+	case selector.PseudoOpen, selector.PseudoClosed:
+		a.state(StateOpen, run, inHas)
+		a.implicit("open", run, inHas, false, false)
+	case selector.PseudoTargetCurrent:
+		a.state(StateTargetCurrent, run, inHas)
+	case selector.PseudoAutofill:
+		a.state(StateAutofill, run, inHas)
+	case selector.PseudoPlaying:
+		a.state(StatePlaying, run, inHas)
+	case selector.PseudoPaused:
+		a.state(StatePaused, run, inHas)
+	case selector.PseudoSeeking:
+		a.state(StateSeeking, run, inHas)
+	case selector.PseudoBuffering:
+		a.state(StateBuffering, run, inHas)
+	case selector.PseudoStalled:
+		a.state(StateStalled, run, inHas)
+	case selector.PseudoMuted:
+		a.state(StateMuted, run, inHas)
+	case selector.PseudoVolumeLocked:
+		a.state(StateVolumeLocked, run, inHas)
 	case selector.PseudoEnabled, selector.PseudoDisabled:
 		s.usesFieldse = true
 		a.implicit("disabled", run, inHas, true, false)
