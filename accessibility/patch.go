@@ -27,21 +27,21 @@ aria-invalid aria-required aria-readonly aria-disabled aria-haspopup aria-keysho
 aria-placeholder aria-live aria-atomic aria-relevant aria-busy aria-valuenow aria-valuemin aria-valuemax aria-valuetext
 aria-hidden aria-modal aria-orientation aria-autocomplete aria-multiline
 title alt placeholder href src id for class style name value disabled readonly required min max step tabindex hidden
-inert role lang target rel download width height autofocus`)
+inert role lang target rel download width height autofocus
+type checked selected multiple size label form open
+colspan rowspan scope headers abbr aria-rowindex aria-colindex aria-rowcount aria-colcount aria-rowspan aria-colspan aria-sort`)
 
 // patchDeclineElements are elements whose structure or state other nodes read
-// beyond what the patch follows (tables, disclosure widgets, form groups,
-// option lists, captions, frames and media).
-var patchDeclineElements = setOf(`table thead tbody tfoot tr td th caption colgroup col details summary dialog fieldset
-legend select option optgroup datalist figure figcaption slot template iframe frame frameset object embed audio video
+// beyond what the patch follows (dialogs, option lists a control names,
+// frames and media).
+var patchDeclineElements = setOf(`dialog datalist slot template iframe frame frameset object embed audio video
 canvas map area title`)
 
 // patchDeclineRoles are roles whose members count each other or their
 // contents (sets, grids, trees, menus, groups), so an edit around one is
 // not patched.
-var patchDeclineRoles = setOf(`listbox option combobox tab tablist tabpanel tree treeitem menu menubar menuitem
-menuitemcheckbox menuitemradio radiogroup radio grid treegrid table row rowgroup cell gridcell columnheader rowheader
-group toolbar`)
+var patchDeclineRoles = setOf(`tab tablist tabpanel tree treeitem menu menubar menuitem
+menuitemcheckbox menuitemradio radiogroup radio treegrid toolbar`)
 
 // A patchTrace says which nodes a patch recomputed, as DOM node indexes, so
 // that change records can be made from them alone.
@@ -65,6 +65,7 @@ type patchPlan struct {
 	texts      map[int32]struct{}
 	structural map[int32]struct{} // elements whose children changed
 	regions    map[int32]struct{} // blocks whose inline text may read a changed neighbour
+	gridDirty  map[int32]struct{} // elements whose place in a table, grid or row may have changed
 	seeds      []int32
 	items      []int32 // set items whose position or set size was worked out again
 
@@ -91,8 +92,6 @@ func (t *AXTree) patchable(cs *onehtml.ChangeSet) string {
 	switch {
 	case t.facts != nil:
 		return "the tree was built with rendered facts"
-	case t.hasOwns:
-		return "the page has aria-owns"
 	case t.limitHit:
 		return "a work limit was reached"
 	case t.work > t.cfg.maxNameWork/4:
@@ -123,13 +122,16 @@ func (t *AXTree) patch(cs *onehtml.ChangeSet, ns *onehtml.Styles) (*AXTree, *pat
 	p := &patchPlan{
 		old: t, doc: cs.New, cs: cs,
 		elems: map[int32]struct{}{}, added: map[int32]struct{}{}, texts: map[int32]struct{}{},
-		structural: map[int32]struct{}{}, regions: map[int32]struct{}{},
+		structural: map[int32]struct{}{}, regions: map[int32]struct{}{}, gridDirty: map[int32]struct{}{},
 	}
 	p.nt = t.skeleton(cs.New, ns)
 	// The scan reads styles of the old tree, which fill in on demand.
 	t.mu.Lock()
 	if p.scan(reach); p.reason == "" {
 		p.closure()
+	}
+	if p.reason == "" {
+		p.ownedInvolved()
 	}
 	t.mu.Unlock()
 	if p.reason != "" {
@@ -155,6 +157,15 @@ func (t *AXTree) skeleton(d *onehtml.Document, ns *onehtml.Styles) *AXTree {
 	nt.cs = make([]*onehtml.ComputedStyle, n)
 	nt.csOK = make([]bool, n)
 	nt.owner = t.owner
+	if t.hasOwns {
+		// Owners and what they own do not change in a patch, but the document
+		// may have gained text nodes, which are owned by no one.
+		nt.owner = slices.Grow(slices.Clone(t.owner), n-len(t.owner))
+		for len(nt.owner) < n {
+			nt.owner = append(nt.owner, -1)
+		}
+		nt.owned, nt.ownsIgnored, nt.hasOwns = t.owned, t.ownsIgnored, true
+	}
 	nt.cvRoot = maps.Clone(t.cvRoot)
 	if nt.cvRoot == nil {
 		nt.cvRoot = map[int32]bool{}
@@ -211,7 +222,7 @@ func (p *patchPlan) checkElement(n onehtml.Node) {
 		p.decline("a <" + name + "> element is involved")
 		return
 	}
-	if n.Has("aria-owns") {
+	if n.Has("aria-owns") && !p.old.hasOwns {
 		p.decline("an element states aria-owns")
 		return
 	}
@@ -236,9 +247,14 @@ func (p *patchPlan) scan(reach onehtml.StyleReach) {
 		case ch.Has(onehtml.ChangeMoved):
 			p.decline("a node moved")
 			return
+		case p.old.hasOwns && ch.Has(onehtml.ChangeRemoved|onehtml.ChangeAdded) && n.Kind() != onehtml.TextNode:
+			// Which elements an aria-owns reaches depends on where they are.
+			p.decline("an element came or went on a page with aria-owns")
+			return
 		case ch.Has(onehtml.ChangeRemoved):
 			par := n.Parent() // of the old snapshot
 			p.structural[int32(par.Index())] = struct{}{}
+			p.gridDirty[int32(par.Index())] = struct{}{}
 			p.seed(int32(par.Index()))
 			if n.Kind() == onehtml.TextNode || n.IsElement() {
 				p.removeSubtree(n)
@@ -246,11 +262,13 @@ func (p *patchPlan) scan(reach onehtml.StyleReach) {
 		case ch.Has(onehtml.ChangeAdded):
 			par := n.Parent()
 			p.structural[int32(par.Index())] = struct{}{}
+			p.gridDirty[int32(par.Index())] = struct{}{}
 			p.seed(int32(par.Index()))
 			p.addSubtree(n)
 		default:
 			if ch.Has(onehtml.ChangeChildren) && n.IsElement() {
 				p.structural[int32(n.Index())] = struct{}{}
+				p.gridDirty[int32(n.Index())] = struct{}{}
 				p.seed(int32(n.Index()))
 			}
 			if ch.Has(onehtml.ChangeText) && n.Kind() == onehtml.TextNode {
@@ -262,6 +280,18 @@ func (p *patchPlan) scan(reach onehtml.StyleReach) {
 			}
 		}
 	}
+	// A th is a column or a row header by what its row holds, so a row whose
+	// cells changed reads its headers again.
+	for e := range p.structural {
+		if n := D.NodeAt(int(e)); n.IsElement() && n.Is("tr") {
+			for c := n.FirstChild(); c.Valid(); c = c.NextSibling() {
+				if c.Is("th") {
+					p.seed(int32(c.Index()))
+				}
+			}
+		}
+	}
+	p.widgets()
 	for _, e := range reach.Elements {
 		p.styled(e, false)
 	}
@@ -272,6 +302,39 @@ func (p *patchPlan) scan(reach onehtml.StyleReach) {
 	_ = old
 	if len(p.elems)+len(p.texts)+len(p.added) > maxPatchNodes {
 		p.decline("the edit reaches too many nodes")
+	}
+}
+
+// ownedInvolved declines a patch on a page with aria-owns that reads again an
+// element an aria-owns gave to another parent, or one inside such an element:
+// its hidden status came through its owner, not its parent.
+func (p *patchPlan) ownedInvolved() {
+	if !p.old.hasOwns {
+		return
+	}
+	owned := func(n onehtml.Node) bool {
+		steps := 0
+		for a := n; a.IsElement(); a = a.Parent() {
+			if steps++; steps > maxPatchDepth {
+				return true
+			}
+			if i := a.Index(); i < len(p.old.owner) && p.old.owner[i] >= 0 {
+				return true
+			}
+		}
+		return false
+	}
+	for e := range p.elems {
+		if owned(p.doc.NodeAt(int(e))) {
+			p.decline("an element owned through aria-owns is involved")
+			return
+		}
+	}
+	for t := range p.texts {
+		if owned(p.doc.NodeAt(int(t)).Parent()) {
+			p.decline("an element owned through aria-owns is involved")
+			return
+		}
 	}
 }
 
@@ -456,6 +519,9 @@ func (p *patchPlan) attributes(n onehtml.Node, ch onehtml.Change) {
 			p.decline("the attribute " + name + " changed")
 			return
 		}
+		if gridAttrNames[name] {
+			p.gridDirty[int32(n.Index())] = struct{}{}
+		}
 		switch name {
 		case "id":
 			if a.HadOld && a.Old != "" {
@@ -615,4 +681,60 @@ func (p *patchPlan) idsOf(idx int32) []string {
 		}
 	}
 	return out
+}
+
+// gridAttrNames are the attributes that decide where a cell or row sits in
+// its table.
+var gridAttrNames = setOf(`colspan rowspan aria-rowindex aria-colindex aria-rowcount aria-colcount aria-rowspan aria-colspan`)
+
+// widgets reads again what a control reads from the elements around it:
+// everything of a select (its value is its selected option, and an option's
+// state counts its siblings), everything of a fieldset or details that was
+// itself touched (a disabled fieldset disables the controls inside it, a
+// closed details hides them), and the summaries of a details whose children
+// changed.
+func (p *patchPlan) widgets() {
+	D := p.doc
+	touched := make([]int32, 0, len(p.elems)+len(p.structural))
+	for e := range p.elems {
+		touched = append(touched, e)
+	}
+	for e := range p.structural {
+		if _, ok := p.elems[e]; !ok {
+			touched = append(touched, e)
+		}
+	}
+	slices.Sort(touched)
+	all := func(n onehtml.Node) {
+		for d := range n.Descendants() {
+			if d.IsElement() {
+				p.seed(int32(d.Index()))
+			}
+			if len(p.elems) > maxPatchNodes {
+				p.decline("the edit reaches too many nodes")
+				return
+			}
+		}
+	}
+	for _, e := range touched {
+		n := D.NodeAt(int(e))
+		if !n.IsElement() || p.reason != "" {
+			continue
+		}
+		steps := 0
+		for a := n; a.IsElement(); a = a.Parent() {
+			if steps++; steps > maxPatchDepth {
+				p.decline("the page is nested very deeply")
+				return
+			}
+			if a.Is("select") {
+				all(a)
+				break
+			}
+		}
+		switch {
+		case n.Is("fieldset") || n.Is("details"):
+			all(n)
+		}
+	}
 }

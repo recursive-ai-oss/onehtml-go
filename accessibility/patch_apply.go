@@ -54,6 +54,10 @@ func (p *patchPlan) updateIDs() {
 		p.decline("an ID changed on a page that repeats IDs")
 		return
 	}
+	if p.old.hasOwns {
+		p.decline("an ID changed on a page with aria-owns")
+		return
+	}
 	ids := maps.Clone(p.old.ids)
 	for _, r := range p.idRemove {
 		if ids[r.id] == r.idx {
@@ -110,6 +114,9 @@ func (p *patchPlan) addedInOrder() []onehtml.Node {
 // apply makes the new tree from the plan.
 func (p *patchPlan) apply() *patchTrace {
 	old, nt, D := p.old, p.nt, p.doc
+	if p.settleHidden(); p.reason != "" {
+		return nil
+	}
 	p.collectRegions()
 	if p.updateIDs(); p.reason != "" {
 		return nil
@@ -127,24 +134,10 @@ func (p *patchPlan) apply() *patchTrace {
 	texts := slices.Sorted(maps.Keys(p.texts))
 	added := p.addedInOrder()
 
-	// Hidden status. What came out the same leaves everything below it alone;
-	// what differs is not patched.
-	for _, e := range existing {
-		n := D.NodeAt(int(e))
-		wasCV := old.cvRoot[e]
-		delete(nt.cvRoot, e)
-		nt.hideNode(n)
-		if nt.hid[e] != old.hid[e] || nt.cvRoot[e] != wasCV {
-			p.decline("the hidden status of an element changed")
-			return nil
-		}
-	}
+	// Hidden status of the elements was settled first; texts follow their
+	// parents.
 	for _, t := range texts {
 		nt.hideNode(D.NodeAt(int(t)))
-		if nt.hid[t] != old.hid[t] {
-			p.decline("the hidden status of a text changed")
-			return nil
-		}
 	}
 	for _, n := range added {
 		nt.hideNode(n)
@@ -187,7 +180,8 @@ func (p *patchPlan) apply() *patchTrace {
 	}
 
 	// Nodes of the elements read again keep their place and children.
-	var dirtyNodes []int32 // tree ids, in the old numbering
+	var dirtyNodes []int32             // tree ids, in the old numbering
+	keepGrid := map[int32][]Property{} // table facts of the nodes read again, by DOM index
 	for _, e := range existing {
 		id := old.byDOM[e]
 		if id < 0 {
@@ -196,11 +190,21 @@ func (p *patchPlan) apply() *patchTrace {
 		ax := nt.baseElement(D.NodeAt(int(e)), nt.roles[e])
 		nt.finishElement(&ax)
 		o := &nt.nodes[id]
-		if ax.role != o.role || ax.chrome != o.chrome || ax.ignored != o.ignored {
-			p.decline("the role or ignored status of a node changed")
+		if ax.role != o.role || ax.chrome != o.chrome {
+			p.decline("the role of a node changed")
 			return nil
 		}
+		if ax.ignored != o.ignored {
+			// Siblings count each other in sets and tables only when exposed.
+			par := int32(D.NodeAt(int(e)).Parent().Index())
+			p.structural[par] = struct{}{}
+			p.gridDirty[par] = struct{}{}
+			o.ignored = ax.ignored
+		}
 		o.reasons = ax.reasons
+		if g := gridProps(o.props); g != nil {
+			keepGrid[old.nodes[id].dom] = g
+		}
 		o.name, o.desc, o.value, o.hasVal, o.props, o.nameSrc = "", "", "", false, nil, nameResult{}
 		dirtyNodes = append(dirtyNodes, id)
 	}
@@ -238,6 +242,10 @@ func (p *patchPlan) apply() *patchTrace {
 		if !n.IsElement() || int(e) >= len(old.byDOM) || old.byDOM[e] < 0 {
 			continue
 		}
+		if nt.cvRoot[e] && !old.cvRoot[e] {
+			nt.nodes[old.byDOM[e]].kids = nil // its contents are no longer rendered
+			continue
+		}
 		if noChildren(n) || nt.cvRoot[e] || nt.svgLeaf(n) {
 			continue
 		}
@@ -258,6 +266,11 @@ func (p *patchPlan) apply() *patchTrace {
 					nt.addText(pid, c)
 				case isNew:
 					nt.grow([]nodeFrame{{pid, []nodeKid{{n: c}}, 0}})
+				case c.IsElement() && nt.hid[ci]&hDisplay != 0:
+					// Not rendered any more: no node.
+				case c.IsElement() && (ci >= int32(len(old.byDOM)) || old.byDOM[ci] < 0):
+					// Rendered now, not before: its subtree is made anew.
+					nt.grow([]nodeFrame{{pid, []nodeKid{{n: c}}, 0}})
 				case ci < int32(len(old.byDOM)) && old.byDOM[ci] >= 0:
 					nt.nodes[pid].kids = append(nt.nodes[pid].kids, old.byDOM[ci])
 				}
@@ -269,16 +282,19 @@ func (p *patchPlan) apply() *patchTrace {
 		}
 		p.sets(parents)
 		for i, id := range dirtyNodes {
-			dirtyNodes[i] = nt.byDOM[old.nodes[id].dom]
+			dirtyNodes[i] = nt.byDOM[old.nodes[id].dom] // -1 for a node that left the tree
 		}
 	}
 	// Names, descriptions and properties of what was read again.
 	for _, id := range dirtyNodes {
-		nt.detailsOf(int(id))
+		if id >= 0 {
+			nt.detailsOf(int(id))
+		}
 	}
 	for _, id := range fresh {
 		nt.detailsOf(int(id))
 	}
+	p.regrid(keepGrid)
 	return p.trace(structural)
 }
 
@@ -378,6 +394,10 @@ func (p *patchPlan) sets(parents []int32) {
 		if i > 0 && s.hi <= last {
 			continue
 		}
+		// A node that stopped being an item must not keep its old place.
+		for i := s.lo; i < s.hi; i++ {
+			nt.nodes[i].pos, nt.nodes[i].size = 0, 0
+		}
 		nt.passSets(s.lo, s.hi)
 		for i := s.lo; i < s.hi; i++ {
 			if n := &nt.nodes[i]; n.kind == kElement && n.pos != 0 {
@@ -418,4 +438,164 @@ func (p *patchPlan) trace(structural map[int32]struct{}) *patchTrace {
 	}
 	slices.Sort(tr.examined)
 	return &tr
+}
+
+// gridProps lists the row and column facts among props, nil when none.
+func gridProps(props []Property) []Property {
+	var out []Property
+	for _, pr := range props {
+		if gridPropNames[pr.Name] {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// subtreeEnd gives the index just past the subtree of node id.
+func (t *AXTree) subtreeEnd(id int32) int32 {
+	j := id + 1
+	for int(j) < len(t.nodes) && t.nodes[j].depth > t.nodes[id].depth {
+		j++
+	}
+	return j
+}
+
+// regrid works out again the row and column facts of the tables an edit
+// reached: the nearest table, grid or tree grid around each element whose
+// children or whose placing attributes changed, and the tables of added
+// subtrees. Every node of those tables gets its facts anew; the nodes read
+// again elsewhere get back the facts they had. keep holds those, by DOM index.
+func (p *patchPlan) regrid(keep map[int32][]Property) {
+	nt := p.nt
+	type span struct{ lo, hi int32 }
+	var spans []span
+	for dom := range p.gridDirty {
+		if int(dom) >= len(nt.byDOM) {
+			continue
+		}
+		for c := nt.byDOM[dom]; c >= 0; c = nt.nodes[c].parent {
+			if nt.nodes[c].kind == kElement && isGridRole(nt.nodes[c].role) {
+				spans = append(spans, span{c, nt.subtreeEnd(c)})
+				break
+			}
+		}
+	}
+	for _, r := range p.addedRoots {
+		if id := nt.byDOM[r]; id >= 0 {
+			spans = append(spans, span{id, nt.subtreeEnd(id)})
+		}
+	}
+	slices.SortFunc(spans, func(a, b span) int { return int(a.lo) - int(b.lo) })
+	covered := func(id int32) bool {
+		for _, s := range spans {
+			if id >= s.lo && id < s.hi {
+				return true
+			}
+		}
+		return false
+	}
+	// Nodes read again outside every span keep their facts.
+	if len(spans) > 0 || len(keep) > 0 {
+		for dom, g := range keep {
+			id := nt.byDOM[dom]
+			if id < 0 || len(spans) > 0 && covered(id) {
+				continue
+			}
+			nt.nodes[id].props = append(nt.nodes[id].props, g...)
+		}
+	}
+	last := int32(-1)
+	for _, s := range spans {
+		if s.hi <= last {
+			continue
+		}
+		before := make([][]Property, s.hi-s.lo)
+		for k := s.lo; k < s.hi; k++ {
+			n := &nt.nodes[k]
+			n.props, before[k-s.lo] = splitGrid(n.props)
+		}
+		nt.passGridRange(s.lo, s.hi)
+		for k := s.lo; k < s.hi; k++ {
+			n := &nt.nodes[k]
+			if n.dom < 0 {
+				continue
+			}
+			if _, isNew := p.added[n.dom]; isNew {
+				continue
+			}
+			if _, after := splitGrid(n.props); !slices.Equal(after, before[k-s.lo]) {
+				p.items = append(p.items, n.dom)
+			}
+		}
+		last = s.hi
+	}
+}
+
+// splitGrid separates the row and column facts, which a build writes last,
+// from the other properties. The first result has no spare capacity, so a
+// later append does not write over the slice it came from.
+func splitGrid(props []Property) (rest, grid []Property) {
+	i := slices.IndexFunc(props, func(pr Property) bool { return gridPropNames[pr.Name] })
+	if i < 0 {
+		return props, nil
+	}
+	if !slices.ContainsFunc(props[i:], func(pr Property) bool { return !gridPropNames[pr.Name] }) {
+		return props[:i:i], props[i:]
+	}
+	for _, pr := range props {
+		if gridPropNames[pr.Name] {
+			grid = append(grid, pr)
+		} else {
+			rest = append(rest, pr)
+		}
+	}
+	return rest, grid
+}
+
+// settleHidden works out again the hidden status of the elements read again.
+// When an element's status differs from what it was (or it began or ceased to
+// hide its contents), everything below it is read again too, since the status
+// is inherited, and its parent's children and sets are made again, since the
+// element may have gained or lost its node or its place among its siblings.
+func (p *patchPlan) settleHidden() {
+	old, nt, D := p.old, p.nt, p.doc
+	order := p.sortedByDepth(p.elems)
+	for i := 0; i < len(order) && p.reason == ""; i++ {
+		e := order[i]
+		n := D.NodeAt(int(e))
+		wasCV := old.cvRoot[e]
+		delete(nt.cvRoot, e)
+		nt.hideNode(n)
+		if nt.hid[e] == old.hid[e] && nt.cvRoot[e] == wasCV {
+			continue
+		}
+		if old.hasOwns {
+			p.decline("the hidden status of an element changed on a page with aria-owns")
+			return
+		}
+		par := n.Parent()
+		p.structural[int32(par.Index())] = struct{}{}
+		p.gridDirty[int32(par.Index())] = struct{}{}
+		p.regionOf(par)
+		p.regionOf(n)
+		for d := range n.Descendants() {
+			di := int32(d.Index())
+			if _, isNew := p.added[di]; isNew {
+				continue
+			}
+			switch {
+			case d.IsElement():
+				if _, ok := p.elems[di]; !ok {
+					p.elems[di] = struct{}{}
+					order = append(order, di)
+				}
+			case d.Kind() == onehtml.TextNode:
+				p.texts[di] = struct{}{}
+			}
+			if len(p.elems)+len(p.texts) > maxPatchNodes {
+				p.decline("the edit reaches too many nodes")
+				return
+			}
+		}
+	}
 }

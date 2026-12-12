@@ -85,3 +85,69 @@ func TestComputedStyleSame(t *testing.T) {
 		t.Error("a nil or empty style is the same as something")
 	}
 }
+
+const narrowSheet = `.row{color:red} li:nth-child(even){color:blue} li + li{margin-top:1px}
+section:has(> .hot){color:green} :lang(fr) li{quotes:none} [dir=rtl] li{text-align:right}
+input:checked + label{color:teal} input:disabled{color:gray} li:not(.x):is(.row, .y){padding:1px}`
+
+func reachSet(t *testing.T, doc *onehtml.Document, e onehtml.Edit) map[int]bool {
+	t.Helper()
+	prev := doc.Style()
+	_, cs, err := doc.Apply(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, err := prev.Restyle(cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reach, ok := cur.ReachSince(prev)
+	if !ok {
+		t.Fatal("the restyle dropped every style")
+	}
+	all := indexes(reach.Elements)
+	for _, s := range reach.Subtrees {
+		all[s.Index()] = true
+	}
+	return all
+}
+
+// An attribute no rule reads, and a class no rule reads, reach the edited
+// element alone, however many form-state, :lang(), :dir(), :has() and
+// position rules the sheets hold.
+func TestRestyleReachNarrow(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("<style>" + narrowSheet + "</style><section><ul>")
+	for i := 0; i < 40; i++ {
+		sb.WriteString(`<li class=row><input type=checkbox><label>l</label></li>`)
+	}
+	sb.WriteString("</ul></section>")
+	doc, _ := onehtml.Parse(strings.NewReader(sb.String()))
+	li, _ := doc.SelectFirst("li:nth-child(7)")
+	for _, e := range []onehtml.Edit{onehtml.SetAttribute(li, "data-x", "t"), onehtml.SetAttribute(li, "class", "row zz")} {
+		if all := reachSet(t, doc, e); len(all) > 1 || !all[li.Index()] {
+			t.Errorf("edit reached %d elements, want only the edited one: %v", len(all), all)
+		}
+	}
+}
+
+// A row inserted among many reaches the new row and its neighbours, not every
+// child of the list, when the sheets read positions only of other element
+// types (the built-in sheet reads first-of-type of summary, for one).
+func TestRestyleReachInsertNarrow(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("<style>li:first-child{color:red} li:last-child{color:blue} li:nth-child(odd){margin:1px} li + li{margin-top:1px} ul:has(.hot){color:red}</style><ul>")
+	for i := 0; i < 60; i++ {
+		sb.WriteString("<li>x</li>")
+	}
+	sb.WriteString("</ul><div>")
+	for i := 0; i < 60; i++ {
+		sb.WriteString("<p>x</p>")
+	}
+	sb.WriteString("</div>")
+	doc, _ := onehtml.Parse(strings.NewReader(sb.String()))
+	p, _ := doc.SelectFirst("p:nth-child(30)")
+	if all := reachSet(t, doc, onehtml.InsertHTMLBefore(p, "<p>new</p>")); len(all) > 5 { // the new row, two neighbours, and the div, body and html a :has() reads
+		t.Errorf("a paragraph inserted reached %d elements: %v", len(all), all)
+	}
+}

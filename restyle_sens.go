@@ -35,12 +35,45 @@ type mention struct {
 // structure is where a structural pseudo-class is used.
 type structure struct {
 	on, sub, sib bool
+
+	// A compound that names an element type can only be true of elements of
+	// that type, so a change of position matters only to those. names holds
+	// the lower-cased type names read so far; anyName says some compound
+	// names none.
+	names   map[string]struct{}
+	anyName bool
 }
 
 func (s *structure) add(c chain) {
 	s.on = true
 	s.sub = s.sub || c.sub
 	s.sib = s.sib || c.sib
+}
+
+// addNamed is add for a compound with the given type name, empty for none.
+func (s *structure) addNamed(c chain, name string) {
+	s.add(c)
+	if name == "" {
+		s.anyName = true
+		return
+	}
+	if s.names == nil {
+		s.names = map[string]struct{}{}
+	}
+	s.names[name] = struct{}{}
+}
+
+// reads reports whether an element of snapshot d can be told apart by its
+// place: some compound that reads positions can be true of it.
+func (s *structure) reads(d *Document, id int32) bool {
+	if id < 0 || d.nodes[id].kind != ElementNode {
+		return false
+	}
+	if s.anyName {
+		return true
+	}
+	_, ok := s.names[asciiLowerString(d.atomString(d.nodes[id].name))]
+	return ok
 }
 
 // sensitivity is what every rule of an engine reads.
@@ -71,6 +104,7 @@ const numStateKinds = int(StateAutofill) + 1
 
 type analyzer struct {
 	s      *sensitivity
+	cname  string // type name of the compound being read, empty for none
 	sibAll int
 
 	// items are the compiled selectors of the rule being read, which the
@@ -163,6 +197,15 @@ func (a *analyzer) list(l *selector.List, outer chain, inHas bool) {
 }
 
 func (a *analyzer) compound(cp *selector.Compound, run chain, inHas bool) {
+	saved := a.cname
+	a.cname = ""
+	for i := range cp.Simples {
+		if sp := &cp.Simples[i]; sp.Kind == selector.KindType && sp.Name != "" {
+			a.cname = asciiLowerString(sp.Name)
+			break
+		}
+	}
+	defer func() { a.cname = saved }()
 	for i := range cp.Simples {
 		sp := &cp.Simples[i]
 		switch sp.Kind {
@@ -249,7 +292,7 @@ func (a *analyzer) pseudo(sp *selector.Simple, run chain, inHas bool) {
 			a.list(sp.Sub, run, true)
 		}
 	case selector.PseudoNthChild, selector.PseudoNthLastChild:
-		s.nth.add(run)
+		s.nth.addNamed(run, a.cname)
 		if sp.Sub != nil {
 			a.sibAll++
 			a.list(sp.Sub, run, inHas)
@@ -257,9 +300,9 @@ func (a *analyzer) pseudo(sp *selector.Simple, run chain, inHas bool) {
 		}
 	case selector.PseudoNthOfType, selector.PseudoNthLastOfType, selector.PseudoFirstOfType,
 		selector.PseudoLastOfType, selector.PseudoOnlyOfType, selector.PseudoNthCol, selector.PseudoNthLastCol:
-		s.nth.add(run)
+		s.nth.addNamed(run, a.cname)
 	case selector.PseudoFirstChild, selector.PseudoLastChild, selector.PseudoOnlyChild:
-		s.firstEnd.add(run)
+		s.firstEnd.addNamed(run, a.cname)
 	case selector.PseudoEmpty:
 		s.empty.add(run)
 	case selector.PseudoHover:
