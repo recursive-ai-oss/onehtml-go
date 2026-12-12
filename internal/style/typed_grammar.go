@@ -33,13 +33,13 @@ const (
 
 	// CSS UI 4 section 6.2 (compat values) as Chrome takes them; base is not
 	// accepted.
-	gAppearance = "none | auto | searchfield | textarea | checkbox | radio | menulist | listbox | meter | progress-bar | push-button | slider-horizontal | square-button | menulist-button | textfield | button"
+	gAppearance = "none | auto | searchfield | textarea | checkbox | radio | menulist | listbox | meter | progress-bar | push-button | slider-horizontal | square-button | menulist-button | textfield | button | base | base-select"
 )
 
 var grammarDefs = []struct{ names, def string }{
 	{"anchor-name", "none | <dashed-ident>#"},
 	{"anchor-scope", "none | all | <dashed-ident>#"},
-	{"position-anchor", "auto | none | <dashed-ident>"},
+	{"position-anchor", "auto | none | match-parent | <dashed-ident>"},
 	{"position-area", "none | " + gArea},
 	{"position-try-fallbacks", gTryFallbacks},
 	{"position-try-order", gTryOrder},

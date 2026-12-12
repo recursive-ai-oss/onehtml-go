@@ -30,6 +30,34 @@ func (rs *ruleSet) indexPseudo(r *rule) {
 	}
 }
 
+// collectPseudoNames gathers the names of the pseudo-elements the rules of all
+// sheets end in (always a non-nil map).
+func (e *engine) collectPseudoNames() map[string]struct{} {
+	m := map[string]struct{}{}
+	for _, rs := range e.sets {
+		for name := range rs.pseudo {
+			m[name] = struct{}{}
+		}
+	}
+	return m
+}
+
+// noRuleStyles reports that no rule can style the generated box of kind, so
+// the answer is none without looking at the element. It holds for kinds that
+// have a style only from rules: not ::marker (a list item has one anyway),
+// highlights, chained or multi-column parts, which take other paths.
+func (e *engine) noRuleStyles(kind string) bool {
+	if e.pseudoNames == nil || kind == "marker" || strings.Contains(kind, "::") || isHighlight(kind) {
+		return false
+	}
+	switch kind {
+	case "slider-thumb", "slider-track", "slider-fill", "column":
+		return false // also go by vendor names in selectors
+	}
+	_, ok := e.pseudoNames[kind]
+	return !ok
+}
+
 // namesScrollButton reports whether a rule outside the user agent sheet has a
 // selector ending in a ::scroll-button() pseudo-element. The user agent sheet
 // styles every button, but a button has a style only when some other sheet
@@ -388,6 +416,9 @@ func (s *Styles) PseudoStyle(n Node, kind string) *ComputedStyle {
 			return nil
 		}
 		return s.scrollButtonStyle(n, strings.TrimSpace(kind[len("scroll-button("):len(kind)-1]))
+	}
+	if s.eng.noRuleStyles(kind) {
+		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
