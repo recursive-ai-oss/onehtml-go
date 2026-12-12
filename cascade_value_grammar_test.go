@@ -16,7 +16,7 @@ func TestInvalidValueIsDropped(t *testing.T) {
 		{"rotate", "45deg", "45"},
 		{"position-area", "top left", "left right"},
 		{"anchor-name", "--a", "a"},
-		{"appearance", "none", "base"},
+		{"appearance", "none", "foo"},
 		{"border-inline-start-color", "red", "1px"},
 	} {
 		doc, st := styled(t, `<p id=x style="`+c.prop+`: `+c.good+`; `+c.prop+`: `+c.bad+`">`, onehtml.StyleContext{})
@@ -40,7 +40,7 @@ func TestSupportsUsesValueGrammars(t *testing.T) {
 		{"stroke-dasharray", "5, 3", true},
 		{"stroke-dasharray", "-5", false},
 		{"mask-image", "foo", false},
-		{"-webkit-appearance", "base", false},
+		{"-webkit-appearance", "base", true},
 		{"hyphenate-limit-chars", "auto 2", true},
 		{"x", "10", true},
 	} {

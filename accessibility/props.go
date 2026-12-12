@@ -59,6 +59,7 @@ func (t *AXTree) passDetails() {
 		}
 	}
 	t.passSets()
+	t.passGrid()
 }
 
 func (t *AXTree) documentTitle() string {

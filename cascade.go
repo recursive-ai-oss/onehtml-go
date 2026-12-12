@@ -289,6 +289,10 @@ type engine struct {
 	// buttonRules is set when a rule of the user or an author sheet names a
 	// ::scroll-button() pseudo-element; without one no scroll button has a style.
 	buttonRules bool
+	// pseudoNames holds the name of every pseudo-element some rule of any sheet
+	// ends in. A kind named by none has no style from rules, so a query for it
+	// answers without matching anything. Nil means unknown: every query matches.
+	pseudoNames map[string]struct{}
 
 	// shadow is true for a document with shadow roots. ntree counts the trees
 	// (the document and every root), and rootRank gives each root its rank in
@@ -493,6 +497,7 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 		}
 	}
 	e.buttonRules = e.namesScrollButton()
+	e.pseudoNames = e.collectPseudoNames()
 	return newStyles(d, ctx, e)
 }
 
