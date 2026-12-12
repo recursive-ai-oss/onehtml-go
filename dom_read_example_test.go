@@ -54,6 +54,11 @@ func ExampleDocument_ElementByID() {
 	// Output: 2 false
 }
 
+func ExampleDocument_HasDuplicateIDs() {
+	fmt.Println(parseBody(`<p id=a></p><p id=b></p>`).HasDuplicateIDs(), parseBody(`<p id=a></p><div id=a></div>`).HasDuplicateIDs())
+	// Output: false true
+}
+
 func ExampleNode_ElementsByTagName() {
 	doc := parseBody(`<div><P>1</P><span><p>2</p></span></div>`)
 	for p := range doc.Body().ElementsByTagName("P") {

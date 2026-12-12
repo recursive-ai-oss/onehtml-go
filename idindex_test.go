@@ -166,3 +166,59 @@ func collectElements(d *Document) []Node {
 	}
 	return out
 }
+
+func idPage(n int) *Document {
+	var b strings.Builder
+	b.WriteString("<!doctype html><body>")
+	for i := 0; i < n/5; i++ {
+		fmt.Fprintf(&b, `<div id=d%d><p id=p%d>text <b>x</b></p></div>`, i, i)
+	}
+	d, err := ParseBytes([]byte(b.String()))
+	if err != nil {
+		panic(err)
+	}
+	return d
+}
+
+// BenchmarkElementByID looks up an element near the end of a page of about
+// 50,000 nodes: through the index, by the walk the index replaces, and after
+// each of a run of edits that add a row.
+func BenchmarkElementByID(b *testing.B) {
+	d := idPage(50000)
+	last := fmt.Sprintf("p%d", 50000/5-1)
+	if !d.ElementByID(last).Valid() {
+		b.Fatal("missing element")
+	}
+	b.Run("index", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if !d.ElementByID(last).Valid() {
+				b.Fatal("missing")
+			}
+		}
+	})
+	b.Run("walk", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if !scanByID(d, last).Valid() {
+				b.Fatal("missing")
+			}
+		}
+	})
+	b.Run("edit-then-lookup", func(b *testing.B) {
+		b.ReportAllocs()
+		cur := d
+		i := 0
+		for b.Loop() {
+			i++
+			nd, _, err := cur.Apply(AppendHTML(cur.ElementByID("d1"), fmt.Sprintf(`<i id=n%d></i>`, i)), SetAttribute(cur.ElementByID("d2"), "title", "t"))
+			if err != nil {
+				b.Fatal(err)
+			}
+			cur = nd
+			if !cur.ElementByID(last).Valid() {
+				b.Fatal("missing")
+			}
+		}
+	})
+}

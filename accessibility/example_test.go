@@ -217,3 +217,18 @@ func benchPage(tb testing.TB, n int) *onehtml.Document {
 	}
 	return doc
 }
+
+func ExampleWithLazyBuild() {
+	doc, _ := onehtml.ParseBytes([]byte(`<nav aria-label="Main"><a href="/cart">Cart</a></nav><main><h1>Welcome</h1></main>`))
+	// A zero threshold builds lazily whatever the size: a node's name and
+	// properties are made when first read, and equal a whole build's.
+	tree, _ := accessibility.Tree(doc, accessibility.WithLazyBuild(0))
+	whole, _ := accessibility.Tree(doc, accessibility.WithLazyBuild(-1))
+	same := true
+	for n := range tree.Nodes() {
+		w, _ := whole.NodeFor(n.DOM())
+		same = same && n.Name() == w.Name() && n.Role() == w.Role()
+	}
+	fmt.Println(same, accessibility.DefaultLazyBuildThreshold)
+	// Output: true 8192
+}
