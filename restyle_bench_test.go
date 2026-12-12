@@ -24,7 +24,7 @@ func benchRestyle(b *testing.B, edit func(d *Document) Edit) (st *Styles, nd *Do
 	return st, nd, cs, opts
 }
 
-func firstMatch(b *testing.B, d *Document, sel string) Node {
+func firstMatch(b testing.TB, d *Document, sel string) Node {
 	b.Helper()
 	n, err := d.Root().SelectFirst(sel)
 	if err != nil || !n.Valid() {

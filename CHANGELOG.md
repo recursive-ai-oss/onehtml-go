@@ -7,6 +7,7 @@ follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- `Styles.WithContext` returns the receiver when the new context equals its own in every field the cascade reads (interaction state, form overrides, media and viewport values); a host that asks again after every key press no longer recomputes every element (8,000 paragraphs: 5.6 ms to 0.2 ms, indicative). A context that carries a `ContainerSizer` is never treated as equal. A restyle after a change of character data already revisits only the elements `:empty`, `:has()` and `:dir()` can see; that is now pinned by a randomized comparison with a fresh cascade.
 - `appearance` takes `base` and `base-select` (CSS Forms 1) and `position-anchor` takes `match-parent` (CSS Anchor Positioning 1); the grammar check added for both properties had rejected them.
 - `Styles.PseudoStyle` answers a generated-box kind (`::first-letter`, `::picker-icon` and the like) without matching or locking when no rule of any sheet ends in that pseudo-element; the set of names is gathered once per rule set. `::marker`, highlights, chained and multi-column kinds still take the full path.
 - `ruby-overhang` takes `none` (CSS Ruby 1 section 4.2) and `flex-wrap` takes `balance` (CSS Flexbox 2), also in `flex-flow`; both used to be dropped.
