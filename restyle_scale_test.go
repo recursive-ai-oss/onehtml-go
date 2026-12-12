@@ -102,11 +102,11 @@ func BenchmarkScaleRowInsert(b *testing.B) {
 	})
 }
 
-// BenchmarkScaleFlatInsert is a row added to one list of 50,000 items, the
-// case where every child of the list is a sibling.
+// BenchmarkScaleFlatInsert is a row added to one list of 50,000 items under
+// rules that read no position but the built-in ones: every child is a sibling.
 func BenchmarkScaleFlatInsert(b *testing.B) {
 	var sb strings.Builder
-	sb.WriteString("<style>" + scaleSheet + "</style><ul>")
+	sb.WriteString("<style>.row { color: #333 } li + li { margin-top: 2px }</style><ul>")
 	for i := 0; i < 50000; i++ {
 		sb.WriteString(`<li class=row>x</li>`)
 	}
