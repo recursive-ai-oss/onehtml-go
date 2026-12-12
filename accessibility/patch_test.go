@@ -40,8 +40,11 @@ const patchPage = `<!doctype html><html lang=en><head><title>Page</title><style>
 <table id=t><caption>Cap</caption><thead><tr id=hr><th>H1</th><th scope=col>H2</th></tr></thead><tbody id=tb><tr id=r1><td>a</td><td colspan=2>b</td></tr><tr id=r2><th>rh</th><td rowspan=2>c</td><td>d</td></tr><tr id=r3><td>e</td><td>f</td></tr></tbody><tfoot><tr><td>tot</td><td aria-colindex=4>x</td></tr></tfoot></table>
 <table id=t2><tr><td>one</td></tr><tr><td><table id=t3><tr><td>n1</td><td>n2</td></tr></table></td></tr></table>
 <div role=grid id=g1 aria-rowcount=40><div role=row aria-rowindex=7 id=gr1><div role=gridcell>g</div><div role=columnheader>h</div></div><div role=rowgroup><div role=row><div role=gridcell aria-colspan=2>w</div></div></div></div>
-<select id=s><option>a<option>b</select>
-<details><summary>Sum</summary>body</details>
+<select id=s><option>a<option selected>b<optgroup label=og><option>c</optgroup></select>
+<select id=s2 multiple size=3><option>x<option>y</select>
+<details id=dt><summary>Sum</summary>body <a href="#q">q</a></details><details open id=dt2><summary>Open</summary><p>inside</p></details>
+<fieldset id=fs><legend>Legend</legend><input id=fi1 aria-label=fi><button>fb</button></fieldset><fieldset id=fs2 disabled><legend>Off</legend><input id=fi2 aria-label=fj><select><option>z</select></fieldset>
+<figure id=fg><img alt=pic src=a.png><figcaption>Cap text</figcaption></figure>
 <div id=box>text <span id=sp>inline</span> text <i>it</i>
  more</div>
 <div id=live aria-live=polite>Live <span>status</span></div>
@@ -146,15 +149,17 @@ var (
 	patchAttrNames = []string{"aria-label", "aria-labelledby", "aria-describedby", "title", "alt", "for", "id", "class", "style", "hidden",
 		"role", "tabindex", "lang", "aria-hidden", "aria-owns", "contenteditable", "data-x", "value", "type", "name", "href", "disabled",
 		"aria-expanded", "aria-level", "aria-posinset", "aria-live", "placeholder", "aria-controls", "inert", "aria-checked", "open",
-		"colspan", "rowspan", "scope", "headers", "aria-rowindex", "aria-colindex", "aria-colspan", "aria-rowspan", "aria-rowcount", "aria-colcount", "aria-sort"}
-	patchIDs     = []string{"n1", "n2", "n3", "n4", "l1", "l2", "d1", "h1", "p1", "lb", "lk", "box", "sp", "f", "a1", "ol", "nw", "zz", "b1", "c1", "nav", "i1", "t", "t2", "tb", "r1", "r2", "r3", "hr", "g1", "gr1"}
+		"selected", "checked", "multiple", "size", "label", "form", "colspan", "rowspan", "scope", "headers", "aria-rowindex", "aria-colindex", "aria-colspan", "aria-rowspan", "aria-rowcount", "aria-colcount", "aria-sort"}
+	patchIDs     = []string{"n1", "n2", "n3", "n4", "l1", "l2", "d1", "h1", "p1", "lb", "lk", "box", "sp", "f", "a1", "ol", "nw", "zz", "b1", "c1", "nav", "i1", "t", "t2", "tb", "r1", "r2", "r3", "hr", "g1", "gr1", "s", "s2", "dt", "dt2", "fs", "fs2", "fg"}
 	patchClasses = []string{"hide", "vis", "blk", "inl", "up", "flex", "pos", "", "hide up", "x"}
 	patchSnips   = []string{"<li>new item</li>", `<li id=nw>New <a href="#n">x</a></li>`, "<p>para <b>b</b></p>", "<span>s</span>", "text ", " ",
 		`<label for=n1>L2</label>`, "<input id=n9>", "<b>bold</b>", "<br>", "<h4>head</h4>", `<div role=row><div role=cell>c</div></div>`,
 		"<tr><td>c</td></tr>", "<tr><th>h</th><td>c</td><td colspan=2>w</td></tr>", "<td>cell</td>", "<th scope=row>rh</th>", "<caption>cap</caption>",
 		"<tbody><tr><td>t</td></tr></tbody>", `<table><tr><td>in</td></tr></table>`, `<div role=cell>dc</div>`, `<div role=row aria-rowindex=3><div role=gridcell>x</div></div>`,
 		`<a href="/z" id=zz>zed</a>`, "<ul><li>a</li><li>b</li></ul>", `<span id=l1>dup</span>`, "<div hidden>h</div>",
-		`<section aria-label=S><p>in</p></section>`}
+		`<section aria-label=S><p>in</p></section>`,
+		"<option>o</option>", "<option selected>os</option>", "<optgroup label=g><option>q</option></optgroup>", "<legend>lg</legend>", "<summary>sm</summary>",
+		"<fieldset disabled><input aria-label=z></fieldset>", "<details open><summary>s</summary>t</details>", "<figcaption>fc</figcaption>", "<select><option>1<option>2</select>"}
 	patchTexts = []string{"changed", "", " ", "  two  words ", "x", "Hello world", "a\nb"}
 )
 
@@ -282,6 +287,27 @@ func TestPatchedTablesEqualFresh(t *testing.T) {
 	patched := runPatchSeeds(t, patchPage, inGrid, seeds, steps)
 	if patched < seeds*steps/4 {
 		t.Errorf("only %d table edits were patched", patched)
+	}
+}
+
+// TestPatchedWidgetsEqualFresh aims the edits at selects, fieldsets, details
+// and figures.
+func TestPatchedWidgetsEqualFresh(t *testing.T) {
+	seeds, steps := 300, 12
+	if testing.Short() {
+		seeds, steps = 60, 8
+	}
+	inWidget := func(n onehtml.Node) bool {
+		for a := n; a.IsElement(); a = a.Parent() {
+			if a.Is("select") || a.Is("fieldset") || a.Is("details") || a.Is("figure") || a.Is("optgroup") {
+				return true
+			}
+		}
+		return false
+	}
+	patched := runPatchSeeds(t, patchPage, inWidget, seeds, steps)
+	if patched < seeds*steps/4 {
+		t.Errorf("only %d widget edits were patched", patched)
 	}
 }
 
@@ -420,5 +446,21 @@ func TestPatchDeclines(t *testing.T) {
 		if got, want := fullDump(up), fullDump(fresh); got != want {
 			t.Errorf("%s: tree differs from fresh\n%s", c.name, firstDiff(got, want))
 		}
+	}
+}
+
+// TestPatchedOwnsEqualFresh runs the random edits over a page where one
+// element owns two others elsewhere in the document.
+func TestPatchedOwnsEqualFresh(t *testing.T) {
+	seeds, steps := 300, 12
+	if testing.Short() {
+		seeds, steps = 60, 8
+	}
+	page := strings.Replace(patchPage, "<div id=live", `<div id=own1 aria-owns="ow1 ow2"><span>owner</span></div><ul id=ow1><li>o1</li></ul><div id=ow2>owned <b>b</b></div><div id=live`, 1)
+	if page == patchPage {
+		t.Fatal("the owners were not added")
+	}
+	if patched := runPatchSeeds(t, page, nil, seeds, steps); patched < seeds*steps/8 {
+		t.Errorf("only %d edits were patched on a page with aria-owns", patched)
 	}
 }

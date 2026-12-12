@@ -54,6 +54,10 @@ func (p *patchPlan) updateIDs() {
 		p.decline("an ID changed on a page that repeats IDs")
 		return
 	}
+	if p.old.hasOwns {
+		p.decline("an ID changed on a page with aria-owns")
+		return
+	}
 	ids := maps.Clone(p.old.ids)
 	for _, r := range p.idRemove {
 		if ids[r.id] == r.idx {
@@ -564,6 +568,10 @@ func (p *patchPlan) settleHidden() {
 		nt.hideNode(n)
 		if nt.hid[e] == old.hid[e] && nt.cvRoot[e] == wasCV {
 			continue
+		}
+		if old.hasOwns {
+			p.decline("the hidden status of an element changed on a page with aria-owns")
+			return
 		}
 		par := n.Parent()
 		p.structural[int32(par.Index())] = struct{}{}
