@@ -60,7 +60,7 @@ func BenchmarkPseudoStyleGeneratedKinds(b *testing.B) {
 			if mode == "matching" {
 				s.eng.pseudoNames = nil
 			}
-			kinds := []string{"first-letter", "picker-icon", "details-content", "after"}
+			kinds := []string{"first-letter", "picker-icon", "details-content", "grammar-error"}
 			b.ReportAllocs()
 			for b.Loop() {
 				for _, e := range els {

@@ -49,7 +49,7 @@ func TestValueDefinitions(t *testing.T) {
 		{"interest-delay", []string{"normal", "1s", "1s 500ms", "normal 0s"}, []string{"-1s", "1", "normal normal normal", "auto"}},
 		{"interest-delay-start", []string{"normal", "2s"}, []string{"1s 2s", "-1s"}},
 		{"appearance", []string{"none", "auto", "checkbox", "menulist-button", "textfield", "base", "base-select"}, []string{"foo", "none auto", "1px"}},
-		{"-webkit-appearance", []string{"none", "button"}, []string{"base", "foo"}},
+		{"-webkit-appearance", []string{"none", "button", "base"}, []string{"foo"}},
 		{"x", []string{"1", "1px", "5%", "-3px", "calc(1px + 2px)"}, []string{"red", "1 2", "auto", "1deg"}},
 		{"cy", []string{"0", "10"}, []string{"foo"}},
 		{"r", []string{"5", "5px", "10%"}, []string{"-1", "auto", "red"}},
