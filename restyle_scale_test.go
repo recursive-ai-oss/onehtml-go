@@ -101,3 +101,30 @@ func BenchmarkScaleRowInsert(b *testing.B) {
 		return InsertHTMLBefore(firstMatch(b, d, "section li:nth-child(5)"), `<li class="row"><span class="cell">n</span></li>`)
 	})
 }
+
+// BenchmarkScaleFlatInsert is a row added to one list of 50,000 items, the
+// case where every child of the list is a sibling.
+func BenchmarkScaleFlatInsert(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString("<style>" + scaleSheet + "</style><ul>")
+	for i := 0; i < 50000; i++ {
+		sb.WriteString(`<li class=row>x</li>`)
+	}
+	sb.WriteString("</ul>")
+	d, err := ParseBytes([]byte(sb.String()))
+	if err != nil {
+		b.Fatal(err)
+	}
+	st := d.Style()
+	li := firstMatch(b, d, "li:nth-child(25000)")
+	_, cs, err := d.Apply(InsertHTMLBefore(li, `<li class=row>new</li>`))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := st.Restyle(cs); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
