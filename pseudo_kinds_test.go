@@ -51,15 +51,24 @@ func TestPseudoKindShortcutKeepsResults(t *testing.T) {
 	}
 }
 
+// BenchmarkPseudoStyleGeneratedKinds compares lookups decided from the rule set
+// with the full matching they replace (the names set cleared).
 func BenchmarkPseudoStyleGeneratedKinds(b *testing.B) {
-	s, els := benchPseudoDoc(b, false)
-	kinds := []string{"first-letter", "picker-icon", "details-content", "grammar-error"}
-	b.ReportAllocs()
-	for b.Loop() {
-		for _, e := range els {
-			for _, k := range kinds {
-				s.PseudoStyle(e, k)
+	for _, mode := range []string{"decided", "matching"} {
+		b.Run(mode, func(b *testing.B) {
+			s, els := benchPseudoDoc(b, false)
+			if mode == "matching" {
+				s.eng.pseudoNames = nil
 			}
-		}
+			kinds := []string{"first-letter", "picker-icon", "details-content", "after"}
+			b.ReportAllocs()
+			for b.Loop() {
+				for _, e := range els {
+					for _, k := range kinds {
+						s.PseudoStyle(e, k)
+					}
+				}
+			}
+		})
 	}
 }
