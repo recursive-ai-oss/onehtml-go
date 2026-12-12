@@ -6,6 +6,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Tests
+- Every pseudo-class the selector parser lists, with each functional form, runs through `Select`, `SelectFirst`, `Matches` and `Closest` on the parsed tree, an editor's pending tree and its committed snapshot, alone, in a compound, in a list and inside `:is()`, `:where()`, `:not()` and `:has()`: no panic, no error for an accepted selector and the same answer on every tree. A pseudo-class added to the parser without a form in the sweep fails it. Interaction states are checked through `WithState`. It found nothing to fix.
+
 ### Changed
 - `:hover` and `:active` stop at the top layer: the chain from the hovered or active element ends at the first element listed in `StyleContext.PopoverOpen` or `StyleContext.Modal`, that element included, so its DOM ancestors and the page behind a modal dialog no longer match (HTML Standard, the top layer; Selectors 4 section 11). Elements outside the top layer, a non-modal dialog for one, keep their whole chain. `:focus-within` is unchanged.
 - Accessibility: `time`, `month`, `week` and `datetime-local` inputs keep their Chrome roles (`InputTime`, `DateTime`) and now expose the sanitized value: an invalid string is no value, and a local date and time is normalized (`T`, no zero seconds).
