@@ -221,7 +221,15 @@ func (m *matcher) formOwner(id int32) int32 {
 	d := m.d
 	r := &d.nodes[id]
 	if v, ok := m.attrStr(r, "form"); ok {
-		for n := range d.h(m.rootOf(id)).Descendants() {
+		root := m.rootOf(id)
+		if root == 0 {
+			// The document's own tree: the index answers without a walk.
+			if i := d.elementIndexByID(v); i >= 0 && m.isHTML(i, "form") {
+				return i
+			}
+			return -1
+		}
+		for n := range d.h(root).Descendants() {
 			if n.rec().kind == ElementNode {
 				if iv, ok := m.attrStr(n.rec(), "id"); ok && iv == v {
 					if m.isHTML(n.id, "form") {

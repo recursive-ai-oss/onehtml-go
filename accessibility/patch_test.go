@@ -313,6 +313,18 @@ func TestPatchedWidgetsEqualFresh(t *testing.T) {
 
 // runPatchSeeds is the body of those tests: it returns how many updates were patched.
 func runPatchSeeds(t *testing.T, page string, only func(onehtml.Node) bool, seeds, steps int) int {
+	return runPatchSeedsMode(t, page, only, seeds, steps, false)
+}
+
+// runPatchSeedsMode is runPatchSeeds with the updated chain built lazily when
+// lazy is set: most steps then read only a few nodes, so the next patch
+// starts from a tree whose details are partly made, and every few steps
+// everything is compared with a whole build.
+func runPatchSeedsMode(t *testing.T, page string, only func(onehtml.Node) bool, seeds, steps int, lazy bool) int {
+	chain, whole := []Option{WithLazyBuild(-1)}, []Option{WithLazyBuild(-1)}
+	if lazy {
+		chain = []Option{WithLazyBuild(0)}
+	}
 	patched, declined := 0, 0
 	reasons := map[string]int{}
 	for seed := 0; seed < seeds; seed++ {
@@ -321,7 +333,7 @@ func runPatchSeeds(t *testing.T, page string, only func(onehtml.Node) bool, seed
 		if err != nil {
 			t.Fatal(err)
 		}
-		tree, err := Tree(doc)
+		tree, err := Tree(doc, chain...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -352,7 +364,7 @@ func runPatchSeeds(t *testing.T, page string, only func(onehtml.Node) bool, seed
 			if err != nil {
 				t.Fatalf("seed %d step %d: %v", seed, step, err)
 			}
-			fresh, err := Tree(nd)
+			fresh, err := Tree(nd, whole...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -362,6 +374,11 @@ func runPatchSeeds(t *testing.T, page string, only func(onehtml.Node) bool, seed
 			} else {
 				declined++
 				reasons[info.PatchDeclined]++
+			}
+			if lazy && step < steps-1 && p.r.Intn(3) != 0 {
+				partialLook(up, p.r)
+				doc, tree = nd, up
+				continue
 			}
 			if got, want := fullDump(up), fullDump(fresh); got != want {
 				t.Fatalf("seed %d step %d (%+v) %s: the updated tree differs from a fresh build\n%s", seed, step, info, csText(cs), firstDiff(got, want))
@@ -462,5 +479,31 @@ func TestPatchedOwnsEqualFresh(t *testing.T) {
 	}
 	if patched := runPatchSeeds(t, page, nil, seeds, steps); patched < seeds*steps/8 {
 		t.Errorf("only %d edits were patched on a page with aria-owns", patched)
+	}
+}
+
+// Removing an element that owns another, or the ancestor of one, gives a tree
+// equal to a fresh build: the owned elements go back to their DOM parents.
+func TestPatchRemovedOwnerEqualsFresh(t *testing.T) {
+	page := `<!doctype html><ul><li>a</li><li><a href=/b id=lb>Beta</a></li></ul><div role=grid><div role=row id=gr1><div role=gridcell>g</div></div><div role=rowgroup><div role=row><div role=gridcell aria-owns="lb gr1">w</div></div></div></div>`
+	for _, sel := range []string{"[role=rowgroup]", "[aria-owns]", "#lb", "#gr1"} {
+		doc, _ := onehtml.ParseBytes([]byte(page))
+		tree, err := Tree(doc, WithLazyBuild(-1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		el, _ := doc.SelectFirst(sel)
+		nd, cs, err := doc.Apply(onehtml.RemoveNode(el))
+		if err != nil {
+			t.Fatal(err)
+		}
+		up, err := tree.Update(cs, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh, _ := Tree(nd, WithLazyBuild(-1))
+		if got, want := fullDump(up), fullDump(fresh); got != want {
+			t.Errorf("removing %s (%+v): differs from fresh\n%s", sel, up.UpdateInfo(), firstDiff(got, want))
+		}
 	}
 }

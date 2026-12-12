@@ -73,6 +73,10 @@ func (t *AXTree) ChangesTo(later *AXTree, cs *onehtml.ChangeSet) *Changes {
 // an incremental update the records are made from the nodes that were read
 // again alone; they equal [AXTree.ChangesTo] on the receiver and the result.
 func (t *AXTree) UpdateWithChanges(cs *onehtml.ChangeSet, styles *onehtml.Styles) (*AXTree, *Changes, error) {
+	// The records compare set positions and table facts, which a patch of a
+	// lazy tree keeps up only where they have been made.
+	t.ensureSets()
+	t.ensureGrid()
 	nt, tr, err := t.updateWith(cs, styles)
 	if err != nil {
 		return nil, nil, err

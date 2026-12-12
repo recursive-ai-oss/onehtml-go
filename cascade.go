@@ -618,13 +618,8 @@ func (s *Styles) labelControl(label int32) int32 {
 		}
 	}
 	if f, ok := d.h(label).Get("for"); ok {
-		for n := range d.Root().Descendants() {
-			if v, ok := n.Get("id"); ok && v == f {
-				if labelable(n.id) {
-					return n.id
-				}
-				return -1
-			}
+		if i := d.elementIndexByID(f); i >= 0 && labelable(i) {
+			return i
 		}
 		return -1
 	}

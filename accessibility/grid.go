@@ -36,7 +36,7 @@ type GridPosition struct {
 // aria-colcount, aria-rowspan or aria-colspan wins over the computed value; a
 // value below the lower bound the ARIA specification sets counts as absent.
 func (n Node) Grid() (g GridPosition, ok bool) {
-	for _, p := range n.rec().props {
+	for _, p := range n.full().props {
 		v := int(p.Num)
 		switch p.Name {
 		case "rowindex":
@@ -207,11 +207,13 @@ type gridRow struct {
 func (t *AXTree) placeGrid(id int32, g *gridCtx) {
 	var rows []*gridRow
 	var openRows, openGroups []int32
+	var openPos []int // position in rows of each open row
 	cells := 0
 	for j := id + 1; j < g.end(id); j++ {
 		n := &t.nodes[j]
 		for len(openRows) > 0 && g.end(openRows[len(openRows)-1]) <= j {
 			openRows = openRows[:len(openRows)-1]
+			openPos = openPos[:len(openPos)-1]
 		}
 		for len(openGroups) > 0 && g.end(openGroups[len(openGroups)-1]) <= j {
 			openGroups = openGroups[:len(openGroups)-1]
@@ -237,17 +239,12 @@ func (t *AXTree) placeGrid(id int32, g *gridCtx) {
 			}
 			rows = append(rows, &g)
 			openRows = append(openRows, j)
+			openPos = append(openPos, len(rows)-1)
 		case isCellRole(n.role) && len(openRows) > 0 && cells < gridMaxCells:
 			cells++
-			r := rows[len(rows)-1]
-			if r.id != openRows[len(openRows)-1] {
-				for k := len(rows) - 1; k >= 0; k-- {
-					if rows[k].id == openRows[len(openRows)-1] {
-						r = rows[k]
-						break
-					}
-				}
-			}
+			// The cell belongs to the innermost open row, which is not the
+			// last one made when rows nest.
+			r := rows[openPos[len(openPos)-1]]
 			r.cells = append(r.cells, j)
 		}
 	}

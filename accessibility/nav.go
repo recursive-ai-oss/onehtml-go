@@ -79,6 +79,7 @@ func (t *AXTree) NavigationLists() *NavigationLists {
 	if !t.ok() {
 		return nl
 	}
+	t.fillAll()
 	b := &rvBuilder{t: t}
 	b.prepare()
 	var landmarkStack []int32 // ids of listed landmarks that are ancestors of the current node

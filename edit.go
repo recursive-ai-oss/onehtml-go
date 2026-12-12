@@ -212,6 +212,7 @@ func (e *Editor) begin() *Document {
 	w := new(Document)
 	*w = *b
 	w.gen = b.gen + 1
+	w.ids = nil // the tree is not final until the commit
 	if b.slots != nil {
 		w.slots = &slotCell{}
 	}

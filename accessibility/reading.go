@@ -129,6 +129,7 @@ func (t *AXTree) ReadingView() *ReadingView {
 	if !t.ok() {
 		return &ReadingView{}
 	}
+	t.fillAll()
 	b := &rvBuilder{t: t}
 	b.prepare()
 	b.walk()

@@ -32,7 +32,7 @@ func (t *AXTree) popoverInvokerTarget(n onehtml.Node) (onehtml.Node, bool) {
 	if id == "" {
 		return onehtml.Node{}, false
 	}
-	tg, ok := t.ids[id]
+	tg, ok := t.idOf(id)
 	if !ok {
 		return onehtml.Node{}, false
 	}

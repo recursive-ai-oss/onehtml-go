@@ -243,7 +243,7 @@ func (t *AXTree) roleDiagnostics(n onehtml.Node, role string, toks []string, r *
 				if i >= cfg.maxIDRefs {
 					break
 				}
-				if _, ok := t.ids[id]; !ok {
+				if _, ok := t.idOf(id); !ok {
 					add("broken-id-reference", name)
 					break
 				}

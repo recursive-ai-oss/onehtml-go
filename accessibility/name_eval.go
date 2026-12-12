@@ -172,7 +172,7 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 				t.limitHit = true
 				break
 			}
-			ref, ok := t.ids[id]
+			ref, ok := t.idOf(id)
 			if !ok || seen[ref] {
 				continue
 			}
@@ -336,7 +336,7 @@ func (r *nameRun) stepNode(f *nframe, ret string) step {
 						t.limitHit = true
 						break
 					}
-					if ref, ok := t.ids[id]; ok && !seen[ref] {
+					if ref, ok := t.idOf(id); ok && !seen[ref] {
 						seen[ref] = true
 						f.refs = append(f.refs, ref)
 					}

@@ -33,6 +33,10 @@ func (t *AXTree) passNodes() {
 		t.byDOM[i] = -1
 	}
 	root := t.doc.Root()
+	if t.nodes == nil {
+		t.nodes = make([]axNode, 0, t.doc.Len()/2+16)
+	}
+	t.kidPool = make([]int32, 0, t.doc.Len()/2+16)
 	t.nodes = append(t.nodes, axNode{dom: int32(root.Index()), kind: kDocument, role: "RootWebArea", parent: -1})
 	t.byDOM[root.Index()] = 0
 	t.grow([]nodeFrame{{0, t.kidsOf(root), 0}})
@@ -134,9 +138,24 @@ func (t *AXTree) grow(stack []nodeFrame) {
 			if t.facts != nil && t.roles[c.Index()].role == "combobox" && c.Is("select") && t.facts.has(c.Index()) {
 				id = t.link(id, axNode{dom: -1, kind: kGenerated, role: "MenuListPopup"})
 			}
-			stack = append(stack, nodeFrame{id, t.kidsOf(c), 0})
+			kids := t.kidsOf(c)
+			t.reserveKids(id, len(kids))
+			stack = append(stack, nodeFrame{id, kids, 0})
 		}
 	}
+}
+
+// reserveKids gives node id room for n children out of a shared block, so a
+// page of many small lists does not grow each child list one append at a
+// time. A node that gets more children than reserved grows as usual.
+func (t *AXTree) reserveKids(id int32, n int) {
+	ax := &t.nodes[id]
+	if n == 0 || cap(ax.kids) > 0 || cap(t.kidPool)-len(t.kidPool) < n {
+		return
+	}
+	lo := len(t.kidPool)
+	t.kidPool = t.kidPool[:lo+n]
+	ax.kids = t.kidPool[lo : lo : lo+n]
 }
 
 func (t *AXTree) link(parent int32, n axNode) int32 {
@@ -264,7 +283,7 @@ func (t *AXTree) isLabelForCheck(n onehtml.Node) bool {
 	}
 	var target onehtml.Node
 	if f, ok := n.Get("for"); ok {
-		if id, ok := t.ids[f]; ok {
+		if id, ok := t.idOf(f); ok {
 			target = t.doc.NodeAt(int(id))
 		}
 	} else {
