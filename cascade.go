@@ -508,17 +508,7 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 	for i, rs := range e.sets {
 		s.stamps[i] = make([]int32, len(rs.rules))
 	}
-	opts := []QueryOption{WithState(s.interaction)}
-	if ctx.TargetFragment != "" {
-		opts = append(opts, WithTargetFragment(ctx.TargetFragment))
-	}
-	if ctx.ViewTransition {
-		opts = append(opts, WithViewTransition(ctx.ViewTransitionTypes...))
-	}
-	if ctx.Forms.Len() > 0 {
-		opts = append(opts, WithFormStates(ctx.Forms))
-	}
-	s.matcher = NewMatcher(opts...)
+	s.matcher = NewMatcher(s.matchOptions()...)
 	s.formAssoc = s.nodeSet(ctx.FormAssociated)
 	s.focusWithin = s.ancestorsOf(ctx.Focus, false)
 	s.hover = s.ancestorsOf(ctx.Hover, true)
@@ -529,6 +519,23 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 		s.host[i] = s.nodeSet(ns)
 	}
 	return s
+}
+
+// matchOptions are the query options a matcher needs to answer as these
+// styles do.
+func (s *Styles) matchOptions() []QueryOption {
+	ctx := &s.ctx
+	opts := []QueryOption{WithState(s.interaction)}
+	if ctx.TargetFragment != "" {
+		opts = append(opts, WithTargetFragment(ctx.TargetFragment))
+	}
+	if ctx.ViewTransition {
+		opts = append(opts, WithViewTransition(ctx.ViewTransitionTypes...))
+	}
+	if ctx.Forms.Len() > 0 {
+		opts = append(opts, WithFormStates(ctx.Forms))
+	}
+	return opts
 }
 
 // nodeSet is the set of the elements of this document among ns.
@@ -705,8 +712,9 @@ func (s *Styles) Diagnostics() []StyleDiagnostic {
 // WithContext returns the styles under another context. When the context is
 // equal to the receiver's in every field, the receiver itself is returned.
 // When only the
-// interaction state differs (hover, focus, active, target) the rules and
-// shared styles are reused and elements are computed again on demand; a change
+// interaction state differs (hover, focus, active, open, media states) the
+// rules and shared styles are reused, and so is the style of every element no
+// rule can tell the change from; the others are computed again on demand. A change
 // of media features or of the viewport size gathers the style sources again,
 // using opts, because viewport units are measured in the shared styles.
 func (s *Styles) WithContext(ctx StyleContext, opts ...StyleOption) *Styles {
@@ -720,7 +728,7 @@ func (s *Styles) WithContext(ctx StyleContext, opts ...StyleOption) *Styles {
 			// still the one a new computation would give.
 			return s
 		}
-		return newStyles(s.doc, ctx, s.eng)
+		return s.carryState(ctx)
 	}
 	return s.doc.Style(append(opts[:len(opts):len(opts)], WithStyleContext(ctx))...)
 }

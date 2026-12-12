@@ -110,6 +110,15 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 			return ns, nil
 		}
 	}
+	s.carryStyles(ns, dirty)
+	return ns, nil
+}
+
+// carryStyles gives ns, the styles of the same or an edited snapshot, every
+// style of s except those of the elements dirty names, which are computed
+// again: those of whole subtrees when read, and those named one by one now,
+// forgetting what is below one only if its style came out different.
+func (s *Styles) carryStyles(ns *Styles, dirty *dirtySet) {
 	s.mu.Lock()
 	copy(ns.styles, s.styles)
 	s.mu.Unlock()
@@ -124,7 +133,7 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 	for id := range dirty.self {
 		own = append(own, id)
 	}
-	slices.SortFunc(own, func(a, b int32) int { return cmp32(int32(d.depth(a)), int32(d.depth(b))) })
+	slices.SortFunc(own, func(a, b int32) int { return cmp32(int32(ns.doc.depth(a)), int32(ns.doc.depth(b))) })
 	ns.mu.Lock()
 	defer ns.mu.Unlock()
 	for _, id := range own {
@@ -137,7 +146,6 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 			ns.dropBelow(id)
 		}
 	}
-	return ns, nil
 }
 
 // carry finds an element named by the interaction state in the new snapshot.
