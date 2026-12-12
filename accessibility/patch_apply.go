@@ -110,6 +110,9 @@ func (p *patchPlan) addedInOrder() []onehtml.Node {
 // apply makes the new tree from the plan.
 func (p *patchPlan) apply() *patchTrace {
 	old, nt, D := p.old, p.nt, p.doc
+	if p.settleHidden(); p.reason != "" {
+		return nil
+	}
 	p.collectRegions()
 	if p.updateIDs(); p.reason != "" {
 		return nil
@@ -127,24 +130,10 @@ func (p *patchPlan) apply() *patchTrace {
 	texts := slices.Sorted(maps.Keys(p.texts))
 	added := p.addedInOrder()
 
-	// Hidden status. What came out the same leaves everything below it alone;
-	// what differs is not patched.
-	for _, e := range existing {
-		n := D.NodeAt(int(e))
-		wasCV := old.cvRoot[e]
-		delete(nt.cvRoot, e)
-		nt.hideNode(n)
-		if nt.hid[e] != old.hid[e] || nt.cvRoot[e] != wasCV {
-			p.decline("the hidden status of an element changed")
-			return nil
-		}
-	}
+	// Hidden status of the elements was settled first; texts follow their
+	// parents.
 	for _, t := range texts {
 		nt.hideNode(D.NodeAt(int(t)))
-		if nt.hid[t] != old.hid[t] {
-			p.decline("the hidden status of a text changed")
-			return nil
-		}
 	}
 	for _, n := range added {
 		nt.hideNode(n)
@@ -197,9 +186,16 @@ func (p *patchPlan) apply() *patchTrace {
 		ax := nt.baseElement(D.NodeAt(int(e)), nt.roles[e])
 		nt.finishElement(&ax)
 		o := &nt.nodes[id]
-		if ax.role != o.role || ax.chrome != o.chrome || ax.ignored != o.ignored {
-			p.decline("the role or ignored status of a node changed")
+		if ax.role != o.role || ax.chrome != o.chrome {
+			p.decline("the role of a node changed")
 			return nil
+		}
+		if ax.ignored != o.ignored {
+			// Siblings count each other in sets and tables only when exposed.
+			par := int32(D.NodeAt(int(e)).Parent().Index())
+			p.structural[par] = struct{}{}
+			p.gridDirty[par] = struct{}{}
+			o.ignored = ax.ignored
 		}
 		o.reasons = ax.reasons
 		if g := gridProps(o.props); g != nil {
@@ -242,6 +238,10 @@ func (p *patchPlan) apply() *patchTrace {
 		if !n.IsElement() || int(e) >= len(old.byDOM) || old.byDOM[e] < 0 {
 			continue
 		}
+		if nt.cvRoot[e] && !old.cvRoot[e] {
+			nt.nodes[old.byDOM[e]].kids = nil // its contents are no longer rendered
+			continue
+		}
 		if noChildren(n) || nt.cvRoot[e] || nt.svgLeaf(n) {
 			continue
 		}
@@ -262,6 +262,11 @@ func (p *patchPlan) apply() *patchTrace {
 					nt.addText(pid, c)
 				case isNew:
 					nt.grow([]nodeFrame{{pid, []nodeKid{{n: c}}, 0}})
+				case c.IsElement() && nt.hid[ci]&hDisplay != 0:
+					// Not rendered any more: no node.
+				case c.IsElement() && (ci >= int32(len(old.byDOM)) || old.byDOM[ci] < 0):
+					// Rendered now, not before: its subtree is made anew.
+					nt.grow([]nodeFrame{{pid, []nodeKid{{n: c}}, 0}})
 				case ci < int32(len(old.byDOM)) && old.byDOM[ci] >= 0:
 					nt.nodes[pid].kids = append(nt.nodes[pid].kids, old.byDOM[ci])
 				}
@@ -273,12 +278,14 @@ func (p *patchPlan) apply() *patchTrace {
 		}
 		p.sets(parents)
 		for i, id := range dirtyNodes {
-			dirtyNodes[i] = nt.byDOM[old.nodes[id].dom]
+			dirtyNodes[i] = nt.byDOM[old.nodes[id].dom] // -1 for a node that left the tree
 		}
 	}
 	// Names, descriptions and properties of what was read again.
 	for _, id := range dirtyNodes {
-		nt.detailsOf(int(id))
+		if id >= 0 {
+			nt.detailsOf(int(id))
+		}
 	}
 	for _, id := range fresh {
 		nt.detailsOf(int(id))
@@ -382,6 +389,10 @@ func (p *patchPlan) sets(parents []int32) {
 	for i, s := range spans {
 		if i > 0 && s.hi <= last {
 			continue
+		}
+		// A node that stopped being an item must not keep its old place.
+		for i := s.lo; i < s.hi; i++ {
+			nt.nodes[i].pos, nt.nodes[i].size = 0, 0
 		}
 		nt.passSets(s.lo, s.hi)
 		for i := s.lo; i < s.hi; i++ {
@@ -535,4 +546,48 @@ func splitGrid(props []Property) (rest, grid []Property) {
 		}
 	}
 	return rest, grid
+}
+
+// settleHidden works out again the hidden status of the elements read again.
+// When an element's status differs from what it was (or it began or ceased to
+// hide its contents), everything below it is read again too, since the status
+// is inherited, and its parent's children and sets are made again, since the
+// element may have gained or lost its node or its place among its siblings.
+func (p *patchPlan) settleHidden() {
+	old, nt, D := p.old, p.nt, p.doc
+	order := p.sortedByDepth(p.elems)
+	for i := 0; i < len(order) && p.reason == ""; i++ {
+		e := order[i]
+		n := D.NodeAt(int(e))
+		wasCV := old.cvRoot[e]
+		delete(nt.cvRoot, e)
+		nt.hideNode(n)
+		if nt.hid[e] == old.hid[e] && nt.cvRoot[e] == wasCV {
+			continue
+		}
+		par := n.Parent()
+		p.structural[int32(par.Index())] = struct{}{}
+		p.gridDirty[int32(par.Index())] = struct{}{}
+		p.regionOf(par)
+		p.regionOf(n)
+		for d := range n.Descendants() {
+			di := int32(d.Index())
+			if _, isNew := p.added[di]; isNew {
+				continue
+			}
+			switch {
+			case d.IsElement():
+				if _, ok := p.elems[di]; !ok {
+					p.elems[di] = struct{}{}
+					order = append(order, di)
+				}
+			case d.Kind() == onehtml.TextNode:
+				p.texts[di] = struct{}{}
+			}
+			if len(p.elems)+len(p.texts) > maxPatchNodes {
+				p.decline("the edit reaches too many nodes")
+				return
+			}
+		}
+	}
 }
