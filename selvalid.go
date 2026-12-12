@@ -628,3 +628,42 @@ func (m *matcher) rangeState(id int32) (inRange, applies bool) {
 	under, over := m.rangeProblems(id, t, m.value(id))
 	return !under && !over, true
 }
+
+// SanitizeTemporalValue applies the value sanitization algorithm of the date,
+// month, week, time and datetime-local input types to value (HTML Standard
+// section 4.10.5): a string that is not a valid one of the type's format gives
+// "", and a local date and time is returned in its shortest normalized form
+// (a "T" between date and time, no zero seconds, no zero fraction). Other
+// types and unknown type names return value unchanged. typ is matched without
+// regard to ASCII case.
+func SanitizeTemporalValue(typ, value string) string {
+	typ = asciiLowerString(typ)
+	switch typ {
+	case "date", "month", "week", "time":
+		if _, ok := parseTemporal(typ, value); !ok {
+			return ""
+		}
+		return value
+	case "datetime-local":
+		if _, ok := parseTemporal(typ, value); !ok {
+			return ""
+		}
+		n := 0
+		for n < len(value) && value[n] != 'T' && value[n] != ' ' {
+			n++
+		}
+		date, clock := value[:n], value[n+1:]
+		if i := strings.IndexByte(clock, '.'); i >= 0 {
+			frac := strings.TrimRight(clock[i+1:], "0")
+			clock = clock[:i]
+			if frac != "" {
+				clock += "." + frac
+			}
+		}
+		if len(clock) == 8 && clock[5:] == ":00" {
+			clock = clock[:5]
+		}
+		return date + "T" + clock
+	}
+	return value
+}

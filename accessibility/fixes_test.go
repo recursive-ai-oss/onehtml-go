@@ -68,3 +68,27 @@ func TestNodeLocator(t *testing.T) {
 		t.Fatal("the zero node has a locator")
 	}
 }
+
+// Time, month, week and local date-time inputs expose Chrome's roles and the
+// sanitized value: an invalid string is no value, a local date-time is normalized.
+func TestTemporalInputRolesAndValues(t *testing.T) {
+	tr := build(t, `<input id=t type=time value="13:05"><input id=tb type=time value="25:00">
+<input id=m type=month value="2024-02"><input id=w type=week value="2024-W53"><input id=w2 type=week value="2024-W52">
+<input id=l type=datetime-local value="2024-02-29 13:05:00"><input id=lb type=datetime-local value="2023-02-29T13:05">
+<input id=d type=date value="2024-13-01">`)
+	cases := []struct{ id, role, value string }{
+		{"t", "InputTime", "13:05"}, {"tb", "InputTime", ""},
+		{"m", "DateTime", "2024-02"}, {"w", "DateTime", ""}, {"w2", "DateTime", "2024-W52"},
+		{"l", "DateTime", "2024-02-29T13:05"}, {"lb", "DateTime", ""},
+		{"d", "Date", ""},
+	}
+	for _, c := range cases {
+		n := byID(t, tr, c.id)
+		if got := n.ChromeRole(); got != c.role {
+			t.Errorf("#%s role %q, want %q", c.id, got, c.role)
+		}
+		if v, _ := n.Value(); v != c.value {
+			t.Errorf("#%s value %q, want %q", c.id, v, c.value)
+		}
+	}
+}

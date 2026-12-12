@@ -79,7 +79,8 @@ func (t *AXTree) fillValue(ax *axNode, n onehtml.Node, role, name, typ string, p
 	}
 	switch t.chromeRoleOf(n) {
 	case "Date", "DateTime", "InputTime":
-		setVal(attrOr(n, "value"))
+		// The value is the sanitized one: an invalid string is no value.
+		setVal(onehtml.SanitizeTemporalValue(typ, attrOr(n, "value")))
 	case "ColorWell":
 		v := asciiLower(attrOr(n, "value"))
 		if v == "" {
