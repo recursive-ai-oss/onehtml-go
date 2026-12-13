@@ -12,33 +12,70 @@ import (
 // node (CSS Text 3: a segment break or block boundary ends a line).
 func (p *patchPlan) collectRegions() {
 	nt := p.nt
-	for _, b := range slices.Sorted(maps.Keys(p.regions)) {
-		root := p.doc.NodeAt(int(b))
-		stack := []onehtml.Node{root}
-		visited := 0
+	visited := 0
+	over := func() bool {
+		if visited++; visited > 4*maxPatchNodes {
+			p.decline("the edit reaches too many nodes")
+			return true
+		}
+		return false
+	}
+	// take adds the texts of the inline content of the nodes of one level,
+	// looking into inline elements.
+	take := func(first onehtml.Node) bool {
+		stack := []onehtml.Node{first}
 		for len(stack) > 0 {
-			cur := stack[len(stack)-1]
+			c := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			for c := cur.FirstChild(); c.Valid(); c = c.NextSibling() {
-				if visited++; visited > 4*maxPatchNodes {
-					p.decline("the edit reaches too many nodes")
-					return
-				}
-				ci := int32(c.Index())
-				if _, isNew := p.added[ci]; isNew {
-					continue
-				}
-				switch c.Kind() {
-				case onehtml.TextNode:
-					p.texts[ci] = struct{}{}
-				case onehtml.ElementNode:
-					if nt.displayOf(c) == "inline" {
-						stack = append(stack, c)
+			if over() {
+				return false
+			}
+			ci := int32(c.Index())
+			if _, isNew := p.added[ci]; isNew {
+				continue
+			}
+			switch c.Kind() {
+			case onehtml.TextNode:
+				p.texts[ci] = struct{}{}
+			case onehtml.ElementNode:
+				if nt.displayOf(c) == "inline" {
+					for k := c.LastChild(); k.Valid(); k = k.PrevSibling() {
+						stack = append(stack, k)
 					}
 				}
 			}
 			if len(p.texts) > maxPatchNodes {
 				p.decline("the edit reaches too many nodes")
+				return false
+			}
+		}
+		return true
+	}
+	for _, b := range slices.Sorted(maps.Keys(p.regions)) {
+		for c := p.doc.NodeAt(int(b)).FirstChild(); c.Valid(); c = c.NextSibling() {
+			if !take(c) {
+				return
+			}
+		}
+	}
+	// A run is the inline-level siblings in a row around a node, so the nodes
+	// beside a block are looked at only as far as the next block.
+	for _, a := range slices.Sorted(maps.Keys(p.runs)) {
+		start := p.doc.NodeAt(int(a))
+		if !start.Valid() {
+			continue
+		}
+		left := start
+		if p.breaksRun(start) {
+			left = start.PrevSibling()
+		}
+		for c := left; c.Valid() && !p.breaksRun(c); c = c.PrevSibling() {
+			if !take(c) || over() {
+				return
+			}
+		}
+		for c := start.NextSibling(); c.Valid() && !p.breaksRun(c); c = c.NextSibling() {
+			if !take(c) || over() {
 				return
 			}
 		}
@@ -371,12 +408,12 @@ func (t *AXTree) emit(base int32) []int32 {
 	return fresh
 }
 
-// sets works out again the position in set and set size of the items in the
-// containers around the elements whose children changed.
+// sets leaves the position in set and set size of the items in the containers
+// around the elements whose children changed to be worked out when first
+// read (see [AXTree.settle]): which members came, went or moved is the edit's
+// news; the numbers of the members around them are not reported.
 func (p *patchPlan) sets(parents []int32) {
 	nt := p.nt
-	type span struct{ lo, hi int }
-	var spans []span
 	for _, e := range parents {
 		id := nt.byDOM[e]
 		if id < 0 {
@@ -393,30 +430,14 @@ func (p *patchPlan) sets(parents []int32) {
 		if c < 0 {
 			c = 0
 		}
-		hi := int(c) + 1
-		for hi < len(nt.nodes) && nt.nodes[hi].depth > nt.nodes[c].depth {
-			hi++
-		}
 		// The container is not a member of its own sets.
-		spans = append(spans, span{int(c) + 1, hi})
-	}
-	slices.SortFunc(spans, func(a, b span) int { return a.lo - b.lo })
-	last := 0
-	for i, s := range spans {
-		if i > 0 && s.hi <= last {
-			continue
+		nt.lz.Lock()
+		if nt.pendSets == nil {
+			nt.pendSets = map[int32]struct{}{}
 		}
-		// A node that stopped being an item must not keep its old place.
-		for i := s.lo; i < s.hi; i++ {
-			nt.nodes[i].pos, nt.nodes[i].size = 0, 0
-		}
-		nt.passSets(s.lo, s.hi)
-		for i := s.lo; i < s.hi; i++ {
-			if n := &nt.nodes[i]; n.kind == kElement && n.pos != 0 {
-				p.items = append(p.items, n.dom)
-			}
-		}
-		last = s.hi
+		nt.pendSets[nt.nodes[c].dom] = struct{}{}
+		nt.lz.Unlock()
+		nt.pend.Store(true)
 	}
 }
 
@@ -445,9 +466,6 @@ func (p *patchPlan) trace(structural map[int32]struct{}) *patchTrace {
 	for _, i := range p.removedAll {
 		add(i)
 	}
-	for _, i := range p.items {
-		add(i)
-	}
 	slices.Sort(tr.examined)
 	return &tr
 }
@@ -472,11 +490,11 @@ func (t *AXTree) subtreeEnd(id int32) int32 {
 	return j
 }
 
-// regrid works out again the row and column facts of the tables an edit
-// reached: the nearest table, grid or tree grid around each element whose
-// children or whose placing attributes changed, and the tables of added
-// subtrees. Every node of those tables gets its facts anew; the nodes read
-// again elsewhere get back the facts they had. keep holds those, by DOM index.
+// regrid marks the row and column facts of the tables an edit reached to be
+// worked out when first read (see [AXTree.settle]): the nearest table, grid or
+// tree grid around each element whose children or whose placing attributes
+// changed, and the tables of added subtrees. The nodes read again elsewhere
+// get back the facts they had. keep holds those, by DOM index.
 func (p *patchPlan) regrid(keep map[int32][]Property) {
 	nt := p.nt
 	type span struct{ lo, hi int32 }
@@ -516,30 +534,17 @@ func (p *patchPlan) regrid(keep map[int32][]Property) {
 			nt.nodes[id].props = append(nt.nodes[id].props, g...)
 		}
 	}
-	last := int32(-1)
-	for _, s := range spans {
-		if s.hi <= last {
-			continue
+	// The facts of the spans are worked out when first read.
+	if len(spans) > 0 {
+		nt.lz.Lock()
+		if nt.pendGrid == nil {
+			nt.pendGrid = map[int32]struct{}{}
 		}
-		before := make([][]Property, s.hi-s.lo)
-		for k := s.lo; k < s.hi; k++ {
-			n := &nt.nodes[k]
-			n.props, before[k-s.lo] = splitGrid(n.props)
+		for _, s := range spans {
+			nt.pendGrid[nt.nodes[s.lo].dom] = struct{}{}
 		}
-		nt.passGridRange(s.lo, s.hi)
-		for k := s.lo; k < s.hi; k++ {
-			n := &nt.nodes[k]
-			if n.dom < 0 {
-				continue
-			}
-			if _, isNew := p.added[n.dom]; isNew {
-				continue
-			}
-			if _, after := splitGrid(n.props); !slices.Equal(after, before[k-s.lo]) {
-				p.items = append(p.items, n.dom)
-			}
-		}
-		last = s.hi
+		nt.lz.Unlock()
+		nt.pend.Store(true)
 	}
 }
 
@@ -588,7 +593,7 @@ func (p *patchPlan) settleHidden() {
 		par := n.Parent()
 		p.structural[int32(par.Index())] = struct{}{}
 		p.gridDirty[int32(par.Index())] = struct{}{}
-		p.regionOf(par)
+		p.runAround(n)
 		p.regionOf(n)
 		for d := range n.Descendants() {
 			di := int32(d.Index())

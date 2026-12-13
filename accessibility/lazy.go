@@ -1,6 +1,7 @@
 package accessibility
 
 import (
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -22,10 +23,48 @@ import (
 // full returns the node's record with its details made.
 func (n Node) full() *axNode {
 	r := n.rec()
-	if n.t != nil && n.t.lazy && r != &noNode {
-		n.t.fill(n.id)
+	if n.t != nil && r != &noNode {
+		if n.t.lazy {
+			n.t.fill(n.id)
+		}
+		if n.t.pend.Load() && n.t.isGridNode(r) {
+			n.t.settle()
+		}
 	}
 	return r
+}
+
+// baseFull is full without the table facts, which may be stale or not made:
+// a row, cell or table of a lazy tree whose facts are not made yet gets its
+// other details only, and its details are made again, with the facts, at the
+// first read of one. It serves the comparison of two trees that leaves
+// positions out.
+func (n Node) baseFull() *axNode {
+	r := n.rec()
+	if n.t != nil && n.t.lazy && r != &noNode {
+		if n.t.isGridNode(r) && !n.t.gridDone.Load() {
+			n.t.fillBase(n.id)
+		} else {
+			n.t.fill(n.id)
+		}
+	}
+	return r
+}
+
+// fillBase makes the details of grid node i other than its table facts.
+func (t *AXTree) fillBase(i int32) {
+	if atomic.LoadUint32(&t.nodes[i].det) != 0 {
+		return
+	}
+	t.lz.Lock()
+	defer t.lz.Unlock()
+	if t.gridDone.Load() || atomic.LoadUint32(&t.nodes[i].det) != 0 {
+		return
+	}
+	t.mu.Lock()
+	t.work = 0
+	t.detailsOf(int(i))
+	t.mu.Unlock()
 }
 
 // isGridNode reports whether passGrid writes row and column facts to the node.
@@ -92,6 +131,9 @@ func (t *AXTree) setsLocked() {
 
 // ensureSets makes the set positions of a lazy tree.
 func (t *AXTree) ensureSets() {
+	if t.pend.Load() {
+		t.settle()
+	}
 	if !t.lazy || t.setsDone.Load() {
 		return
 	}
@@ -102,6 +144,9 @@ func (t *AXTree) ensureSets() {
 
 // ensureGrid makes the table facts of a lazy tree.
 func (t *AXTree) ensureGrid() {
+	if t.pend.Load() {
+		t.settle()
+	}
 	if !t.lazy || t.gridDone.Load() {
 		return
 	}
@@ -113,6 +158,9 @@ func (t *AXTree) ensureGrid() {
 // fillAll makes everything a lazy tree has not made yet, in tree order as a
 // whole build does, for the calls that read the whole tree.
 func (t *AXTree) fillAll() {
+	if t.pend.Load() {
+		t.settle()
+	}
 	if !t.lazy || t.allDone.Load() {
 		return
 	}
@@ -135,6 +183,56 @@ func (t *AXTree) fillAll() {
 	t.gridLocked()
 	t.setsLocked()
 	t.allDone.Store(true)
+}
+
+// settle works out the positions in sets and the table facts a patch left
+// for the first read: the subtree of each container and table it reached is
+// numbered again as a whole build numbers it, and nothing else is touched.
+func (t *AXTree) settle() {
+	t.lz.Lock()
+	defer t.lz.Unlock()
+	if !t.pend.Load() {
+		return
+	}
+	type span struct{ lo, hi int }
+	spansOf := func(set map[int32]struct{}, from int) []span {
+		var out []span
+		for dom := range set {
+			if dom < 0 || int(dom) >= len(t.byDOM) || t.byDOM[dom] < 0 {
+				continue
+			}
+			id := int(t.byDOM[dom])
+			out = append(out, span{id + from, int(t.subtreeEnd(int32(id)))})
+		}
+		slices.SortFunc(out, func(a, b span) int { return a.lo - b.lo })
+		return out
+	}
+	last := 0
+	for i, s := range spansOf(t.pendSets, 1) {
+		if i > 0 && s.hi <= last {
+			continue
+		}
+		// A node that stopped being an item must not keep its old place.
+		for j := s.lo; j < s.hi; j++ {
+			t.nodes[j].pos, t.nodes[j].size = 0, 0
+		}
+		t.passSets(s.lo, s.hi)
+		last = s.hi
+	}
+	last = 0
+	for i, s := range spansOf(t.pendGrid, 0) {
+		if i > 0 && s.hi <= last {
+			continue
+		}
+		for j := s.lo; j < s.hi; j++ {
+			n := &t.nodes[j]
+			n.props, _ = splitGrid(n.props)
+		}
+		t.passGridRange(int32(s.lo), int32(s.hi))
+		last = s.hi
+	}
+	t.pendSets, t.pendGrid = nil, nil
+	t.pend.Store(false)
 }
 
 // countersMayTakePart reports whether the content of any ::before or ::after

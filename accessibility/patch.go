@@ -3,6 +3,7 @@ package accessibility
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -65,9 +66,9 @@ type patchPlan struct {
 	texts      map[int32]struct{}
 	structural map[int32]struct{} // elements whose children changed
 	regions    map[int32]struct{} // blocks whose inline text may read a changed neighbour
+	runs       map[int32]struct{} // children of blocks whose run of inline siblings may read a changed neighbour
 	gridDirty  map[int32]struct{} // elements whose place in a table, grid or row may have changed
 	seeds      []int32
-	items      []int32 // set items whose position or set size was worked out again
 
 	idRemove   []idChange
 	idAdd      []idChange
@@ -125,7 +126,7 @@ func (t *AXTree) patch(cs *onehtml.ChangeSet, ns *onehtml.Styles) (*AXTree, *pat
 	p := &patchPlan{
 		old: t, doc: cs.New, cs: cs,
 		elems: map[int32]struct{}{}, added: map[int32]struct{}{}, texts: map[int32]struct{}{},
-		structural: map[int32]struct{}{}, regions: map[int32]struct{}{}, gridDirty: map[int32]struct{}{},
+		structural: map[int32]struct{}{}, regions: map[int32]struct{}{}, runs: map[int32]struct{}{}, gridDirty: map[int32]struct{}{},
 	}
 	p.nt = t.skeleton(cs.New, ns)
 	// The scan reads styles of the old tree, which fill in on demand.
@@ -182,6 +183,11 @@ func (t *AXTree) skeleton(d *onehtml.Document, ns *onehtml.Styles) *AXTree {
 	nt.setsDone.Store(t.setsDone.Load())
 	nt.gridDone.Store(t.gridDone.Load())
 	nt.allDone.Store(t.allDone.Load())
+	// What the earlier tree has not numbered yet stays to be numbered.
+	if t.pend.Load() {
+		nt.pendSets, nt.pendGrid = maps.Clone(t.pendSets), maps.Clone(t.pendGrid)
+		nt.pend.Store(true)
+	}
 	t.lz.Unlock()
 	nt.byDOM = make([]int32, n)
 	copy(nt.byDOM, t.byDOM)
@@ -265,7 +271,7 @@ func (p *patchPlan) scan(reach onehtml.StyleReach) {
 			par := n.Parent() // of the old snapshot
 			p.structural[int32(par.Index())] = struct{}{}
 			p.gridDirty[int32(par.Index())] = struct{}{}
-			p.seed(int32(par.Index()))
+			p.seedParent(int32(par.Index()))
 			if n.Kind() == onehtml.TextNode || n.IsElement() {
 				p.removeSubtree(n)
 			}
@@ -273,13 +279,15 @@ func (p *patchPlan) scan(reach onehtml.StyleReach) {
 			par := n.Parent()
 			p.structural[int32(par.Index())] = struct{}{}
 			p.gridDirty[int32(par.Index())] = struct{}{}
-			p.seed(int32(par.Index()))
+			p.seedParent(int32(par.Index()))
 			p.addSubtree(n)
 		default:
 			if ch.Has(onehtml.ChangeChildren) && n.IsElement() {
 				p.structural[int32(n.Index())] = struct{}{}
 				p.gridDirty[int32(n.Index())] = struct{}{}
-				p.seed(int32(n.Index()))
+				// What came or went is recorded with its own entry, which also
+				// records the runs around it.
+				p.seedParent(int32(n.Index()))
 			}
 			if ch.Has(onehtml.ChangeText) && n.Kind() == onehtml.TextNode {
 				p.texts[int32(n.Index())] = struct{}{}
@@ -410,35 +418,113 @@ func (p *patchPlan) sameStyle(e onehtml.Node) bool {
 // seed marks an existing element to be read again, with the block whose
 // inline texts may read it.
 func (p *patchPlan) seed(idx int32) {
+	if n, ok := p.reread(idx); ok {
+		p.regionOf(n)
+	}
+}
+
+// seedParent marks the parent of a node that came or went to be read again.
+// Its own inline content is not read by anything but the run around the node
+// that came or went, which the caller records.
+func (p *patchPlan) seedParent(idx int32) { p.reread(idx) }
+
+// reread marks an existing element to be read again.
+func (p *patchPlan) reread(idx int32) (onehtml.Node, bool) {
 	n := p.doc.NodeAt(int(idx))
 	if !n.IsElement() {
-		return
+		return n, false
 	}
 	if _, isNew := p.added[idx]; isNew {
-		return
+		return n, false
 	}
 	if _, ok := p.elems[idx]; !ok {
 		p.elems[idx] = struct{}{}
 		p.queue = append(p.queue, idx)
 		p.seeds = append(p.seeds, idx)
 	}
-	p.regionOf(n.Parent())
-	p.regionOf(n)
+	return n, true
 }
 
-// regionOf records the block whose inline content contains n: a text's
-// trimming at a line edge reads its neighbours, however deep.
+// regionOf records what the trimming of texts at a line edge may read about
+// n: for a block its whole inline content and the run of inline siblings
+// around it, for an inline element the run it belongs to (see runAround).
 func (p *patchPlan) regionOf(n onehtml.Node) {
-	for steps := 0; n.IsElement() && p.nt.displayOf(n) == "inline"; steps++ {
+	if !n.IsElement() {
+		return
+	}
+	if p.nt.displayOf(n) != "inline" {
+		p.regions[int32(n.Index())] = struct{}{}
+	}
+	p.runAround(n)
+}
+
+// runAround records the run of inline-level siblings around n up to the
+// blocks on either side: a text's trimming at a line edge reads its
+// neighbours, but not across a block, so a long list of blocks costs nothing
+// here. An element inside inline elements is looked for from the outermost
+// one, whose siblings form the run.
+func (p *patchPlan) runAround(n onehtml.Node) {
+	for steps := 0; ; steps++ {
 		if steps > maxPatchDepth {
 			p.decline("the page is nested very deeply")
 			return
 		}
-		n = n.Parent()
+		par := n.Parent()
+		if !par.IsElement() || p.nt.displayOf(par) != "inline" {
+			break
+		}
+		n = par
 	}
-	if n.IsElement() {
-		p.regions[int32(n.Index())] = struct{}{}
+	p.runs[int32(n.Index())] = struct{}{}
+}
+
+// removedAt records what a removed node may have been read by: the runs of
+// its neighbours, and, when a neighbour is not there any more, its parent's
+// whole content. root belongs to the old snapshot.
+func (p *patchPlan) removedAt(root onehtml.Node) {
+	par := p.doc.NodeAt(root.Parent().Index())
+	if !par.IsElement() {
+		return
 	}
+	p.runAround(par)
+	whole := false
+	for _, nb := range [...]onehtml.Node{root.PrevSibling(), root.NextSibling()} {
+		if !nb.Valid() {
+			continue
+		}
+		cur := p.doc.NodeAt(nb.Index())
+		if !cur.Valid() || cur.Parent().Index() != par.Index() {
+			whole = true
+			continue
+		}
+		p.runAround(cur)
+	}
+	if whole {
+		p.regionOf(par)
+	}
+}
+
+// breaksRun reports whether the node ends a run of inline-level siblings: an
+// element laid out as a block or as another box that stands on its own line.
+// A floated or positioned element does not; its neighbours share a line.
+func (p *patchPlan) breaksRun(c onehtml.Node) bool {
+	if !c.IsElement() {
+		return false
+	}
+	d := p.nt.displayOf(c)
+	if d == "inline" || d == "contents" || d == "none" || strings.HasPrefix(d, "inline-") || strings.HasPrefix(d, "ruby") {
+		return false
+	}
+	if cs := p.nt.cstyle(c); cs != nil {
+		switch cs.Get("position") {
+		case "absolute", "fixed":
+			return false
+		}
+		if f := cs.Get("float"); f != "none" && f != "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *patchPlan) addSubtree(root onehtml.Node) {
@@ -448,7 +534,7 @@ func (p *patchPlan) addSubtree(root onehtml.Node) {
 		p.checkElement(root)
 		p.noteAdded(root)
 	}
-	p.regionOf(root.Parent())
+	p.runAround(root)
 	if root.IsElement() {
 		p.regionOf(root)
 	}
@@ -481,7 +567,7 @@ func (p *patchPlan) noteAdded(n onehtml.Node) {
 // removeSubtree records the elements of a removed subtree, in the old
 // snapshot.
 func (p *patchPlan) removeSubtree(root onehtml.Node) {
-	p.regionOf(p.doc.NodeAt(root.Parent().Index()))
+	p.removedAt(root)
 	visit := func(n onehtml.Node) {
 		p.removedAll = append(p.removedAll, int32(n.Index()))
 		if !n.IsElement() {
