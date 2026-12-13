@@ -213,6 +213,13 @@ type AXTree struct {
 	setsDone atomic.Bool
 	gridDone atomic.Bool
 	allDone  atomic.Bool
+	// A patch leaves the positions in sets and the table facts of the places
+	// an edit reached to be worked out when first read: pend says some are
+	// waiting, and pendSets and pendGrid name them by the DOM index of the
+	// container or table whose subtree is to be numbered again. Guarded by lz.
+	pend     atomic.Bool
+	pendSets map[int32]struct{}
+	pendGrid map[int32]struct{}
 	counters sync.Once // whether a pseudo-element content reads a counter
 	countMay bool
 
@@ -850,6 +857,8 @@ func (p Property) String() string {
 
 // Position returns the position in set and the set size of a list item, tab,
 // option, radio button, menu item or tree item. ok is false for other nodes.
+// In a tree made by an update, the first read works out the sets the edit
+// reached, as a whole build works them out; later reads are lookups.
 func (n Node) Position() (pos, size int, ok bool) {
 	if n.t != nil {
 		n.t.ensureSets()

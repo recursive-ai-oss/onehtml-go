@@ -387,6 +387,9 @@ func runPatchSeedsMode(t *testing.T, page string, only func(onehtml.Node) bool, 
 			if got, w := changesText(ch), changesText(want); got != w {
 				t.Fatalf("seed %d step %d (%+v) %s: change records differ from those of two fresh trees\n%s", seed, step, info, csText(cs), firstDiff(got, w))
 			}
+			if got, w := changedText(ch), changedMinusPositions(tree.Diff(fresh, cs)); got != w {
+				t.Fatalf("seed %d step %d (%+v) %s: records differ from the full diff without position-only changes\n%s", seed, step, info, csText(cs), firstDiff(got, w))
+			}
 			doc, tree = nd, up
 		}
 	}

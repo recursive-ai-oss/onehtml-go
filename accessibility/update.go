@@ -232,22 +232,33 @@ func (t *AXTree) keys(remap map[int32]int32) []nodeKey {
 // Either tree nil or empty counts as having no nodes. [AXTree.ChangesTo]
 // gives the same comparison with the structure spelled out.
 func (t *AXTree) Diff(later *AXTree, cs *onehtml.ChangeSet) *TreeDiff {
-	c := changesBetween(t, later, textRemap(cs), false, nil, nil)
+	c := changesBetween(t, later, textRemap(cs), true, false, nil, nil)
 	return &TreeDiff{Added: c.Added, Removed: c.Removed, Changed: c.Changed}
 }
 
 type namedValue struct{ name, value string }
 
-// stated lists what a node states, in a fixed order.
-func stated(n Node) []namedValue {
-	r := n.full()
-	n.t.ensureSets()
+// stated lists what a node states, in a fixed order. Without positions it
+// leaves out the position in set, the set size and the row and column facts,
+// which are read live from a node and cost a look at the whole set or table
+// the first time.
+func stated(n Node, positions bool) []namedValue {
+	var r *axNode
+	if positions {
+		r = n.full()
+		n.t.ensureSets()
+	} else {
+		r = n.baseFull()
+	}
 	out := []namedValue{{"role", r.role}, {"name", r.name}, {"description", r.desc}, {"ignored", boolText(r.ignored)},
 		{"hidden", strings.Join(r.reasons, ",")}}
 	for _, p := range r.props {
+		if !positions && gridPropNames[p.Name] {
+			continue
+		}
 		out = append(out, namedValue{p.Name, p.String()})
 	}
-	if r.pos != 0 {
+	if positions && r.pos != 0 {
 		out = append(out, namedValue{"posinset", strconv.Itoa(int(r.pos))}, namedValue{"setsize", strconv.Itoa(int(r.size))})
 	}
 	return out
@@ -260,8 +271,10 @@ func boolText(b bool) string {
 	return "false"
 }
 
-func diffProps(a, b Node) []PropertyChange {
-	x, y := stated(a), stated(b)
+// diffProps lists what differs between two nodes; positions says whether the
+// position in set and the table facts count.
+func diffProps(a, b Node, positions bool) []PropertyChange {
+	x, y := stated(a, positions), stated(b, positions)
 	var out []PropertyChange
 	find := func(s []namedValue, name string) (string, bool) {
 		for _, p := range s {

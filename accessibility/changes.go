@@ -16,6 +16,18 @@ import (
 // Nodes are matched as for [AXTree.Diff]. The trees are the full ones, with
 // ignored nodes; a consumer that exposes the pruned tree lifts the children
 // of ignored nodes itself.
+//
+// A change of position alone is not recorded. The position in set and set
+// size of the members of a list, menu or tab list, and the row and column
+// indexes, counts and spans of the rows and cells of a table or grid, move
+// when a sibling comes, goes or moves; the records leave out a node whose
+// only difference is of that kind, so a row added to a list of 100,000 is one
+// added node and one changed child list, not 100,000 changed nodes. A bridge
+// reads positions from the nodes ([Node.Position], [Node.Grid]); the first
+// read in an updated tree works out the sets and tables the edit reached,
+// and later reads are lookups. A node that changed in another way, or is
+// new, is reported with everything that differs, positions included.
+// [AXTree.Diff] is unchanged and lists every difference.
 type Changes struct {
 	// Added are the later tree's unmatched nodes and Removed the earlier
 	// tree's, in tree order, every node of an added or removed subtree.
@@ -30,7 +42,9 @@ type Changes struct {
 	// tree's order.
 	ChildLists []ChildListChange
 	// Changed lists matched nodes whose properties differ, with the
-	// properties [TreeDiff] names and the position in a set and the set size.
+	// properties [TreeDiff] names. A node that differs only in its position
+	// in a set, set size or table facts is left out; one that differs in
+	// anything else lists its changed positions too.
 	Changed []NodeChange
 	// Examined is the number of tree nodes the records were made from: all
 	// of them for [AXTree.ChangesTo], the nodes an incremental update read
@@ -66,17 +80,14 @@ type ChildListChange struct {
 // two snapshots, as for [AXTree.Diff]. Either tree nil or empty counts as
 // having no nodes.
 func (t *AXTree) ChangesTo(later *AXTree, cs *onehtml.ChangeSet) *Changes {
-	return changesBetween(t, later, textRemap(cs), false, nil, nil)
+	return changesBetween(t, later, textRemap(cs), false, false, nil, nil)
 }
 
 // UpdateWithChanges is [AXTree.Update] and the records of what changed. After
 // an incremental update the records are made from the nodes that were read
 // again alone; they equal [AXTree.ChangesTo] on the receiver and the result.
+// Neither works out positions in sets or tables to make them (see [Changes]).
 func (t *AXTree) UpdateWithChanges(cs *onehtml.ChangeSet, styles *onehtml.Styles) (*AXTree, *Changes, error) {
-	// The records compare set positions and table facts, which a patch of a
-	// lazy tree keeps up only where they have been made.
-	t.ensureSets()
-	t.ensureGrid()
 	nt, tr, err := t.updateWith(cs, styles)
 	if err != nil {
 		return nil, nil, err
@@ -95,7 +106,7 @@ func (t *AXTree) UpdateWithChanges(cs *onehtml.ChangeSet, styles *onehtml.Styles
 	}
 	slices.Sort(a)
 	slices.Sort(b)
-	return nt, changesBetween(t, nt, textRemap(cs), true, a, b), nil
+	return nt, changesBetween(t, nt, textRemap(cs), false, true, a, b), nil
 }
 
 // keyAt names a node across two trees (see nodeKey); remap renames the DOM
@@ -139,7 +150,7 @@ func (t *AXTree) idsOrAll(ids []int32, restricted bool) []int32 {
 // changesBetween compares a with b. A restricted comparison looks at the
 // nodes candA of a and candB of b alone; it is exact when every other node
 // is in both trees with the same facts and children.
-func changesBetween(a, b *AXTree, remap map[int32]int32, restricted bool, candA, candB []int32) *Changes {
+func changesBetween(a, b *AXTree, remap map[int32]int32, positions, restricted bool, candA, candB []int32) *Changes {
 	ca := a.idsOrAll(candA, restricted)
 	cb := b.idsOrAll(candB, restricted)
 	c := &Changes{Examined: len(ca) + len(cb)}
@@ -180,7 +191,13 @@ func changesBetween(a, b *AXTree, remap map[int32]int32, restricted bool, candA,
 	}
 	for _, pr := range pairs {
 		x, y := Node{a, pr.o}, Node{b, pr.n}
-		if props := diffProps(x, y); len(props) > 0 {
+		props := diffProps(x, y, positions)
+		if len(props) > 0 && !positions {
+			// A node that changed otherwise is reported with everything that
+			// differs, positions included.
+			props = diffProps(x, y, true)
+		}
+		if len(props) > 0 {
 			c.Changed = append(c.Changed, NodeChange{Old: x, New: y, Properties: props})
 		}
 		xr, yr := x.rec(), y.rec()
