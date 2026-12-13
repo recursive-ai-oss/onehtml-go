@@ -50,3 +50,25 @@ func TestGetExactKeepsPrecision(t *testing.T) {
 		t.Errorf("GetExact font-size = %q", got)
 	}
 }
+
+// A length in a font-relative unit resolves to the exact product of the
+// measured advance and the font size; only Get rounds it, for serialization.
+func TestGetExactFontRelativeProduct(t *testing.T) {
+	metrics := onehtml.WithFontMetrics(func(onehtml.FontQuery) onehtml.FontMetrics {
+		return onehtml.FontMetrics{ZeroAdvance: 1229.0 / 2048}
+	})
+	doc, st := styled(t, `<div id=x style="position:absolute;font-size:16px;font-family:monospace;width:50ch;top:calc(52px + 3px + 50ch + 3px);margin-left:calc(50ch + 1px)"></div>`, onehtml.StyleContext{}, metrics)
+	cs := st.ComputedStyle(byID(t, doc, "x"))
+	for _, c := range []struct{ prop, serialized, exact string }{
+		{"width", "480.078px", "480.078125px"},
+		{"top", "538.078px", "538.078125px"},
+		{"margin-left", "481.078px", "481.078125px"},
+	} {
+		if got := cs.Get(c.prop); got != c.serialized {
+			t.Errorf("Get %s = %q, want %q", c.prop, got, c.serialized)
+		}
+		if got := cs.GetExact(c.prop); got != c.exact {
+			t.Errorf("GetExact %s = %q, want %q", c.prop, got, c.exact)
+		}
+	}
+}
