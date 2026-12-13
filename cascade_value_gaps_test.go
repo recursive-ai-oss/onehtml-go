@@ -164,3 +164,25 @@ func TestSiblingIndexRestyle(t *testing.T) {
 	}
 	check(d3, st, "remove")
 }
+
+// CSS Images 4 section 2.4 and Values 4 section 10.9: a calculated resolution
+// is range-checked when computed. A calculation that is not positive keeps
+// the declaration and the image becomes none; a positive one computes to dppx.
+func TestImageSetCalculatedResolution(t *testing.T) {
+	for _, c := range []struct{ decl, want string }{
+		{`background-image: url(g.png); background-image: image-set(url(r.png) calc(-1 * 1x))`, "none"},
+		{`background-image: url(g.png); background-image: image-set(url(r.png) calc(0dppx * -1))`, "none"},
+		{`background-image: url(g.png); background-image: image-set(url(r.png) 0x)`, "none"},
+		{`background-image: image-set(url(g.png) calc(0.5x * 2))`, `image-set(url("g.png") 1dppx)`},
+		{`background-image: image-set(url(a.png) calc(0.5x * 2), url(b.png) 2x)`, `image-set(url("a.png") 1dppx, url("b.png") 2x)`},
+		{`background-image: image-set(url(a.png) calc(1x - 3x)), url(b.png)`, `none, url("b.png")`},
+	} {
+		doc, st := styled(t, `<div id=x style="`+c.decl+`"></div>`, onehtml.StyleContext{})
+		if got := st.ComputedStyle(byID(t, doc, "x")).Get("background-image"); got != c.want {
+			t.Errorf("%s: computed %q, want %q", c.decl, got, c.want)
+		}
+	}
+	if css.DeclarationSupported("background-image", `image-set(url(a.png) calc(2))`) {
+		t.Error("a number is not a resolution")
+	}
+}

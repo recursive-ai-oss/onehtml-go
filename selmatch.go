@@ -327,7 +327,10 @@ func (m *matcher) simple(s *cSimple, id int32) bool {
 		return m.nsMatches(s, r.ns)
 	case selector.KindType:
 		want, wa := s.Name, s.atom
-		if r.ns == HTML {
+		// Type selectors fold case only for HTML elements of an HTML
+		// document; in an XML document names compare exactly (Selectors 4
+		// section 5.1, Namespaces and document languages).
+		if r.ns == HTML && !d.xml {
 			want, wa = s.lname, s.latom
 		}
 		if wa != 0 {

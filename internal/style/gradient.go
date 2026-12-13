@@ -334,7 +334,8 @@ func isImageSetFn(name string) bool {
 
 // validImageSet checks the options of image-set() (Images 4 section 2.4):
 // each is an image or a string, then in either order an optional resolution
-// and an optional type(). A resolution is not negative, and any gradient
+// and an optional type(). A written resolution is not negative (a calculated
+// one is range-checked when computed), and any gradient
 // inside an option is checked as elsewhere.
 func validImageSet(t *css.Tokens, lo, hi int) bool {
 	ok := true
@@ -370,6 +371,17 @@ func validImageSet(t *css.Tokens, lo, hi int) bool {
 					ok = false
 					return false
 				}
+			case k == css.Function && !res && isMathFn(t.Value(x)):
+				// A calculated resolution is checked for its type here and for
+				// its range when computed (Values 4 section 10.9, Images 4
+				// section 2.4), so a negative result keeps the declaration.
+				m := mathCtx{len: &lenCtx{}}
+				r, _, pok := m.parse(t, x)
+				if !pok || r.kind != dkRes || r.hasPct || r.opaque() || r.kw != "" || r.none {
+					ok = false
+					return false
+				}
+				res = true
 			case k == css.Function && !typ && asciiEq(t.Value(x), "type"):
 				typ = true
 			default:

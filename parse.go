@@ -89,7 +89,10 @@ func WithScripting(enabled bool) ParseOption { return func(c *config) { c.script
 // matters: attribute names keep the case they were written in, and every
 // lookup of an attribute by name ([Node.Attribute], [Node.Get], attribute
 // selectors, attr() in style sheets) compares it exactly, as in an XML
-// document, not ignoring ASCII case as for an HTML element. Attribute values
+// document, not ignoring ASCII case as for an HTML element. Type selectors
+// compare element names exactly too, so a selector written DIV does not match
+// a div; element names themselves stay in lower case, so a tag written in
+// upper case is matched by the lower-case selector. Attribute values
 // that HTML compares ignoring case in selectors are compared exactly too.
 // [Document.XML] reports the flag. It is false by default, and fragments
 // parsed for an edit take the flag of their document.

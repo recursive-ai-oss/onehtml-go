@@ -734,6 +734,7 @@ func (s *Style) imageList(v value) (string, bool) {
 // text otherwise, so the units would reach the consumer unmeasured. Without
 // containers whose sizes are known the text stays as written.
 func (s *Style) resolveContainerUnits(text string) string {
+	text = s.resolveImageSets(text)
 	if s.el == nil || s.el.Containers == nil || !strings.Contains(asciiLower(text), "cq") {
 		return text
 	}
@@ -1281,4 +1282,60 @@ func (s *Style) canonLinear(c *cur) string {
 		parts[i] = fmtNum(st.out) + " " + fmtNum(st.in) + "%"
 	}
 	return "linear(" + strings.Join(parts, ", ") + ")"
+}
+
+// resolveImageSets computes the calculated resolutions of image-set() in text
+// to dppx numbers. An image-set() whose resolution is zero or negative (or
+// not a number) is invalid at computed-value time and becomes none, which
+// paints nothing and does not fall back to an earlier declaration (CSS
+// Images 4 section 2.4, Values 4 section 10.9).
+func (s *Style) resolveImageSets(text string) string {
+	if !strings.Contains(asciiLower(text), "image-set") {
+		return text
+	}
+	t, err := css.Tokenize(text, nil)
+	if err != nil {
+		return text
+	}
+	type edit struct {
+		lo, hi int
+		with   string
+	}
+	var edits []edit
+	m := mathCtx{len: s.lenCtx()}
+	for i := 0; i < len(t.Toks); i++ {
+		if t.Kind(i) != css.Function || !isImageSetFn(t.Value(i)) {
+			continue
+		}
+		a, b := t.Inner(i)
+		invalid := false
+		var local []edit
+		t.SplitComma(a, b, func(x, y int) bool {
+			for _, w := range gradientWords(t, x, y)[1:] {
+				switch k := t.Kind(w); {
+				case k == css.Function && isMathFn(t.Value(w)):
+					r, next, ok := m.parse(t, w)
+					if !ok || r.kind != dkRes || math.IsNaN(r.v) || r.v <= 0 {
+						invalid = true
+						return false
+					}
+					local = append(local, edit{int(t.Toks[w].Start), int(t.Toks[next-1].End), fmtNumFull(r.v) + "dppx"})
+				case k == css.Dimension && t.Number(w) <= 0:
+					invalid = true
+					return false
+				}
+			}
+			return true
+		})
+		if invalid {
+			edits = append(edits, edit{int(t.Toks[i].Start), int(t.Toks[t.Next(i)-1].End), "none"})
+		} else {
+			edits = append(edits, local...)
+		}
+	}
+	for k := len(edits) - 1; k >= 0; k-- {
+		e := edits[k]
+		text = text[:e.lo] + e.with + text[e.hi:]
+	}
+	return text
 }
