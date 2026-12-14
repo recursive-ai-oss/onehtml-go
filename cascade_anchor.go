@@ -104,10 +104,21 @@ func (e *engine) positionTryRules() map[string]*ptRule {
 	e.ptOnce.Do(func() {
 		type rank struct{ set, layer, order int }
 		best := map[string]rank{}
+		bestTree := map[int32]map[string]rank{}
 		e.pt = map[string]*ptRule{}
+		e.ptTree = map[int32]map[string]*ptRule{}
 		for si, rs := range e.sets {
 			for _, r := range rs.pts {
 				k := rank{si, int(rs.layerRank(r.layer, false)), r.order}
+				// Names are tree-scoped: each tree keeps its own winner too.
+				if e.ptTree[rs.root] == nil {
+					e.ptTree[rs.root] = map[string]*ptRule{}
+					bestTree[rs.root] = map[string]rank{}
+				}
+				if old, ok := bestTree[rs.root][r.Name]; !ok || !(old.set > k.set || old.set == k.set && (old.layer > k.layer || old.layer == k.layer && old.order > k.order)) {
+					bestTree[rs.root][r.Name] = k
+					e.ptTree[rs.root][r.Name] = r
+				}
 				if old, ok := best[r.Name]; ok && (old.set > k.set || old.set == k.set && (old.layer > k.layer || old.layer == k.layer && old.order > k.order)) {
 					continue
 				}
@@ -115,8 +126,10 @@ func (e *engine) positionTryRules() map[string]*ptRule {
 				e.pt[r.Name] = r
 			}
 		}
-		for _, r := range e.pt {
-			r.Layer = r.layer.path()
+		for _, m := range e.ptTree {
+			for _, r := range m {
+				r.Layer = r.layer.path()
+			}
 		}
 	})
 	return e.pt
@@ -137,4 +150,34 @@ func (s *Styles) PositionTry(name string) (*PositionTryRule, bool) {
 		return nil, false
 	}
 	return &r.PositionTryRule, true
+}
+
+// PositionTryFor returns the @position-try rule that name, an entry of element
+// n's position-try-fallbacks (or of the position-try shorthand), refers to.
+// Names are tree-scoped (CSS Anchor Positioning 1, section 6.4 with CSS
+// Scoping 1, section 3.5): the lookup starts in the tree of the declaration
+// that gave n its position-try-fallbacks (see [Styles.ReferenceTree]) and
+// moves outwards through the trees of the shadow hosts to the document, so a
+// name set by an outer rule through ::part() or on a shadow host finds the
+// outer tree's rule, and one set inside a shadow tree finds that tree's rule
+// first, whatever the order of the rules. Within a tree the winner is chosen
+// as for [Styles.PositionTry]. It reports false when no tree on the way has
+// the name. The result is shared; do not change it.
+func (s *Styles) PositionTryFor(n Node, name string) (*PositionTryRule, bool) {
+	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
+		return nil, false
+	}
+	root := s.treeRoot(s.ReferenceTree(n, "position-try-fallbacks"))
+	s.eng.positionTryRules()
+	d := s.doc
+	for hops := 0; hops < maxShadowHops; hops++ {
+		if r, ok := s.eng.ptTree[root][name]; ok {
+			return &r.PositionTryRule, true
+		}
+		if root < 0 {
+			return nil, false
+		}
+		root, _ = s.shadowPlace(d.nodes[root].aux)
+	}
+	return nil, false
 }
