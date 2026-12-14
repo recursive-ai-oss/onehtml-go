@@ -310,7 +310,8 @@ type engine struct {
 	kfTree map[int32]map[string]*kfRule // the same for each shadow root, by root id
 
 	ptOnce sync.Once
-	pt     map[string]*ptRule // winning @position-try rule of each name, built on first use
+	pt     map[string]*ptRule           // winning @position-try rule of each name over every tree, built on first use
+	ptTree map[int32]map[string]*ptRule // the winning rule of each name within one tree, by shadow root id (-1 for the document)
 
 	sensOnce sync.Once
 	// sibTree is set once some style read sibling-index() or sibling-count():
