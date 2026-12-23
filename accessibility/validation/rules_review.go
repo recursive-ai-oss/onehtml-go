@@ -2,7 +2,6 @@ package validation
 
 import (
 	"net/url"
-	"slices"
 	"strings"
 
 	"recursiveai.org/go/onehtml"
@@ -171,7 +170,7 @@ func labelable(p *Page, n onehtml.Node) bool {
 		return false
 	}
 	if strings.Contains(n.Name(), "-") {
-		return p != nil && p.Styles != nil && slices.Contains(p.Styles.Context().FormAssociated, n)
+		return p != nil && p.formAssociated(n)
 	}
 	switch n.Name() {
 	case "button", "meter", "output", "progress", "select", "textarea":

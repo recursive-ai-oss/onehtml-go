@@ -26,7 +26,7 @@ var VisitedColorProperties = []string{
 }
 
 // VisitedStyle returns the style n paints with when it, or a link above it,
-// is one of [StyleContext.Visited]: in it :visited matches the visited links
+// is one of [ContextLists.Visited]: in it :visited matches the visited links
 // and :link the other links, and what a link sets is inherited by the elements
 // inside it. Read only [VisitedColorProperties] from it; every other property
 // is the one [Styles.ComputedStyle] gives, as a page must not see whether a
@@ -38,7 +38,7 @@ func (s *Styles) VisitedStyle(n Node) *ComputedStyle {
 	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
 		return nil
 	}
-	if len(s.ctx.Visited) == 0 || s.visitedPass {
+	if len(s.ctx.lists().Visited) == 0 || s.visitedPass {
 		return s.ComputedStyle(n)
 	}
 	s.visitedOnce.Do(func() {
@@ -50,7 +50,7 @@ func (s *Styles) VisitedStyle(n Node) *ComputedStyle {
 }
 
 // VisitedPseudoStyle returns the style the pseudo-element kind of n paints
-// with when n, or a link above it, is one of [StyleContext.Visited]: the
+// with when n, or a link above it, is one of [ContextLists.Visited]: the
 // pseudo-element counterpart of [Styles.VisitedStyle]. A rule such as
 // a:visited::before { color: red } applies to it, and it inherits from the
 // visited style of its element. kind is as for [Styles.PseudoStyle], and
@@ -64,7 +64,7 @@ func (s *Styles) VisitedPseudoStyle(n Node, kind string) *ComputedStyle {
 	if !s.ok() || n.doc != s.doc || n.Kind() != ElementNode {
 		return nil
 	}
-	if len(s.ctx.Visited) == 0 || s.visitedPass {
+	if len(s.ctx.lists().Visited) == 0 || s.visitedPass {
 		return s.PseudoStyle(n, kind)
 	}
 	s.visitedOnce.Do(func() {

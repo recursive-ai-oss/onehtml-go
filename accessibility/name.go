@@ -1,7 +1,6 @@
 package accessibility
 
 import (
-	"slices"
 	"strings"
 	"unicode"
 
@@ -355,7 +354,21 @@ func (t *AXTree) labelable(n onehtml.Node) bool {
 	if t.styles == nil || !n.IsElement() || n.Namespace() != onehtml.HTML || !strings.Contains(n.Name(), "-") {
 		return false
 	}
-	return slices.Contains(t.styles.Context().FormAssociated, n)
+	// Read once: every call of Context copies the lists.
+	t.formOnce.Do(func() { t.formAssoc = formAssociated(t.styles) })
+	return t.formAssoc[n]
+}
+
+// formAssociated is the set of the form-associated elements the styles'
+// context lists.
+func formAssociated(s *onehtml.Styles) map[onehtml.Node]bool {
+	m := map[onehtml.Node]bool{}
+	if l := s.Context().Lists; l != nil {
+		for _, n := range l.FormAssociated {
+			m[n] = true
+		}
+	}
+	return m
 }
 
 func isLabelable(n onehtml.Node) bool {

@@ -43,8 +43,10 @@ func (t *AXTree) popoverInvokerTarget(n onehtml.Node) (onehtml.Node, bool) {
 func (t *AXTree) popoverShowing(tg onehtml.Node) bool {
 	t.popOnce.Do(func() {
 		t.popOpen = map[int]bool{}
-		for _, p := range t.styles.Context().PopoverOpen {
-			t.popOpen[p.Index()] = true
+		if l := t.styles.Context().Lists; l != nil {
+			for _, p := range l.PopoverOpen {
+				t.popOpen[p.Index()] = true
+			}
 		}
 	})
 	return t.popOpen[tg.Index()]

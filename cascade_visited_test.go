@@ -14,7 +14,7 @@ const visitedPage = `<style>a:link { color: blue } a:visited { color: purple; ba
 func TestVisitedStyle(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(visitedPage))
 	v, u, s := byID(t, doc, "v"), byID(t, doc, "u"), byID(t, doc, "s")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Visited: []onehtml.Node{v}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Visited: []onehtml.Node{v}}}))
 	if got := st.ComputedStyle(v).Get("color"); got != "rgb(0, 0, 255)" {
 		t.Errorf("ComputedStyle of a visited link: color %q, want blue", got)
 	}
@@ -40,7 +40,7 @@ func TestVisitedStyle(t *testing.T) {
 func TestVisitedHiddenFromQueries(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(visitedPage))
 	v := byID(t, doc, "v")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Visited: []onehtml.Node{v}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Visited: []onehtml.Node{v}}}))
 	visited, err := doc.Select(":visited")
 	if err != nil || len(visited) != 0 {
 		t.Errorf("Select(:visited) = %d nodes, %v; want none", len(visited), err)
@@ -63,7 +63,7 @@ func TestVisitedHiddenFromQueries(t *testing.T) {
 func TestVisitedForcedColors(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(`<a id=v href=x>a</a><b id=ref style="color: VisitedText">b</b>`))
 	v := byID(t, doc, "v")
-	ctx := onehtml.StyleContext{ForcedColors: true, ApplyForcedColors: true, Visited: []onehtml.Node{v}, SystemColors: map[string]string{"VisitedText": "#123456"}}
+	ctx := onehtml.StyleContext{ForcedColors: true, ApplyForcedColors: true, Lists: &onehtml.ContextLists{Visited: []onehtml.Node{v}, SystemColors: map[string]string{"VisitedText": "#123456"}}}
 	st := doc.Style(onehtml.WithStyleContext(ctx))
 	if got, want := st.VisitedStyle(v).Get("color"), "rgb(18, 52, 86)"; got != want {
 		t.Errorf("forced visited link color %q, want %q", got, want)
@@ -78,7 +78,7 @@ func TestVisitedForcedColors(t *testing.T) {
 func TestVisitedRestyle(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(visitedPage))
 	v := byID(t, doc, "v")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Visited: []onehtml.Node{v}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Visited: []onehtml.Node{v}}}))
 	if got := st.VisitedStyle(v).Get("color"); got != "rgb(128, 0, 128)" {
 		t.Fatalf("before: %q", got)
 	}
@@ -91,7 +91,7 @@ func TestVisitedRestyle(t *testing.T) {
 		t.Fatal(err)
 	}
 	nv, _ := nd.SelectFirst("#v")
-	full := nd.Style(onehtml.WithStyleContext(onehtml.StyleContext{Visited: []onehtml.Node{nv}}))
+	full := nd.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Visited: []onehtml.Node{nv}}}))
 	for _, id := range []string{"v", "s", "u", "n"} {
 		n, _ := nd.SelectFirst("#" + id)
 		for _, p := range onehtml.VisitedColorProperties {
@@ -117,7 +117,7 @@ a::after { content: "A" }
 li { display: list-item }
 </style><a id=v href="/v">x</a><a id=u href="/u">y</a><ul><li id=m>z</li></ul>`))
 	v, u := byID(t, doc, "v"), byID(t, doc, "u")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Visited: []onehtml.Node{v}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Visited: []onehtml.Node{v}}}))
 	if got := st.PseudoStyle(v, "before").Get("color"); got != "rgb(0, 0, 255)" {
 		t.Errorf("PseudoStyle before of a visited link: %q, want blue", got)
 	}

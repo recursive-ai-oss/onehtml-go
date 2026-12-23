@@ -1,7 +1,6 @@
 package onehtml
 
 import (
-	"maps"
 	"slices"
 
 	"recursiveai.org/go/onehtml/internal/style"
@@ -19,12 +18,12 @@ func EnvironmentDefaults() map[string]string { return style.EnvDefaults() }
 // environment is the map env() reads for this Styles: the defaults with the
 // context's Environment over them.
 func (s *Styles) environment() map[string]string {
-	s.envOnce.Do(func() { s.envVals = style.EnvValues(s.ctx.Environment) })
+	s.envOnce.Do(func() { s.envVals = style.EnvValues(s.ctx.lists().Environment) })
 	return s.envVals
 }
 
 // WithEnvironment returns the styles under another set of environment values
-// (see [StyleContext].Environment) and the elements whose style was replaced,
+// (see [ContextLists].Environment) and the elements whose style was replaced,
 // in document order: the ones that read a variable whose value changed, and
 // what inherits from them (a descendant's values may still be the same). Only elements whose winning
 // declarations hold env() are computed again, with whatever inherits from them
@@ -41,7 +40,9 @@ func (s *Styles) WithEnvironment(values map[string]string) (*Styles, []Node) {
 		return nil, nil
 	}
 	ctx := s.ctx
-	ctx.Environment = maps.Clone(values)
+	lists := *ctx.lists()
+	lists.Environment = values
+	ctx.Lists = &lists // newStyles copies it
 	ns := newStyles(s.doc, ctx, s.eng)
 	s.mu.Lock()
 	copy(ns.styles, s.styles)

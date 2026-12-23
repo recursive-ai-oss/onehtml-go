@@ -179,6 +179,8 @@ type AXTree struct {
 	mu        sync.Mutex // Name and Description share caches and the work count
 	popOnce   sync.Once
 	popOpen   map[int]bool
+	formOnce  sync.Once
+	formAssoc map[onehtml.Node]bool // the style context's form-associated elements
 	locOnce   sync.Once
 	locIx     *onehtml.LocatorIndex
 	labelUsed map[int32]bool

@@ -53,21 +53,8 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 	}
 	ctx := s.ctx
 	ctx.Focus, ctx.Hover, ctx.Active = s.carry(ctx.Focus, d), s.carry(ctx.Hover, d), s.carry(ctx.Active, d)
-	ctx.PopoverOpen, ctx.Modal = s.carryAll(ctx.PopoverOpen, d), s.carryAll(ctx.Modal, d)
-	ctx.Playing, ctx.Paused, ctx.Seeking = s.carryAll(ctx.Playing, d), s.carryAll(ctx.Paused, d), s.carryAll(ctx.Seeking, d)
-	ctx.Buffering, ctx.Stalled, ctx.Muted = s.carryAll(ctx.Buffering, d), s.carryAll(ctx.Stalled, d), s.carryAll(ctx.Muted, d)
-	ctx.VolumeLocked, ctx.Open = s.carryAll(ctx.VolumeLocked, d), s.carryAll(ctx.Open, d)
-	ctx.FormAssociated = s.carryAll(ctx.FormAssociated, d)
-	ctx.TargetCurrent, ctx.Visited = s.carryAll(ctx.TargetCurrent, d), s.carryAll(ctx.Visited, d)
-	ctx.Autofill = s.carryAll(ctx.Autofill, d)
-	if len(ctx.DisabledScrollButtons) > 0 {
-		bs := make([]ScrollButton, 0, len(ctx.DisabledScrollButtons))
-		for _, b := range ctx.DisabledScrollButtons {
-			if e := s.carry(b.Element, d); e.Valid() {
-				bs = append(bs, ScrollButton{e, b.Direction})
-			}
-		}
-		ctx.DisabledScrollButtons = bs
+	if ctx.Lists != nil {
+		ctx.Lists = s.carryLists(ctx.Lists, d)
 	}
 	if ctx.Forms.Len() > 0 {
 		// Overrides are keyed by node of the old snapshot: carry them over and
@@ -673,4 +660,23 @@ func sameHost(a, b *[numHostStates]map[int32]bool) bool {
 		}
 	}
 	return true
+}
+
+// carryLists is the lists of the old snapshot's context with every node
+// replaced by the one it became in d.
+func (s *Styles) carryLists(old *ContextLists, d *Document) *ContextLists {
+	l := *old
+	for _, p := range l.nodeLists() {
+		*p = s.carryAll(*p, d)
+	}
+	if len(l.DisabledScrollButtons) > 0 {
+		bs := make([]ScrollButton, 0, len(l.DisabledScrollButtons))
+		for _, b := range l.DisabledScrollButtons {
+			if e := s.carry(b.Element, d); e.Valid() {
+				bs = append(bs, ScrollButton{e, b.Direction})
+			}
+		}
+		l.DisabledScrollButtons = bs
+	}
+	return &l
 }

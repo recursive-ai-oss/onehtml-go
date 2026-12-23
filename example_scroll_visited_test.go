@@ -13,7 +13,7 @@ func ExampleStyles_VisitedStyle() {
 	doc, _ := onehtml.ParseBytes([]byte(`<style>a:link { color: blue } a:visited { color: purple }</style>
 <a id=seen href="/a">a</a>`))
 	seen, _ := doc.SelectFirst("#seen")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Visited: []onehtml.Node{seen}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Visited: []onehtml.Node{seen}}}))
 	fmt.Println(st.ComputedStyle(seen).Get("color"))
 	fmt.Println(st.VisitedStyle(seen).Get("color"))
 	// Output:
@@ -30,9 +30,7 @@ div::scroll-button(*):disabled { opacity: 0.4 }
 a:target-current::scroll-marker { color: red }
 </style><div id=box><a id=one>1</a></div>`))
 	box, _ := doc.SelectFirst("#box")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{
-		DisabledScrollButtons: []onehtml.ScrollButton{{Element: box, Direction: "up"}},
-	}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{DisabledScrollButtons: []onehtml.ScrollButton{{Element: box, Direction: "up"}}}}))
 	fmt.Println(st.PseudoStyle(box, "scroll-button(up)").Get("opacity"))
 	fmt.Println(st.PseudoStyle(box, "scroll-button(down)").Get("opacity"))
 	// Output:
@@ -45,7 +43,7 @@ a:target-current::scroll-marker { color: red }
 func ExampleStyleContext_targetCurrent() {
 	doc, _ := onehtml.ParseBytes([]byte(`<style>a:target-current { font-weight: bold }</style><a id=a>1</a><a id=b>2</a>`))
 	a, _ := doc.SelectFirst("#a")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{TargetCurrent: []onehtml.Node{a}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{TargetCurrent: []onehtml.Node{a}}}))
 	b, _ := doc.SelectFirst("#b")
 	fmt.Println(st.ComputedStyle(a).Get("font-weight"), st.ComputedStyle(b).Get("font-weight"))
 	// Output: 700 400

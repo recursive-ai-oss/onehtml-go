@@ -107,16 +107,6 @@ type StyleContext struct {
 	// element out. The UA sheet already colours links with the link system
 	// colors, and with this mode set it colours mark with Mark and MarkText.
 	ApplyForcedColors bool
-	// SystemColors replaces system colors: it maps a keyword of CSS Color 4
-	// section 6.2 ("Canvas", "CanvasText", "AccentColor", "Highlight", and so
-	// on, in any letter case) to a CSS colour such as "#202124" or
-	// "rgb(32 33 36)". Colours that do not parse and keywords that are not
-	// system colors are ignored. A deprecated keyword ("Window", "ButtonShadow")
-	// follows the keyword it stands for unless it has its own entry. Without
-	// entries the built-in palette applies, or in forced colors mode the
-	// emulation palettes of CSS Color Adjust 1 section 5.2, for the light or
-	// dark scheme as [StyleContext.DarkScheme] says.
-	SystemColors map[string]string
 	// DevicePixelRatio is the resolution in device pixels per CSS px, which
 	// the resolution media feature reads (default 1).
 	DevicePixelRatio float64
@@ -151,61 +141,13 @@ type StyleContext struct {
 	Hover Node
 	// Active is the element being activated, matched by :active like :hover.
 	Active Node
-	// PopoverOpen lists the popovers in the showing state. Each matches
-	// :popover-open, and the UA sheet shows it instead of hiding it (HTML
-	// Standard 6.12). Elements without a popover attribute never match.
-	PopoverOpen []Node
-	// Modal lists the elements in the top layer with the modal flag, such as
-	// a dialog opened with showModal(). Each matches :modal and gets the
-	// fixed, centred modal dialog rules of the UA sheet.
-	Modal []Node
-	// Playing, Paused, Seeking, Buffering, Stalled, Muted and VolumeLocked
-	// list the audio and video elements in each media state; each matches the
-	// pseudo-class of the same name (Selectors 4 section 11.3). A media
-	// element can be in several at once (paused and muted). Elements that are
-	// not audio or video never match.
-	Playing, Paused, Seeking, Buffering, Stalled, Muted, VolumeLocked []Node
-	// Open lists the elements the host says are open: select and input
-	// elements whose picker is showing (only inputs of a type with a picker,
-	// date, time, datetime-local, month, week and color, can be open), and
-	// details and dialog elements, which are also open by their open
-	// attribute. Each matches :open and the rest of them :closed.
-	Open []Node
-	// TargetCurrent lists the elements that are the active scroll target of
-	// their scroll marker group, one per group. Each matches :target-current,
-	// and so does its ::scroll-marker (CSS Overflow 5 section 3.3).
-	TargetCurrent []Node
-	// Visited lists the links the user has visited. [Styles.ComputedStyle] and
-	// the selector APIs answer as if none were: HTML and Selectors 4 forbid a
-	// page to tell, so every link is :link there. [Styles.VisitedStyle] gives
-	// the style a visited link paints with, in which :visited matches these
-	// links and :link the others.
-	Visited []Node
-	// Autofill lists the input, textarea and select elements the browser has
-	// filled in. Each matches :autofill (and :-webkit-autofill), and the user
-	// agent sheet gives it the autofill look (HTML Standard, "Rendering").
-	// Other elements never match.
-	Autofill []Node
-	// DisabledScrollButtons names the scroll buttons that cannot scroll: the
-	// ::scroll-button() of an element in a direction its scroll container has
-	// no room to scroll (CSS Overflow 5 section 3.4). A button of the list
-	// matches :disabled and every other :enabled, which is the default.
-	DisabledScrollButtons []ScrollButton
-	// FormAssociated lists the custom elements the host has defined as
-	// form-associated (HTML 4.13.7 formAssociated). They are labelable
-	// elements like input: a label's for attribute or first labelable
-	// descendant can name them, so hovering or pressing the label matches
-	// :hover and :active on them too, and the accessibility tree names them
-	// from their labels. Only elements with a valid custom element name count.
-	FormAssociated []Node
 	// TargetFragment is the fragment of the document's URL, without "#", which
 	// :target and :target-within read.
 	TargetFragment string
 	// ViewTransition says the document has an active view transition: its
 	// root element then matches :active-view-transition, and
-	// :active-view-transition-type() for each of ViewTransitionTypes.
-	ViewTransition      bool
-	ViewTransitionTypes []string
+	// :active-view-transition-type() for each of [ContextLists].ViewTransitionTypes.
+	ViewTransition bool
 	// Forms overrides what the markup says about checked, disabled and
 	// indeterminate controls, as the user's changes to a form would.
 	Forms FormStates
@@ -215,17 +157,22 @@ type StyleContext struct {
 	// the small viewport; style() container queries need no sizes and work
 	// either way. See [ContainerSizer] and [Styles.WithContainerSizes].
 	Containers ContainerSizer
-	// Environment gives the values env() reads (CSS Environment Variables 1):
-	// a variable name to the CSS text it stands for, such as
-	// "safe-area-inset-top": "44px". The user agent's variables keep their
-	// initial values (see [EnvironmentDefaults]) unless set here; any other
-	// name, including a custom one starting with "--", is defined by its entry.
-	// Names are case-sensitive; the indices of an indexed variable follow the
-	// name after single spaces ("viewport-segment-width 0 0"). An entry whose
-	// value is not a <declaration-value>, or holds var(), env() or another
-	// substitution, is ignored. Media queries and container queries do not read
-	// it. [Styles.WithEnvironment] changes it and restyles only what read it.
-	Environment map[string]string
+	// Lists holds what is a list or a map: the elements in the states a host
+	// keeps (open popovers, media states, visited links and so on), the system
+	// colours and the environment variables. Nil, the default, is the same as
+	// an empty ContextLists.
+	//
+	// It is a pointer so that a StyleContext can be compared with == and used
+	// as a map key. Those compare the pointer, not what it points to: equal
+	// lists at two addresses make the contexts unequal, and a change made
+	// through the pointer does not. [Styles.WithContext] compares the contents.
+	//
+	// The ContextLists stays the caller's. [Document.Style] (when it is called,
+	// not [WithStyleContext]) and [Styles.WithContext] copy it, with its slices
+	// and maps, so afterwards the caller may change it and pass it again; the
+	// styles already made do not see the change. It must not be changed while
+	// such a call is running.
+	Lists *ContextLists
 }
 
 // numHostStates is the number of interaction states the host lists per state:
@@ -234,13 +181,14 @@ const numHostStates = int(StateAutofill-StatePlaying) + 1
 
 // hostNodes lists the nodes of each of those states, in StatePlaying order.
 func (c *StyleContext) hostNodes() [numHostStates][]Node {
-	return [numHostStates][]Node{c.Playing, c.Paused, c.Seeking, c.Buffering, c.Stalled, c.Muted, c.VolumeLocked, c.Open, c.TargetCurrent, c.Visited, c.Autofill}
+	l := c.lists()
+	return [numHostStates][]Node{l.Playing, l.Paused, l.Seeking, l.Buffering, l.Stalled, l.Muted, l.VolumeLocked, l.Open, l.TargetCurrent, l.Visited, l.Autofill}
 }
 
 // systemColors parses the caller's palette.
 func (c *StyleContext) systemColors() map[string]style.Color {
 	var out map[string]style.Color
-	for k, v := range c.SystemColors {
+	for k, v := range c.lists().SystemColors {
 		col, ok := style.ParseColor(v)
 		if !ok {
 			continue
@@ -513,6 +461,9 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 }
 
 func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
+	// The styles keep their own lists: the caller may change its ContextLists
+	// and hand it over again, and the two are then told apart.
+	ctx.Lists = ctx.Lists.clone()
 	s := &Styles{doc: d, ctx: ctx, eng: e, serial: stylesSerial.Add(1)}
 	s.styles = make([]*style.Style, len(d.nodes))
 	s.stamps = make([][]int32, len(e.sets))
@@ -520,9 +471,9 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 		s.stamps[i] = make([]int32, len(rs.rules))
 	}
 	s.matcher = NewMatcher(s.matchOptions()...)
-	s.formAssoc = s.nodeSet(ctx.FormAssociated)
-	s.popover = s.nodeSet(ctx.PopoverOpen)
-	s.modal = s.nodeSet(ctx.Modal)
+	s.formAssoc = s.nodeSet(ctx.lists().FormAssociated)
+	s.popover = s.nodeSet(ctx.lists().PopoverOpen)
+	s.modal = s.nodeSet(ctx.lists().Modal)
 	s.focusWithin = s.ancestorsOf(ctx.Focus, false, false)
 	s.hover = s.ancestorsOf(ctx.Hover, true, true)
 	s.active = s.ancestorsOf(ctx.Active, true, true)
@@ -541,7 +492,7 @@ func (s *Styles) matchOptions() []QueryOption {
 		opts = append(opts, WithTargetFragment(ctx.TargetFragment))
 	}
 	if ctx.ViewTransition {
-		opts = append(opts, WithViewTransition(ctx.ViewTransitionTypes...))
+		opts = append(opts, WithViewTransition(ctx.lists().ViewTransitionTypes...))
 	}
 	if ctx.Forms.Len() > 0 {
 		opts = append(opts, WithFormStates(ctx.Forms))
@@ -691,12 +642,17 @@ func (s *Styles) takesTextInput(n Node) bool {
 	return false
 }
 
-// Context returns the context the styles were computed under.
+// Context returns the context the styles were computed under. Its Lists is a
+// copy the caller may change, made by each call, so a call costs as much as
+// the lists are long; it is nil when nothing is listed. The maps and slices
+// of the context given to the styles are not the ones returned.
 func (s *Styles) Context() StyleContext {
 	if s == nil {
 		return StyleContext{}
 	}
-	return s.ctx
+	ctx := s.ctx
+	ctx.Lists = ctx.Lists.clone()
+	return ctx
 }
 
 // ok reports whether s was made by [Document.Style]; a nil or zero Styles
@@ -734,7 +690,7 @@ func (s *Styles) WithContext(ctx StyleContext, opts ...StyleOption) *Styles {
 		return nil
 	}
 	if ctx.env(s.doc.scripting) == s.eng.env && ctx.ViewportWidth == s.eng.vw && ctx.ViewportHeight == s.eng.vh &&
-		maps.Equal(ctx.SystemColors, s.ctx.SystemColors) && ctx.ApplyForcedColors == s.ctx.ApplyForcedColors {
+		maps.Equal(ctx.lists().SystemColors, s.ctx.lists().SystemColors) && ctx.ApplyForcedColors == s.ctx.ApplyForcedColors {
 		if ctx.sameState(&s.ctx) {
 			// Nothing the cascade reads has changed, so every style held is
 			// still the one a new computation would give.

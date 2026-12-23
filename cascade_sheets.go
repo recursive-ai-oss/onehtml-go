@@ -123,7 +123,8 @@ type StyleOption func(*styleConfig)
 
 // WithStyleContext sets the media features and interaction state the cascade
 // runs under; see [StyleContext] for the default. [Styles.Restyle] ignores it:
-// the restyled cascade keeps the context of the styles it comes from.
+// the restyled cascade keeps the context of the styles it comes from. The
+// context's Lists is read when [Document.Style] is called, not here.
 func WithStyleContext(ctx StyleContext) StyleOption {
 	return func(c *styleConfig) { c.ctx = ctx }
 }

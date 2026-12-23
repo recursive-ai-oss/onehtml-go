@@ -16,7 +16,7 @@ func TestFormAssociatedCustomElementIsLabelled(t *testing.T) {
 	if got := plain.Name(c); got != "" {
 		t.Errorf("undeclared custom element name = %q, want none", got)
 	}
-	tree, _ := accessibility.Tree(doc, accessibility.WithStyleContext(onehtml.StyleContext{FormAssociated: []onehtml.Node{c}}))
+	tree, _ := accessibility.Tree(doc, accessibility.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{FormAssociated: []onehtml.Node{c}}}))
 	if got := tree.Name(c); got != "Email" {
 		t.Errorf("form-associated custom element name = %q, want Email", got)
 	}

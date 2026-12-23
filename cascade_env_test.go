@@ -32,10 +32,10 @@ func envGet(t *testing.T, st *onehtml.Styles, doc *onehtml.Document, id, prop st
 // env() substitutes at computed-value time with its fallback and the rules of
 // var() for an unknown name (Environment Variables 1 section 3).
 func TestEnvSubstitution(t *testing.T) {
-	doc, st := styled(t, envPage, onehtml.StyleContext{Environment: map[string]string{
+	doc, st := styled(t, envPage, onehtml.StyleContext{Lists: &onehtml.ContextLists{Environment: map[string]string{
 		"safe-area-inset-top": "24px", "safe-area-inset-left": "3px", "safe-area-inset-right": "5px",
 		"viewport-segment-width 1 0": "320px", "--custom": "11px",
-	}})
+	}}})
 	for _, c := range []struct{ id, prop, want string }{
 		{"a", "padding-top", "24px"},
 		{"b", "padding-top", "24px"},   // a defined variable ignores the fallback
@@ -87,7 +87,7 @@ func TestEnvDefaults(t *testing.T) {
 // is ignored.
 func TestEnvHostValuesValidated(t *testing.T) {
 	doc, st := styled(t, `<style>#a { padding-top: env(safe-area-inset-top); padding-left: env(x, 8px); padding-right: env(y, 9px) }</style><div id=a></div>`,
-		onehtml.StyleContext{Environment: map[string]string{"safe-area-inset-top": "var(--z)", "x": "1px;}", "y": "env(x)", "bad name": "1px"}})
+		onehtml.StyleContext{Lists: &onehtml.ContextLists{Environment: map[string]string{"safe-area-inset-top": "var(--z)", "x": "1px;}", "y": "env(x)", "bad name": "1px"}}})
 	for prop, want := range map[string]string{"padding-top": "0px", "padding-left": "8px", "padding-right": "9px"} {
 		if got := envGet(t, st, doc, "a", prop); got != want {
 			t.Errorf("%s = %q, want %q", prop, got, want)
@@ -99,7 +99,7 @@ func TestEnvHostValuesValidated(t *testing.T) {
 // inherits from them, and reports the ones whose style changed. The result
 // equals a fresh cascade under the new values.
 func TestWithEnvironment(t *testing.T) {
-	ctx := onehtml.StyleContext{Environment: map[string]string{"safe-area-inset-top": "10px", "safe-area-inset-left": "2px"}}
+	ctx := onehtml.StyleContext{Lists: &onehtml.ContextLists{Environment: map[string]string{"safe-area-inset-top": "10px", "safe-area-inset-left": "2px"}}}
 	doc, st := styled(t, envPage, ctx)
 	for n := range doc.Root().Descendants() { // compute everything first
 		st.ComputedStyle(n)
@@ -129,7 +129,7 @@ func TestWithEnvironment(t *testing.T) {
 	if v := envGet(t, st, doc, "a", "padding-top"); v != "10px" {
 		t.Errorf("the receiver changed: %q", v)
 	}
-	fresh := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Environment: next}))
+	fresh := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Environment: next}}))
 	for n := range doc.Root().Descendants() {
 		if n.Kind() != onehtml.ElementNode {
 			continue
@@ -147,7 +147,7 @@ func TestWithEnvironment(t *testing.T) {
 // Setting the same values restyles nothing.
 func TestWithEnvironmentUnchanged(t *testing.T) {
 	vals := map[string]string{"safe-area-inset-top": "10px"}
-	doc, st := styled(t, envPage, onehtml.StyleContext{Environment: vals})
+	doc, st := styled(t, envPage, onehtml.StyleContext{Lists: &onehtml.ContextLists{Environment: vals}})
 	for n := range doc.Root().Descendants() {
 		st.ComputedStyle(n)
 	}
@@ -167,7 +167,7 @@ func TestEnvInvalidAtComputedValueTime(t *testing.T) {
 
 // A restyle after an edit keeps the environment.
 func TestEnvSurvivesContextChange(t *testing.T) {
-	doc, st := styled(t, envPage, onehtml.StyleContext{Environment: map[string]string{"safe-area-inset-top": "13px"}})
+	doc, st := styled(t, envPage, onehtml.StyleContext{Lists: &onehtml.ContextLists{Environment: map[string]string{"safe-area-inset-top": "13px"}}})
 	ctx := st.Context()
 	ctx.Hover = byID(t, doc, "a")
 	st2 := st.WithContext(ctx)
@@ -189,13 +189,13 @@ func FuzzEnvFunction(f *testing.F) {
 		if err != nil {
 			return
 		}
-		ctx := onehtml.StyleContext{Environment: map[string]string{"x": host, "a": host, "a 1 2": host}}
+		ctx := onehtml.StyleContext{Lists: &onehtml.ContextLists{Environment: map[string]string{"x": host, "a": host, "a 1 2": host}}}
 		st := doc.Style(onehtml.WithStyleContext(ctx))
 		for n := range doc.Root().Descendants() {
 			st.ComputedStyle(n)
 		}
 		ns, _ := st.WithEnvironment(map[string]string{"x": "2px"})
-		fresh := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Environment: map[string]string{"x": "2px"}}))
+		fresh := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Environment: map[string]string{"x": "2px"}}}))
 		for n := range doc.Root().Descendants() {
 			if n.Kind() == onehtml.ElementNode && ns.ComputedStyle(n).Get("padding-top") != fresh.ComputedStyle(n).Get("padding-top") {
 				t.Fatalf("incremental != fresh for %q", value)

@@ -16,8 +16,7 @@ func (s *Styles) carryState(ctx StyleContext) *Styles {
 	if s.eng.cq || s.eng.shadow || s.doc.slots != nil {
 		return ns
 	}
-	a, b := ctx.withoutStates(), s.ctx.withoutStates()
-	if !a.sameState(&b) {
+	if !ctx.sameSettings(&s.ctx) {
 		return ns
 	}
 	sens := s.eng.engineSens()
@@ -108,16 +107,6 @@ func flipped(a, b map[int32]bool) []int32 {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// withoutStates is the context with the element states cleared: what is left
-// is what a change of state cannot have touched.
-func (c StyleContext) withoutStates() StyleContext {
-	c.Focus, c.Hover, c.Active, c.FocusSource = Node{}, Node{}, Node{}, 0
-	c.PopoverOpen, c.Modal, c.DisabledScrollButtons = nil, nil, nil
-	c.Playing, c.Paused, c.Seeking, c.Buffering, c.Stalled, c.Muted, c.VolumeLocked = nil, nil, nil, nil, nil, nil, nil
-	c.Open, c.TargetCurrent, c.Visited, c.Autofill = nil, nil, nil, nil
-	return c
 }
 
 // freshMatcher is a matcher that answers as the styles do, for questions the

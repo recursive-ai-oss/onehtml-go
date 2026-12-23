@@ -23,16 +23,17 @@ type Page struct {
 	includePasses bool
 	cssOnly       bool
 
-	elems    []onehtml.Node
-	byID     map[string][]onehtml.Node
-	state    []uint8
-	haveSt   bool
-	tree     *accessibility.AXTree
-	haveTree bool
-	facts    *accessibility.FactsMap
-	rawFacts *accessibility.Facts
-	ci       []cinfo
-	haveCI   bool
+	elems     []onehtml.Node
+	byID      map[string][]onehtml.Node
+	state     []uint8
+	haveSt    bool
+	tree      *accessibility.AXTree
+	haveTree  bool
+	facts     *accessibility.FactsMap
+	rawFacts  *accessibility.Facts
+	ci        []cinfo
+	haveCI    bool
+	formAssoc map[onehtml.Node]bool // the style context's form-associated elements, nil until asked
 
 	styleOpts []onehtml.StyleOption // the options the cascade was built with, for restyling under another context
 	baseURL   *url.URL
@@ -351,4 +352,19 @@ func (p *Page) Facts() *accessibility.FactsMap {
 		return nil
 	}
 	return p.facts
+}
+
+// formAssociated reports whether the style context declares n a
+// form-associated custom element. The list is read once, since every call of
+// Styles.Context copies the context's lists.
+func (p *Page) formAssociated(n onehtml.Node) bool {
+	if p.formAssoc == nil {
+		p.formAssoc = map[onehtml.Node]bool{}
+		if l := p.Styles.Context().Lists; l != nil {
+			for _, e := range l.FormAssociated {
+				p.formAssoc[e] = true
+			}
+		}
+	}
+	return p.formAssoc[n]
 }

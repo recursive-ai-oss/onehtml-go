@@ -141,7 +141,7 @@ func TestNestedRuleWithEmptySelector(t *testing.T) {
 func TestOpenStateOfDetails(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(`<style>:open { color: green }</style><details id=a open></details><details id=b></details><details id=c></details>`))
 	b := byID(t, doc, "b")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Open: []onehtml.Node{b}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Open: []onehtml.Node{b}}}))
 	for id, want := range map[string]string{"a": "rgb(0, 128, 0)", "b": "rgb(0, 128, 0)", "c": "rgb(0, 0, 0)"} {
 		if got := st.ComputedStyle(byID(t, doc, id)).Get("color"); got != want {
 			t.Errorf("#%s color %q, want %q", id, got, want)

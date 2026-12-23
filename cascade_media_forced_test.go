@@ -28,10 +28,7 @@ video:stalled{--st:1} video:muted{--m:1} video:volume-locked{--l:1} div:playing{
 			t.Errorf("without state, %s = %q", p, got)
 		}
 	}
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{
-		Playing: []onehtml.Node{v, d}, Seeking: []onehtml.Node{v}, Buffering: []onehtml.Node{v},
-		Stalled: []onehtml.Node{v}, Muted: []onehtml.Node{v, a}, VolumeLocked: []onehtml.Node{v},
-	}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Playing: []onehtml.Node{v, d}, Seeking: []onehtml.Node{v}, Buffering: []onehtml.Node{v}, Stalled: []onehtml.Node{v}, Muted: []onehtml.Node{v, a}, VolumeLocked: []onehtml.Node{v}}}))
 	cs := st.ComputedStyle(v)
 	for p, want := range map[string]string{"--s": "playing", "--k": "1", "--b": "1", "--st": "1", "--m": "1", "--l": "1"} {
 		if got := cs.Get(p); got != want {
@@ -42,7 +39,7 @@ video:stalled{--st:1} video:muted{--m:1} video:volume-locked{--l:1} div:playing{
 		t.Errorf("a div matched :playing: %q", got)
 	}
 	// Toggling the state through WithContext restyles.
-	st = st.WithContext(onehtml.StyleContext{Paused: []onehtml.Node{v}})
+	st = st.WithContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Paused: []onehtml.Node{v}}})
 	if got := st.ComputedStyle(v).Get("--s"); got != "paused" {
 		t.Errorf("after pausing, --s = %q", got)
 	}
@@ -53,7 +50,7 @@ video:stalled{--st:1} video:muted{--m:1} video:volume-locked{--l:1} div:playing{
 func TestMediaStateRestyle(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(`<style>video:playing{color:red}</style><video id=v></video><p id=p>x</p>`))
 	v := byID(t, doc, "v")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Playing: []onehtml.Node{v}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Playing: []onehtml.Node{v}}}))
 	nd, cs, err := doc.Apply(onehtml.SetAttribute(byID(t, doc, "p"), "title", "t"))
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +71,7 @@ func TestOpenState(t *testing.T) {
 select:open,input:open,details:open,dialog:open{--o:open} select:closed,input:closed,details:closed,dialog:closed{--o:closed}
 </style><select id=s></select><input id=d type=date><input id=t type=text><details id=de open></details>
 <details id=dc></details><dialog id=di open></dialog><div id=x></div>`))
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Open: nodes(t, doc, "s", "t", "x")}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Open: nodes(t, doc, "s", "t", "x")}}))
 	for id, want := range map[string]string{"s": "open", "d": "closed", "t": "", "de": "open", "dc": "closed", "di": "open", "x": ""} {
 		if got := st.ComputedStyle(byID(t, doc, id)).Get("--o"); got != want {
 			t.Errorf("#%s --o = %q, want %q", id, got, want)
@@ -178,8 +175,8 @@ func TestForcedColorsPalette(t *testing.T) {
 	if got := st.ComputedStyle(byID(t, doc, "l")).Get("color"); got != "rgb(255, 255, 0)" {
 		t.Errorf("dark link = %q", got)
 	}
-	doc, st = styled(t, forcedPage, onehtml.StyleContext{ApplyForcedColors: true, ForcedColors: true, SystemColors: map[string]string{
-		"CanvasText": "#102030", "canvas": "rgb(1 2 3)", "LinkText": "#00ff00", "bogus": "red", "Highlight": "nonsense"}})
+	doc, st = styled(t, forcedPage, onehtml.StyleContext{ApplyForcedColors: true, ForcedColors: true, Lists: &onehtml.ContextLists{SystemColors: map[string]string{
+		"CanvasText": "#102030", "canvas": "rgb(1 2 3)", "LinkText": "#00ff00", "bogus": "red", "Highlight": "nonsense"}}})
 	if got := st.ComputedStyle(byID(t, doc, "a")).Get("color"); got != "rgb(16, 32, 48)" {
 		t.Errorf("palette color = %q", got)
 	}
@@ -190,12 +187,12 @@ func TestForcedColorsPalette(t *testing.T) {
 		t.Errorf("palette link = %q", got)
 	}
 	// The palette also serves the plain mode, and changing it rebuilds.
-	doc, st = styled(t, `<p id=p style="color:Canvas;background:Window">x</p>`, onehtml.StyleContext{SystemColors: map[string]string{"canvas": "#010203"}})
+	doc, st = styled(t, `<p id=p style="color:Canvas;background:Window">x</p>`, onehtml.StyleContext{Lists: &onehtml.ContextLists{SystemColors: map[string]string{"canvas": "#010203"}}})
 	p := st.ComputedStyle(byID(t, doc, "p"))
 	if p.Get("color") != "rgb(1, 2, 3)" || p.Get("background-color") != "rgb(1, 2, 3)" {
 		t.Errorf("plain palette: %q on %q", p.Get("color"), p.Get("background-color"))
 	}
-	st = st.WithContext(onehtml.StyleContext{SystemColors: map[string]string{"canvas": "#040506"}})
+	st = st.WithContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{SystemColors: map[string]string{"canvas": "#040506"}}})
 	if got := st.ComputedStyle(byID(t, doc, "p")).Get("color"); got != "rgb(4, 5, 6)" {
 		t.Errorf("after changing the palette, color = %q", got)
 	}
@@ -206,7 +203,7 @@ func TestFormAssociatedLabelable(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(`<style>#c:hover{--h:1} #o:hover{--h:1}</style>
 <label id=l for=c>L</label><x-c id=c></x-c><label id=l2>L<x-o id=o></x-o></label><label id=l3 for=plain>P</label><x-c id=plain></x-c>`))
 	c, o, l, l2 := byID(t, doc, "c"), byID(t, doc, "o"), byID(t, doc, "l"), byID(t, doc, "l2")
-	ctx := onehtml.StyleContext{FormAssociated: []onehtml.Node{c, o}, Hover: l}
+	ctx := onehtml.StyleContext{Hover: l, Lists: &onehtml.ContextLists{FormAssociated: []onehtml.Node{c, o}}}
 	st := doc.Style(onehtml.WithStyleContext(ctx))
 	if got := st.ComputedStyle(c).Get("--h"); got != "1" {
 		t.Errorf("label for a form-associated custom element: --h = %q", got)

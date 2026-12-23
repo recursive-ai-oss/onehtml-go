@@ -33,7 +33,7 @@ func TestFormAssociatedCustomElementLabel(t *testing.T) {
 	if got := count(); got != 0 {
 		t.Errorf("undeclared custom element: %d label results, want 0", got)
 	}
-	if got := count(validation.WithStyleContext(onehtml.StyleContext{FormAssociated: []onehtml.Node{c}})); got != 1 {
+	if got := count(validation.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{FormAssociated: []onehtml.Node{c}}})); got != 1 {
 		t.Errorf("form-associated custom element: %d label results, want 1", got)
 	}
 }

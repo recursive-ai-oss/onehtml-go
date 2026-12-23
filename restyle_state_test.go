@@ -119,7 +119,8 @@ func TestWithContextStateMatchesFresh(t *testing.T) {
 			}
 			return out
 		}
-		ctx := StyleContext{ViewportWidth: 800, ViewportHeight: 600}
+		// One ContextLists, changed in place: the styles hold their own copy.
+		ctx := StyleContext{ViewportWidth: 800, ViewportHeight: 600, Lists: &ContextLists{}}
 		st := d.Style(WithStyleContext(ctx))
 		for step := 0; step < 25; step++ {
 			for _, n := range els {
@@ -135,9 +136,9 @@ func TestWithContextStateMatchesFresh(t *testing.T) {
 				next.Focus = pick()
 				next.FocusSource = FocusSource(r.Intn(2))
 			case 4:
-				next.PopoverOpen, next.Modal = pickSome(), pickSome()
+				next.Lists.PopoverOpen, next.Lists.Modal = pickSome(), pickSome()
 			case 5:
-				next.Open, next.Playing, next.Muted = pickSome(), pickSome(), pickSome()
+				next.Lists.Open, next.Lists.Playing, next.Lists.Muted = pickSome(), pickSome(), pickSome()
 			case 6:
 				next.Hover, next.Focus, next.Active = pick(), pick(), pick()
 			}

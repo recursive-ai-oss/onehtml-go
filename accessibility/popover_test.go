@@ -35,7 +35,7 @@ func TestPopoverInvokerExpanded(t *testing.T) {
 	} {
 		var ctx onehtml.StyleContext
 		if c.open {
-			ctx.PopoverOpen = []onehtml.Node{p}
+			ctx.Lists = &onehtml.ContextLists{PopoverOpen: []onehtml.Node{p}}
 		}
 		tr, err := accessibility.Tree(doc, accessibility.WithStyleContext(ctx))
 		if err != nil {
@@ -56,7 +56,7 @@ func TestPopoverInvokerExpanded(t *testing.T) {
 	rel := func(open bool, id string) []onehtml.Node {
 		var ctx onehtml.StyleContext
 		if open {
-			ctx.PopoverOpen = []onehtml.Node{p}
+			ctx.Lists = &onehtml.ContextLists{PopoverOpen: []onehtml.Node{p}}
 		}
 		tr, _ := accessibility.Tree(doc, accessibility.WithStyleContext(ctx))
 		for _, r := range byID(t, tr, id).Relations() {

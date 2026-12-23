@@ -16,7 +16,7 @@ func TestPopoverOpenState(t *testing.T) {
 	}
 	doc, _ = onehtml.ParseBytes([]byte(popoverPage))
 	p, plain := byID(t, doc, "p"), byID(t, doc, "plain")
-	st = doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{PopoverOpen: []onehtml.Node{p, plain}}))
+	st = doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{PopoverOpen: []onehtml.Node{p, plain}}}))
 	cs := st.ComputedStyle(p)
 	if cs.Get("display") != "block" || cs.Get("position") != "fixed" {
 		t.Errorf("open popover display %q position %q", cs.Get("display"), cs.Get("position"))
@@ -34,7 +34,7 @@ func TestPopoverOpenState(t *testing.T) {
 func TestModalState(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(`<dialog id=a open>a</dialog><dialog id=b open>b</dialog>`))
 	a, b := byID(t, doc, "a"), byID(t, doc, "b")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Modal: []onehtml.Node{a}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Modal: []onehtml.Node{a}}}))
 	if got := st.ComputedStyle(a).Get("position"); got != "fixed" {
 		t.Errorf("modal position = %q", got)
 	}
@@ -62,7 +62,7 @@ func TestModalState(t *testing.T) {
 func TestPopoverStateRestyle(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(popoverPage))
 	p := byID(t, doc, "p")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{PopoverOpen: []onehtml.Node{p}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{PopoverOpen: []onehtml.Node{p}}}))
 	nd, cs, err := doc.Apply(onehtml.SetAttribute(byID(t, doc, "plain"), "class", "z"))
 	if err != nil {
 		t.Fatal(err)

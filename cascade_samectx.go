@@ -6,11 +6,34 @@ import (
 )
 
 // sameState reports whether two contexts give every element the same style:
-// all their fields are equal. It is conservative: a container sizer is
-// consulted lazily and may answer differently from one call to the next, so
-// contexts that carry one are never the same, and form overrides count as
-// equal only when they hold the same overrides.
+// all their fields are equal, and so is what their lists hold. It is
+// conservative: a container sizer is consulted lazily and may answer
+// differently from one call to the next, so contexts that carry one are never
+// the same, and form overrides count as equal only when they hold the same
+// overrides.
 func (c *StyleContext) sameState(o *StyleContext) bool {
+	if !c.sameSettings(o) || c.Focus != o.Focus || c.FocusSource != o.FocusSource ||
+		c.Hover != o.Hover || c.Active != o.Active {
+		return false
+	}
+	l, m := c.lists(), o.lists()
+	if !slices.Equal(l.PopoverOpen, m.PopoverOpen) || !slices.Equal(l.Modal, m.Modal) ||
+		!slices.Equal(l.DisabledScrollButtons, m.DisabledScrollButtons) {
+		return false
+	}
+	a, b := c.hostNodes(), o.hostNodes()
+	for i := range a {
+		if !slices.Equal(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameSettings is sameState without the element states (hover, focus, open
+// popovers, media states and the like): what is left is what a change of state
+// cannot have touched.
+func (c *StyleContext) sameSettings(o *StyleContext) bool {
 	if c.Containers != nil || o.Containers != nil {
 		return false
 	}
@@ -21,24 +44,14 @@ func (c *StyleContext) sameState(o *StyleContext) bool {
 		c.ReducedTransparency != o.ReducedTransparency || c.ReducedData != o.ReducedData ||
 		c.NoHover != o.NoHover || c.NoAnyHover != o.NoAnyHover || c.Pointer != o.Pointer ||
 		c.AnyPointer != o.AnyPointer || c.AnyPointers != o.AnyPointers || c.ColorBits != o.ColorBits ||
-		c.Monochrome != o.Monochrome || c.Focus != o.Focus || c.FocusSource != o.FocusSource ||
-		c.Hover != o.Hover || c.Active != o.Active || c.TargetFragment != o.TargetFragment ||
+		c.Monochrome != o.Monochrome || c.TargetFragment != o.TargetFragment ||
 		c.ViewTransition != o.ViewTransition {
 		return false
 	}
-	if !maps.Equal(c.SystemColors, o.SystemColors) || !maps.Equal(c.Environment, o.Environment) ||
-		!slices.Equal(c.ViewTransitionTypes, o.ViewTransitionTypes) ||
-		!slices.Equal(c.DisabledScrollButtons, o.DisabledScrollButtons) {
-		return false
-	}
-	a, b := c.hostNodes(), o.hostNodes()
-	for i := range a {
-		if !slices.Equal(a[i], b[i]) {
-			return false
-		}
-	}
-	if !slices.Equal(c.PopoverOpen, o.PopoverOpen) || !slices.Equal(c.Modal, o.Modal) ||
-		!slices.Equal(c.FormAssociated, o.FormAssociated) {
+	l, m := c.lists(), o.lists()
+	if !maps.Equal(l.SystemColors, m.SystemColors) || !maps.Equal(l.Environment, m.Environment) ||
+		!slices.Equal(l.ViewTransitionTypes, m.ViewTransitionTypes) ||
+		!slices.Equal(l.FormAssociated, m.FormAssociated) {
 		return false
 	}
 	return c.Forms.p == o.Forms.p || c.Forms.p != nil && o.Forms.p != nil && maps.Equal(c.Forms.p.m, o.Forms.p.m)

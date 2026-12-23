@@ -641,7 +641,7 @@ func (s *Styles) scrollButtonStyle(n Node, dir string) *ComputedStyle {
 // direction dir (or the same direction in the other vocabulary) as unable to
 // scroll. The caller holds s.mu.
 func (s *Styles) buttonDisabled(n Node, dir string) bool {
-	for _, b := range s.ctx.DisabledScrollButtons {
+	for _, b := range s.ctx.lists().DisabledScrollButtons {
 		if b.Element != n {
 			continue
 		}

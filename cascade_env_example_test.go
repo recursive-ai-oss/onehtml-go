@@ -16,9 +16,7 @@ func ExampleStyles_WithEnvironment() {
   #body { color: green }
 </style><div id=bar></div><div id=body></div>`))
 	bar, _ := doc.SelectFirst("#bar")
-	styles := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{
-		Environment: map[string]string{"safe-area-inset-bottom": "34px"},
-	}))
+	styles := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Environment: map[string]string{"safe-area-inset-bottom": "34px"}}}))
 	fmt.Println(styles.ComputedStyle(bar).Get("padding-bottom"))
 
 	styles, changed := styles.WithEnvironment(map[string]string{"safe-area-inset-bottom": "0px"})

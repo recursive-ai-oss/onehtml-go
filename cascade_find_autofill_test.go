@@ -75,7 +75,7 @@ input:autofill{--a:1} input:-webkit-autofill{--w:1} div:autofill{--d:1}
 	if plain.Get("--a") != "" || plain.Get("background-color") == "rgb(232, 240, 254)" {
 		t.Errorf("an unfilled input matched: %q", plain.Get("--a"))
 	}
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Autofill: []onehtml.Node{i, tx, d}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Autofill: []onehtml.Node{i, tx, d}}}))
 	cs := st.ComputedStyle(i)
 	for p, want := range map[string]string{"--a": "1", "--w": "1", "background-color": "rgb(232, 240, 254)", "background-image": "none"} {
 		if got := cs.Get(p); got != want {

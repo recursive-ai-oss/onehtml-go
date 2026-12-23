@@ -233,9 +233,9 @@ func TestActiveViewTransition(t *testing.T) {
 	}{
 		{onehtml.StyleContext{}, "rgb(255, 0, 0)", "rgba(0, 0, 0, 0)", "1"},
 		{onehtml.StyleContext{ViewTransition: true}, "rgb(0, 128, 0)", "rgba(0, 0, 0, 0)", "1"},
-		{onehtml.StyleContext{ViewTransition: true, ViewTransitionTypes: []string{"fade"}}, "rgb(0, 128, 0)", "rgb(0, 0, 255)", "1"},
-		{onehtml.StyleContext{ViewTransition: true, ViewTransitionTypes: []string{"slide"}}, "rgb(0, 128, 0)", "rgb(0, 0, 255)", "0.5"},
-		{onehtml.StyleContext{ViewTransition: true, ViewTransitionTypes: []string{"Slide"}}, "rgb(0, 128, 0)", "rgba(0, 0, 0, 0)", "1"},
+		{onehtml.StyleContext{ViewTransition: true, Lists: &onehtml.ContextLists{ViewTransitionTypes: []string{"fade"}}}, "rgb(0, 128, 0)", "rgb(0, 0, 255)", "1"},
+		{onehtml.StyleContext{ViewTransition: true, Lists: &onehtml.ContextLists{ViewTransitionTypes: []string{"slide"}}}, "rgb(0, 128, 0)", "rgb(0, 0, 255)", "0.5"},
+		{onehtml.StyleContext{ViewTransition: true, Lists: &onehtml.ContextLists{ViewTransitionTypes: []string{"Slide"}}}, "rgb(0, 128, 0)", "rgba(0, 0, 0, 0)", "1"},
 	} {
 		doc, st := styled(t, src, c.ctx)
 		root, _ := doc.SelectFirst(":root")

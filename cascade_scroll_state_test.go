@@ -20,7 +20,7 @@ a:target-before, a:target-after { color: red }
 func TestTargetCurrentSet(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(targetPage))
 	a1, a2, a3 := byID(t, doc, "a1"), byID(t, doc, "a2"), byID(t, doc, "a3")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{TargetCurrent: []onehtml.Node{a1, a3}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{TargetCurrent: []onehtml.Node{a1, a3}}}))
 	for _, c := range []struct {
 		n             onehtml.Node
 		color, marker string
@@ -46,7 +46,7 @@ func TestTargetCurrentSet(t *testing.T) {
 func TestTargetCurrentRestyle(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(targetPage))
 	a1 := byID(t, doc, "a1")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{TargetCurrent: []onehtml.Node{a1}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{TargetCurrent: []onehtml.Node{a1}}}))
 	nd, cs, err := doc.Apply(onehtml.SetAttribute(byID(t, doc, "a3"), "class", "z"))
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestTargetCurrentRestyle(t *testing.T) {
 	if got := inc.ComputedStyle(n2).Get("color"); got != "rgb(0, 0, 0)" {
 		t.Errorf("other: %q", got)
 	}
-	moved := inc.WithContext(onehtml.StyleContext{TargetCurrent: []onehtml.Node{n2}})
+	moved := inc.WithContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{TargetCurrent: []onehtml.Node{n2}}})
 	if got := moved.ComputedStyle(n1).Get("color"); got != "rgb(0, 0, 0)" {
 		t.Errorf("after the target moved: %q", got)
 	}
@@ -117,7 +117,7 @@ func TestScrollButtonEnabledDisabled(t *testing.T) {
 	if btn.Get("cursor") != "default" || btn.Get("padding-left") != "6px" || btn.Get("text-align") != "center" {
 		t.Errorf("button defaults: cursor %q padding %q align %q", btn.Get("cursor"), btn.Get("padding-left"), btn.Get("text-align"))
 	}
-	ctx := onehtml.StyleContext{DisabledScrollButtons: []onehtml.ScrollButton{{Element: a, Direction: "inline-end"}, {Element: b, Direction: "up"}}}
+	ctx := onehtml.StyleContext{Lists: &onehtml.ContextLists{DisabledScrollButtons: []onehtml.ScrollButton{{Element: a, Direction: "inline-end"}, {Element: b, Direction: "up"}}}}
 	ds := doc.Style(onehtml.WithStyleContext(ctx))
 	btn = ds.PseudoStyle(a, "scroll-button(inline-end)")
 	if btn.Get("color") != "rgb(128, 128, 128)" || btn.Get("background-color") != "rgba(0, 0, 0, 0)" {
@@ -129,7 +129,7 @@ func TestScrollButtonEnabledDisabled(t *testing.T) {
 		t.Errorf("inline-start background %q", got)
 	}
 	// "right" is inline-end of a horizontal ltr container.
-	ctx = onehtml.StyleContext{DisabledScrollButtons: []onehtml.ScrollButton{{Element: a, Direction: "RIGHT"}}}
+	ctx = onehtml.StyleContext{Lists: &onehtml.ContextLists{DisabledScrollButtons: []onehtml.ScrollButton{{Element: a, Direction: "RIGHT"}}}}
 	btn = doc.Style(onehtml.WithStyleContext(ctx)).PseudoStyle(a, "scroll-button(inline-end)")
 	if btn.Get("color") != "rgb(128, 128, 128)" {
 		t.Errorf("button named in the other vocabulary: color %q", btn.Get("color"))

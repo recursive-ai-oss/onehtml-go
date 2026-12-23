@@ -11,7 +11,7 @@ func ExampleStyleContext_popoverOpen() {
 	doc, _ := onehtml.ParseBytes([]byte(`<div id=menu popover>Menu</div>`))
 	menu, _ := doc.SelectFirst("#menu")
 	fmt.Println(doc.Style().ComputedStyle(menu).Get("display"))
-	showing := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{PopoverOpen: []onehtml.Node{menu}}))
+	showing := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{PopoverOpen: []onehtml.Node{menu}}}))
 	fmt.Println(showing.ComputedStyle(menu).Get("display"))
 	// Output:
 	// none

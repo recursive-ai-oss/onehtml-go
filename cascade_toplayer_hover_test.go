@@ -22,17 +22,14 @@ func TestHoverStopsAtTopLayer(t *testing.T) {
 	red := color(doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Hover: id("other")})), "other")
 
 	// A showing popover and a modal dialog end the chain; the page behind does not match.
-	ctx := onehtml.StyleContext{
-		Hover:       id("inner"),
-		PopoverOpen: []onehtml.Node{id("pop")},
-	}
+	ctx := onehtml.StyleContext{Hover: id("inner"), Lists: &onehtml.ContextLists{PopoverOpen: []onehtml.Node{id("pop")}}}
 	st := doc.Style(onehtml.WithStyleContext(ctx))
 	for name, want := range map[string]bool{"inner": true, "pop": true, "outer": false} {
 		if got := color(st, name) == red; got != want {
 			t.Errorf("popover chain: #%s hovered = %v, want %v", name, got, want)
 		}
 	}
-	ctx = onehtml.StyleContext{Hover: id("indlg"), Modal: []onehtml.Node{id("dlg")}}
+	ctx = onehtml.StyleContext{Hover: id("indlg"), Lists: &onehtml.ContextLists{Modal: []onehtml.Node{id("dlg")}}}
 	st = doc.Style(onehtml.WithStyleContext(ctx))
 	for name, want := range map[string]bool{"indlg": true, "dlg": true, "outer": false} {
 		if got := color(st, name) == red; got != want {
@@ -45,7 +42,7 @@ func TestHoverStopsAtTopLayer(t *testing.T) {
 		t.Error("a dialog outside the top layer ended the chain")
 	}
 	// :active stops there too.
-	ctx = onehtml.StyleContext{Active: id("inner"), PopoverOpen: []onehtml.Node{id("pop")}}
+	ctx = onehtml.StyleContext{Active: id("inner"), Lists: &onehtml.ContextLists{PopoverOpen: []onehtml.Node{id("pop")}}}
 	st = doc.Style(onehtml.WithStyleContext(ctx))
 	if color(st, "pop") == color(st, "outer") {
 		t.Error(":active reached past the popover")
@@ -54,7 +51,7 @@ func TestHoverStopsAtTopLayer(t *testing.T) {
 	// A change that only opens the popover moves the chain, in step with a fresh build.
 	base := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Hover: id("inner")}))
 	base.ComputedStyle(id("outer"))
-	next := onehtml.StyleContext{Hover: id("inner"), PopoverOpen: []onehtml.Node{id("pop")}}
+	next := onehtml.StyleContext{Hover: id("inner"), Lists: &onehtml.ContextLists{PopoverOpen: []onehtml.Node{id("pop")}}}
 	inc := base.WithContext(next)
 	fresh := doc.Style(onehtml.WithStyleContext(next))
 	for _, name := range []string{"outer", "pop", "inner", "other"} {

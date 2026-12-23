@@ -45,7 +45,7 @@ span{background-color: color-mix(in srgb, currentcolor, white 75%)}</style><a id
 		t.Fatal(err)
 	}
 	link, span := byID(t, doc, "l"), byID(t, doc, "s")
-	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Visited: []onehtml.Node{link}}))
+	st := doc.Style(onehtml.WithStyleContext(onehtml.StyleContext{Lists: &onehtml.ContextLists{Visited: []onehtml.Node{link}}}))
 	if got := st.ComputedStyle(span).Get("background-color"); got != "color(srgb 1 0.75 0.75)" {
 		t.Errorf("unvisited mix = %q", got)
 	}
