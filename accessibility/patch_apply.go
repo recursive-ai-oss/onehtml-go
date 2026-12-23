@@ -227,6 +227,8 @@ func (p *patchPlan) apply() *patchTrace {
 			par := int32(D.NodeAt(int(e)).Parent().Index())
 			p.structural[par] = struct{}{}
 			p.gridDirty[par] = struct{}{}
+			// A table places its cells only while it is exposed.
+			p.gridDirty[e] = struct{}{}
 			o.ignored = ax.ignored
 		}
 		o.reasons = ax.reasons
@@ -328,7 +330,7 @@ func (p *patchPlan) apply() *patchTrace {
 		nt.detailed(id)
 	}
 	if !nt.lazy || nt.gridDone.Load() {
-		p.regrid(keepGrid)
+		p.regrid(keepGrid, dirtyNodes, fresh)
 	}
 	return p.trace(structural)
 }
@@ -491,27 +493,44 @@ func (t *AXTree) subtreeEnd(id int32) int32 {
 }
 
 // regrid marks the row and column facts of the tables an edit reached to be
-// worked out when first read (see [AXTree.settle]): the nearest table, grid or
-// tree grid around each element whose children or whose placing attributes
-// changed, and the tables of added subtrees. The nodes read again elsewhere
-// get back the facts they had. keep holds those, by DOM index.
-func (p *patchPlan) regrid(keep map[int32][]Property) {
+// worked out when first read (see [AXTree.settle]): the nearest exposed table,
+// grid or tree grid around each element whose children or whose placing
+// attributes changed, and the tables made anew. A row or cell with no such
+// table around it states the facts of its own attributes, which are worked out
+// here. The nodes read again elsewhere get back the facts they had. keep holds
+// those, by DOM index; dirty and fresh are the nodes read again and made anew.
+func (p *patchPlan) regrid(keep map[int32][]Property, dirty, fresh []int32) {
 	nt := p.nt
 	type span struct{ lo, hi int32 }
 	var spans []span
+	// around gives the table that places node c, or c itself when it is one, and
+	// -1 when there is none. An ignored table places nothing, so its parts belong
+	// to the table around it.
+	around := func(c int32) int32 {
+		for ; c >= 0; c = nt.nodes[c].parent {
+			if n := &nt.nodes[c]; n.kind == kElement && !n.ignored && isGridRole(n.role) {
+				break
+			}
+		}
+		return c
+	}
 	for dom := range p.gridDirty {
 		if int(dom) >= len(nt.byDOM) {
 			continue
 		}
-		for c := nt.byDOM[dom]; c >= 0; c = nt.nodes[c].parent {
-			if nt.nodes[c].kind == kElement && isGridRole(nt.nodes[c].role) {
-				spans = append(spans, span{c, nt.subtreeEnd(c)})
-				break
-			}
+		if c := around(nt.byDOM[dom]); c >= 0 {
+			spans = append(spans, span{c, nt.subtreeEnd(c)})
 		}
 	}
 	for _, r := range p.addedRoots {
 		if id := nt.byDOM[r]; id >= 0 {
+			spans = append(spans, span{id, nt.subtreeEnd(id)})
+		}
+	}
+	// A table can be made anew with nothing inside it, or with no table around
+	// the element that changed.
+	for _, id := range fresh {
+		if n := &nt.nodes[id]; nt.isGridNode(n) && isGridRole(n.role) {
 			spans = append(spans, span{id, nt.subtreeEnd(id)})
 		}
 	}
@@ -524,11 +543,20 @@ func (p *patchPlan) regrid(keep map[int32][]Property) {
 		}
 		return false
 	}
-	// Nodes read again outside every span keep their facts.
+	for _, ids := range [...][]int32{dirty, fresh} {
+		for _, id := range ids {
+			if id >= 0 && nt.isGridNode(&nt.nodes[id]) && around(id) < 0 && !covered(id) {
+				delete(keep, nt.nodes[id].dom)
+				nt.passGridRange(id, id+1)
+			}
+		}
+	}
+	// Nodes read again outside every span keep their facts, unless they are
+	// ignored now: an ignored node states none.
 	if len(spans) > 0 || len(keep) > 0 {
 		for dom, g := range keep {
 			id := nt.byDOM[dom]
-			if id < 0 || len(spans) > 0 && covered(id) {
+			if id < 0 || !nt.isGridNode(&nt.nodes[id]) || len(spans) > 0 && covered(id) {
 				continue
 			}
 			nt.nodes[id].props = append(nt.nodes[id].props, g...)
