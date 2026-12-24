@@ -14,8 +14,11 @@ type memoKey struct {
 }
 
 // memoMinWork is the work below which a contribution is cheaper to work out
-// again than to keep.
-const memoMinWork = 32
+// again than to keep. Tests lower it to keep everything.
+var memoMinWork = 32
+
+// keepNames is off in tests that compare kept names with fresh ones.
+var keepNames = true
 
 func (r *nameRun) remember(f *nframe, s string) {
 	t := r.t

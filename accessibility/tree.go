@@ -75,10 +75,9 @@ func WithFacts(f *Facts) Option { return func(c *config) { c.facts = f } }
 func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 
 // WithMaxNameWork bounds the node visits (and 64-byte pieces of text copied)
-// all name computations of one tree may
-// make together (default 4 million). A name that reaches the bound is cut
-// short and [AXTree.LimitReached] reports it. A bound of zero or less cuts
-// every name short.
+// all name computations of one tree may make together (default 4 million). A
+// name that reaches the bound is cut short and [AXTree.LimitReached] reports
+// it. A bound of zero or less cuts every name short.
 func WithMaxNameWork(n int) Option { return func(c *config) { c.maxNameWork = n } }
 
 // WithCancel lets ctx stop the build: [Tree] looks at it every few thousand
@@ -440,7 +439,7 @@ func (t *AXTree) build() {
 	t.passRoles()
 	t.applyLayoutTables()
 	t.applySVG()
-	t.memoOn = true
+	t.memoOn = keepNames
 	t.passNodes()
 	t.kidPool = nil
 	if !t.lazy {
