@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-24
+
 ### Added
 - `StyleContext.Lists` (a `*ContextLists`) holds what a context says as a list or a map: the elements in the states a host keeps (`PopoverOpen`, `Modal`, the media states, `Open`, `TargetCurrent`, `Visited`, `Autofill`, `DisabledScrollButtons`, `FormAssociated`), `SystemColors`, `Environment` and `ViewTransitionTypes`. `StyleContext` therefore stays comparable, as in 1.6: `==` and map keys compare the pointer, while `Styles.WithContext` compares the contents. The cascade copies the lists it is given, so the caller may change them and pass them again.
 - `Styles.PositionTryFor` looks a `@position-try` name up the way `KeyframesFor` looks up `@keyframes`: from the tree of the declaration that gave the element its `position-try-fallbacks`, then the trees of the shadow hosts outwards (CSS Anchor Positioning 1 section 6.4, CSS Scoping 1 section 3.5). A shadow tree's rule wins inside that tree whatever the order of the rules. `Styles.PositionTry` is unchanged.
