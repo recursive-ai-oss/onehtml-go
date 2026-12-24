@@ -694,10 +694,93 @@ func keywordSlots(p Prop, v value, slots [][2]string) ([]longval, bool) {
 	return out, true
 }
 
+// flexDirections and flexWraps are the keywords of the two longhands of
+// flex-flow.
+const (
+	flexDirections = "row row-reverse column column-reverse"
+	flexWraps      = "nowrap wrap wrap-reverse balance"
+)
+
+// flexWrapValue reads nowrap | [ wrap | wrap-reverse ] || balance (CSS
+// Flexbox 2), giving the wrapping keyword before balance.
+func flexWrapValue(v value) (string, bool) {
+	var wrap string
+	balance := false
+	cs := components(v)
+	for _, c := range cs {
+		w, ok := keywordValue(pieceValue(v, c[0], c[1]), flexWraps)
+		switch {
+		case !ok:
+			return "", false
+		case w == "nowrap":
+			if len(cs) != 1 {
+				return "", false
+			}
+			return w, true
+		case w == "balance" && !balance:
+			balance = true
+		case w != "balance" && wrap == "":
+			wrap = w
+		default:
+			return "", false
+		}
+	}
+	switch {
+	case wrap != "" && balance:
+		return wrap + " balance", true
+	case balance:
+		return "balance", true
+	}
+	return wrap, wrap != ""
+}
+
+// expandFlexFlow reads <flex-direction> || <flex-wrap>. The two keywords a
+// flex-wrap value may have stay together.
 func expandFlexFlow(p Prop, v value) ([]longval, bool) {
-	return keywordSlots(p, v, [][2]string{
-		{"flex-direction", "row row-reverse column column-reverse"},
-		{"flex-wrap", "nowrap wrap wrap-reverse balance"}})
+	cs := components(v)
+	if len(cs) == 0 || len(cs) > 3 {
+		return nil, false
+	}
+	dir, lo, hi := -1, -1, -1 // indexes into cs
+	for i, c := range cs {
+		pv := pieceValue(v, c[0], c[1])
+		switch {
+		case identIn(pv, flexDirections):
+			if dir >= 0 {
+				return nil, false
+			}
+			dir = i
+		case identIn(pv, flexWraps):
+			if lo < 0 {
+				lo = i
+			} else if hi != i {
+				return nil, false
+			}
+			hi = i + 1
+		default:
+			return nil, false
+		}
+	}
+	dp, wp := mustProp("flex-direction"), mustProp("flex-wrap")
+	direction, wrap := initialLong(dp), initialLong(wp)
+	if dir >= 0 {
+		direction = longval{dp, pieceValue(v, cs[dir][0], cs[dir][1])}
+	}
+	if lo >= 0 {
+		pv := pieceValue(v, cs[lo][0], cs[hi-1][1])
+		if !accepts(wp, pv) {
+			return nil, false
+		}
+		wrap = longval{wp, pv}
+	}
+	out := []longval{direction, wrap}
+	covered := coveredBy(out)
+	for _, l := range p.leaves(nil) {
+		if !covered[l] {
+			out = append(out, initialLong(l))
+		}
+	}
+	return out, true
 }
 
 // --- single-property validators ---

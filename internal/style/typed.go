@@ -18,6 +18,7 @@ type hkind uint8
 const (
 	hGeneric hkind = iota
 	hKeyword
+	hFlexWrap // flex-wrap: nowrap | [ wrap | wrap-reverse ] || balance
 	hColor
 	hLength
 	hBorderWidth
@@ -388,6 +389,8 @@ func (s *Style) computeValue(p Prop, v value) (string, bool) {
 		return serializeTokens(v.t, v.lo, v.hi), true
 	}
 	switch h.kind {
+	case hFlexWrap:
+		return flexWrapValue(v)
 	case hKeyword:
 		out, ok := keywordValue(v, h.kws)
 		if ok && out == "-internal-center" {

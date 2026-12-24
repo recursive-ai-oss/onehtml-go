@@ -6,6 +6,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `flex-wrap` and `flex-flow` accept `balance` together with `wrap` or `wrap-reverse`, in either order (CSS Flexbox 2).
+
 ## [1.7.0] - 2026-12-24
 
 ### Added
