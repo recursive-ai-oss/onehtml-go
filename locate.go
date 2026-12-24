@@ -340,6 +340,13 @@ type LocatorIndex struct {
 	// anchors holds, for elements something was located below, the selector
 	// unique to them or "": their attributes are read once, however long.
 	anchors map[int]string
+	// below holds the locator of an element that others were located under.
+	below map[int]located
+}
+
+type located struct {
+	sel   string // "" when there is none
+	steps int
 }
 
 // anchor is the first candidate that is unique to x, or "".
@@ -458,9 +465,41 @@ func (ix *LocatorIndex) Locator(n Node) (string, bool) {
 	if ix == nil || ix.doc == nil || n.doc != ix.doc || n.Kind() != ElementNode || !n.Parent().Valid() {
 		return "", false
 	}
+	if c := ix.anchor(n, false); c != "" {
+		return c, true
+	}
+	par := n.Parent()
+	if par.Kind() != ElementNode {
+		return "", false
+	}
+	// The locator of the parent is made once, so that locating many elements
+	// deep in a page does not walk up for each.
+	ix.mu.Lock()
+	up, ok := ix.below[par.Index()]
+	ix.mu.Unlock()
+	if !ok {
+		up = ix.walk(par)
+		ix.mu.Lock()
+		if ix.below == nil {
+			ix.below = map[int]located{}
+		}
+		ix.below[par.Index()] = up
+		ix.mu.Unlock()
+	}
+	if up.sel == "" || up.steps >= maxSteps {
+		return "", false
+	}
+	return up.sel + " > " + ix.step(n), true
+}
+
+// maxSteps is the most structural steps a locator takes down from its anchor.
+const maxSteps = 120
+
+// walk finds the locator of an element by going up to the nearest anchor.
+func (ix *LocatorIndex) walk(n Node) located {
 	var steps []string
 	for x := n; x.Valid() && x.Kind() == ElementNode; x = x.Parent() {
-		if c := ix.anchor(x, x != n); c != "" {
+		if c := ix.anchor(x, true); c != "" {
 			// the steps were collected innermost first
 			var out strings.Builder
 			out.WriteString(c)
@@ -468,14 +507,14 @@ func (ix *LocatorIndex) Locator(n Node) (string, bool) {
 				out.WriteString(" > ")
 				out.WriteString(steps[i])
 			}
-			return out.String(), true
+			return located{out.String(), len(steps)}
 		}
-		if len(steps) >= 120 {
-			return "", false
+		if len(steps) >= maxSteps {
+			break
 		}
 		steps = append(steps, ix.step(x))
 	}
-	return "", false
+	return located{}
 }
 
 func (ix *LocatorIndex) step(x Node) string {

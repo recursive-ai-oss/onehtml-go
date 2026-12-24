@@ -84,3 +84,32 @@ func TestLineColumnsOnLongLines(t *testing.T) {
 		}
 	}
 }
+
+// The ancestors that decide a result's task impact and the language of a text
+// are looked for once, however many results and texts lie below them.
+func TestAncestorAnswersAreKept(t *testing.T) {
+	doc, err := onehtml.ParseBytes([]byte(`<html lang=en><dialog><form>` + strings.Repeat(`<div>`, 500) + `<b>x</b><i>y</i>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b, i onehtml.Node
+	for n := range doc.Nodes() {
+		switch {
+		case n.Is("b"):
+			b = n
+		case n.Is("i"):
+			i = n
+		}
+	}
+	p := &Page{Doc: doc}
+	if got := enclosingTask(p, b); got != "form" {
+		t.Errorf("task of b: %q, want the nearer form", got)
+	}
+	if o := langOwner(p, b); !o.Is("html") {
+		t.Errorf("language owner %q", o.Name())
+	}
+	tasks, owners := len(p.tasks), len(p.owners)
+	if enclosingTask(p, i) != "form" || !langOwner(p, i).Is("html") || len(p.tasks) != tasks || len(p.owners) != owners+1 {
+		t.Errorf("a sibling walked again: %d then %d tasks, %d then %d owners", tasks, len(p.tasks), owners, len(p.owners))
+	}
+}

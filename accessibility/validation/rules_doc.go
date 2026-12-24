@@ -242,13 +242,29 @@ func ruleHTMLLangMatches(p *Page, r *Reporter) {
 
 // langOwner returns the nearest ancestor-or-self element with a lang attribute,
 // even an empty one (which means "unknown" and still governs its text).
-func langOwner(n onehtml.Node) onehtml.Node {
+// The answer is kept for every node passed: asking for every text of a deep
+// page would otherwise walk to the top each time.
+func langOwner(p *Page, n onehtml.Node) onehtml.Node {
+	if p.owners == nil {
+		p.owners = map[onehtml.Node]onehtml.Node{}
+	}
+	var owner onehtml.Node
+	var passed []onehtml.Node
 	for ; n.Valid(); n = n.Parent() {
+		if o, ok := p.owners[n]; ok {
+			owner = o
+			break
+		}
+		passed = append(passed, n)
 		if n.IsElement() && n.Has("lang") {
-			return n
+			owner = n
+			break
 		}
 	}
-	return onehtml.Node{}
+	for _, x := range passed {
+		p.owners[x] = owner
+	}
+	return owner
 }
 
 // langTexts finds the elements that own text through their lang attribute
@@ -303,7 +319,7 @@ func langTexts(p *Page, includeNamed bool) map[onehtml.Node]bool {
 			}
 		}
 		if has {
-			if o := langOwner(n); o.Valid() {
+			if o := langOwner(p, n); o.Valid() {
 				owners[o] = true
 			}
 		}

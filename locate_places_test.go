@@ -39,3 +39,28 @@ func TestLocatorWideAndLongID(t *testing.T) {
 		t.Errorf("%d bytes allocated for one locator", b)
 	}
 }
+
+// Locators of elements deep in a page are the same as those made one at a
+// time, up to the step limit.
+func TestLocatorDeepSharesTheWayUp(t *testing.T) {
+	for _, depth := range []int{3, 117, 118, 119, 120, 121, 130} {
+		doc, err := onehtml.ParseBytes([]byte(`<div id=a>` + strings.Repeat(`<div>`, depth) + `<b></b><b></b>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		shared := onehtml.NewLocatorIndex(doc)
+		for n := range doc.Nodes() {
+			if n.Kind() != onehtml.ElementNode {
+				continue
+			}
+			fresh, ok := onehtml.NewLocatorIndex(doc).Locator(n)
+			got, gok := shared.Locator(n)
+			if got != fresh || gok != ok || ok && !shared.Verify(n, got) {
+				t.Fatalf("depth %d, %s: %.60q %v, want %.60q %v", depth, n.Name(), got, gok, fresh, ok)
+			}
+			if n.Is("b") && ok != (depth < 120) {
+				t.Fatalf("depth %d: found %v", depth, ok)
+			}
+		}
+	}
+}
