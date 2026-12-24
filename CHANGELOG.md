@@ -17,6 +17,7 @@ follows [Semantic Versioning](https://semver.org/).
 - Accessibility: the names and descriptions of a tree are limited by `WithMaxNameWork` together, also in a lazily built tree, and their bytes by the new `WithMaxTotalNameLength` (default 32 MiB); past either, names read as empty or cut and `AXTree.LimitReached` reports true.
 
 ### Fixed
+- Accessibility: tables with very wide rows, many header cells or cells spanning many rows and columns took seconds to minutes of CPU in the tree, its diagnostics and the reading view.
 - Checker: deeply nested pages with many findings or texts walked up the page for each, taking minutes; what the ancestors decide is now looked for once.
 - Checker exports and locators: pages with many sibling elements, long IDs above many findings or many suggested edits took minutes to export. A locator is no longer anchored on an attribute value over 1,000 bytes; one export saves suggested edits up to 16 MiB of target paths and text, and writes SARIF fixes up to 128 MiB of document rewrites.
 - Accessibility: deeply nested elements named from their contents, and many references to one large element, took minutes of CPU or gigabytes of memory; what an element adds to a name is now worked out once.

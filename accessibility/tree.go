@@ -210,6 +210,7 @@ type AXTree struct {
 	memoOn      bool // roles are final, so contributions may be kept
 	textTotal   int  // bytes of the names and descriptions held
 	textFull    bool
+	dataRows    sync.Map // row index to whether it has a td; see hasDataCell
 
 	facts *factsView
 
