@@ -170,7 +170,16 @@ func (m *matcher) complex(c *cComplex, i int, id int32) bool {
 		}
 		return p >= 0 && nodes[p].kind == ElementNode && m.complex(c, i-1, p)
 	case selector.CombDescendant:
-		return m.reaches(c, i-1, nodes[id].parent, memoUp)
+		p := nodes[id].parent
+		if i == 1 {
+			// The common case, a short climb for one compound, kept tight.
+			for n := 0; n < plainSteps && p >= 0 && nodes[p].kind == ElementNode; n, p = n+1, nodes[p].parent {
+				if m.compound(&c.comps[0], p) {
+					return true
+				}
+			}
+		}
+		return m.reaches(c, i-1, p, memoUp)
 	case selector.CombNextSibling:
 		for s := nodes[id].prev; s >= 0; s = nodes[s].prev {
 			if nodes[s].kind == ElementNode {
@@ -185,7 +194,7 @@ func (m *matcher) complex(c *cComplex, i int, id int32) bool {
 
 // plainSteps is how far reaches walks for a single compound before it looks
 // for what an earlier element found out: shallow documents never do.
-const plainSteps = 4
+const plainSteps = 32
 
 // reaches reports whether compounds [0, i] of c match x or an element above it
 // (memoUp), or x or an element sibling before it (memoBefore). In slow mode

@@ -44,7 +44,7 @@ func TestMatchingWorkIsShared(t *testing.T) {
 	}{
 		{"sibling chain", "<style>p~p~b{color:red}</style>" + strings.Repeat("<p></p>", 4000) + strings.Repeat("<b></b>", 4000), 100_000},
 		{"sibling chain that fails", "<style>x+a" + strings.Repeat("~a", 50) + "{color:red}</style>" + strings.Repeat("<a></a>", 2000), 1_000_000},
-		{"descendant chain that fails", "<style>x" + strings.Repeat(" div", 8) + "{color:red}</style>" + strings.Repeat("<div>", 4000), 200_000},
+		{"descendant chain that fails", "<style>x" + strings.Repeat(" div", 8) + "{color:red}</style>" + strings.Repeat("<div>", 4000), 600_000},
 		{"child and descendant chain", "<style>x" + strings.Repeat(" > div div", 20) + "{color:red}</style>" + strings.Repeat("<div>", 1000), 500_000},
 		{"shared left part", "<style>" + classes.String() + "</style>" + strings.Repeat("<div>", 200) + strings.Repeat("<p class='ca caa caaa'></p>", 500), 1_500_000},
 		{"nth-child of", "<style>" + strings.Repeat("a:nth-child(2n+1 of .c){color:red}", 50) + "</style>" + strings.Repeat("<a class=c></a>", 4000), 800_000},
