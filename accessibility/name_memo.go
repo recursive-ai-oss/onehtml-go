@@ -91,3 +91,22 @@ func (t *AXTree) collapsed(s string) string {
 	t.longNext = (t.longNext + 1) % len(t.long)
 	return c
 }
+
+// keptRef is what the element ref adds to the name or description of el, if
+// kept. It does not serve an element inside ref, which the walk would have
+// found in use.
+func (t *AXTree) keptRef(el onehtml.Node, ref int32) (string, bool) {
+	if len(t.memo) == 0 {
+		return "", false
+	}
+	s, ok := t.memo[memoKey{ref, refFlags, t.hid[ref]}]
+	return s, ok && !t.inside(el, int(ref))
+}
+
+// keepRef keeps what ref added to the name of el, if it cost enough to read
+// since the work stood at start.
+func (t *AXTree) keepRef(el onehtml.Node, ref int32, start int, s string, shared bool) {
+	if t.memoOn && t.work-start >= memoMinWork && !t.inside(el, int(ref)) {
+		t.keep(memoKey{ref, refFlags, t.hid[ref]}, t.collapsed(s), shared)
+	}
+}

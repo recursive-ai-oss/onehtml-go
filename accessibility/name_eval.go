@@ -193,21 +193,20 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 				refs = append(refs, ref)
 			}
 		}
-		shared := len(refs) == 1 && !t.inside(el, int(refs[0]))
+		one := len(refs) == 1
 		for _, ref := range refs {
-			k := memoKey{ref, refFlags, t.hid[ref]}
-			if shared {
-				if s, ok := t.memo[k]; ok {
+			if one {
+				if s, ok := t.keptRef(el, ref); ok {
 					parts = append(parts, s)
 					continue
 				}
 			}
 			c.markUsed(ref)
 			c.newGen()
-			before := c.jumps
+			before, start := c.jumps, t.work
 			s := c.eval(t.doc.NodeAt(int(ref)), refFlags, t.hid[ref])
-			if shared && c.jumps == before {
-				t.keep(k, t.collapsed(s), c.shared)
+			if one && c.jumps == before {
+				t.keepRef(el, ref, start, s, c.shared)
 			}
 			parts = append(parts, s)
 		}
@@ -443,8 +442,8 @@ func (r *nameRun) stepRefs(f *nframe, ret string) step {
 	if f.wait {
 		f.wait = false
 		f.parts = append(f.parts, ret)
-		if f.idx == r.root && len(f.refs) == 1 && r.jumps == f.hit && !t.inside(n, int(f.refs[0])) {
-			t.keep(memoKey{f.refs[0], refFlags, t.hid[f.refs[0]]}, t.collapsed(ret), r.shared)
+		if f.idx == r.root && len(f.refs) == 1 && r.jumps == f.hit {
+			t.keepRef(n, f.refs[0], f.start, ret, r.shared)
 		}
 	}
 	for f.ri < len(f.refs) {
@@ -459,13 +458,12 @@ func (r *nameRun) stepRefs(f *nframe, ret string) step {
 			}
 			continue
 		}
-		shared := f.idx == r.root && len(f.refs) == 1 && !t.inside(n, int(ref))
-		if shared {
-			if s, ok := t.memo[memoKey{ref, refFlags, t.hid[ref]}]; ok {
+		if f.idx == r.root && len(f.refs) == 1 {
+			if s, ok := t.keptRef(n, ref); ok {
 				f.parts = append(f.parts, s)
 				continue
 			}
-			f.hit = r.jumps
+			f.hit, f.start = r.jumps, t.work
 		}
 		return call(r.nodeFrame(t.doc.NodeAt(int(ref)), refFlags, t.hid[ref]))
 	}
