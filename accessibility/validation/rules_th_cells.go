@@ -59,7 +59,7 @@ type gridCtx struct {
 // gridRole is the role of a cell for grid purposes. A th with no scope and
 // no role attribute is a row header when its row holds a data cell, else a
 // column header (the "auto" scope of the HTML table model).
-func gridRole(n onehtml.Node) string {
+func gridRole(p *Page, n onehtml.Node) string {
 	role := roleOf(n)
 	if !n.Is("th") || explicitRole(n) != "" {
 		return role
@@ -71,14 +71,29 @@ func gridRole(n onehtml.Node) string {
 	case "col", "column", "colgroup", "columngroup":
 		return "columnheader"
 	}
-	if tr := n.Parent(); tr.Valid() && tr.Is("tr") {
-		for c := range tr.Children() {
-			if c.Is("td") {
-				return "rowheader"
-			}
-		}
+	if tr := n.Parent(); tr.Valid() && tr.Is("tr") && p.hasDataCell(tr) {
+		return "rowheader"
 	}
 	return "columnheader"
+}
+
+// hasDataCell reports whether a row has a td child, looking once per row:
+// each th of the row asks.
+func (p *Page) hasDataCell(tr onehtml.Node) bool {
+	found, ok := p.dataRows[tr]
+	if !ok {
+		for c := range tr.Children() {
+			if c.Is("td") {
+				found = true
+				break
+			}
+		}
+		if p.dataRows == nil {
+			p.dataRows = map[onehtml.Node]bool{}
+		}
+		p.dataRows[tr] = found
+	}
+	return found
 }
 
 // scanGrids finds the tables of the page and places their cells. It never
@@ -86,6 +101,10 @@ func gridRole(n onehtml.Node) string {
 // parent's, already known. Tables that would need more than maxGridSlots
 // slots are left out.
 func scanGrids(p *Page) []*tableGrid {
+	// Several rules read the grids; they are laid out once.
+	if p.scanned {
+		return p.grids
+	}
 	var grids []*tableGrid
 	ctxs := map[onehtml.Node]gridCtx{}
 	slots := 0
@@ -102,7 +121,7 @@ func scanGrids(p *Page) []*tableGrid {
 			c.g.nextRow++
 			c.g.nextCol = 0
 			c.g.rows = max(c.g.rows, c.row+1)
-		case c.g != nil && c.row >= 0 && isGridCellRole(gridRole(n)):
+		case c.g != nil && c.row >= 0 && isGridCellRole(gridRole(p, n)):
 			g := c.g
 			native := n.Is("td") || n.Is("th")
 			ca, ra := "aria-colspan", "aria-rowspan"
@@ -133,7 +152,7 @@ func scanGrids(p *Page) []*tableGrid {
 			for g.occupied[slotKey(c.row, col)] {
 				col++
 			}
-			cell := &gridCell{el: n, role: gridRole(n), r0: c.row, r1: c.row + rs, c0: col, c1: col + cs}
+			cell := &gridCell{el: n, role: gridRole(p, n), r0: c.row, r1: c.row + rs, c0: col, c1: col + cs}
 			if rs == 0 {
 				cell.r1 = -1 // to the end of the table, fixed up once the rows are known
 			}
@@ -163,6 +182,7 @@ func scanGrids(p *Page) []*tableGrid {
 		}
 		g.occupied = nil
 	}
+	p.grids, p.scanned = grids, true
 	return grids
 }
 
@@ -175,7 +195,7 @@ func ruleThHasDataCells(p *Page, r *Reporter) {
 		// attribute in each column (row): a column header is assigned when
 		// one lies below it, a row header when one lies to its right.
 		lastRow := map[int]int{}
-		lastCol := map[int]int{}
+		lastCol := newRowBest(g.rows, func(a, b int) bool { return a > b })
 		ids := map[string]*gridCell{}
 		for _, c := range g.cells {
 			if id, ok := c.el.Get("id"); ok && id != "" && ids[id] == nil {
@@ -187,10 +207,9 @@ func ruleThHasDataCells(p *Page, r *Reporter) {
 			for col := c.c0; col < c.c1; col++ {
 				lastRow[col] = max(lastRow[col], c.r1-1)
 			}
-			for row := c.r0; row < c.r1; row++ {
-				lastCol[row] = max(lastCol[row], c.c1-1)
-			}
+			lastCol.cover(c.r0, c.r1, c.c1-1)
 		}
+		lastCol.done()
 		named := map[*gridCell]bool{}
 		for _, c := range g.cells {
 			for _, id := range c.headerIDs {
@@ -214,9 +233,8 @@ func ruleThHasDataCells(p *Page, r *Reporter) {
 				}
 			}
 			if !assigned && c.role == "rowheader" {
-				for row := c.r0; row < c.r1 && !assigned; row++ {
-					assigned = lastCol[row] >= c.c1
-				}
+				v, ok := lastCol.best(c.r0, c.r1)
+				assigned = ok && v >= c.c1
 			}
 			if assigned {
 				r.Passed(c.el, "The header cell describes at least one cell.")
@@ -235,4 +253,81 @@ func ruleThHasDataCells(p *Page, r *Reporter) {
 			}
 		}
 	}
+}
+
+// rowBest keeps the best value per row of a table over cells that cover
+// ranges of rows. A range that runs to the last row, as a rowspan of 0 does,
+// costs one step however long it is; other ranges are bounded by the slots
+// their cells were charged.
+type rowBest struct {
+	better    func(a, b int) bool
+	at, open  []int // open holds values that run to the end
+	set, from []bool
+	tail      []int // best over the rows from each one on
+	has       []bool
+}
+
+func newRowBest(rows int, better func(a, b int) bool) *rowBest {
+	return &rowBest{better: better, at: make([]int, rows), open: make([]int, rows), set: make([]bool, rows), from: make([]bool, rows)}
+}
+
+func (b *rowBest) keep(vals []int, set []bool, i, v int) {
+	if !set[i] || b.better(v, vals[i]) {
+		vals[i], set[i] = v, true
+	}
+}
+
+// cover gives the rows from r0 up to r1 the value v.
+func (b *rowBest) cover(r0, r1, v int) {
+	if r0 >= len(b.at) {
+		return
+	}
+	if r1 >= len(b.at) {
+		b.keep(b.open, b.from, r0, v)
+		return
+	}
+	for r := r0; r < r1; r++ {
+		b.keep(b.at, b.set, r, v)
+	}
+}
+
+// done is called once every range is covered.
+func (b *rowBest) done() {
+	for r := range b.at {
+		if r > 0 && b.from[r-1] {
+			b.keep(b.open, b.from, r, b.open[r-1])
+		}
+	}
+	for r := range b.at {
+		if b.from[r] {
+			b.keep(b.at, b.set, r, b.open[r])
+		}
+	}
+	n := len(b.at)
+	b.tail, b.has = make([]int, n), make([]bool, n)
+	for r := n - 1; r >= 0; r-- {
+		if b.set[r] {
+			b.keep(b.tail, b.has, r, b.at[r])
+		}
+		if r+1 < n && b.has[r+1] {
+			b.keep(b.tail, b.has, r, b.tail[r+1])
+		}
+	}
+}
+
+// best is the best value of the rows from r0 up to r1, and false when none
+// has one.
+func (b *rowBest) best(r0, r1 int) (v int, ok bool) {
+	if r0 >= len(b.at) {
+		return 0, false
+	}
+	if r1 >= len(b.at) {
+		return b.tail[r0], b.has[r0]
+	}
+	for r := r0; r < r1; r++ {
+		if b.set[r] && (!ok || b.better(b.at[r], v)) {
+			v, ok = b.at[r], true
+		}
+	}
+	return v, ok
 }

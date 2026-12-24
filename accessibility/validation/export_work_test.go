@@ -3,6 +3,7 @@ package validation
 import (
 	"bytes"
 	"encoding/json"
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -111,5 +112,60 @@ func TestAncestorAnswersAreKept(t *testing.T) {
 	tasks, owners := len(p.tasks), len(p.owners)
 	if enclosingTask(p, i) != "form" || !langOwner(p, i).Is("html") || len(p.tasks) != tasks || len(p.owners) != owners+1 {
 		t.Errorf("a sibling walked again: %d then %d tasks, %d then %d owners", tasks, len(p.tasks), owners, len(p.owners))
+	}
+}
+
+// rowBest answers as a walk over every row of every range would.
+func TestRowBest(t *testing.T) {
+	rnd := rand.New(rand.NewSource(1))
+	more := func(a, b int) bool { return a > b }
+	for range 2000 {
+		rows := 1 + rnd.Intn(12)
+		span := func() (int, int) {
+			r0 := rnd.Intn(rows)
+			if rnd.Intn(3) == 0 {
+				return r0, rows
+			}
+			return r0, r0 + 1 + rnd.Intn(rows-r0)
+		}
+		b, want := newRowBest(rows, more), map[int]int{}
+		for range rnd.Intn(6) {
+			r0, r1 := span()
+			v := rnd.Intn(100)
+			b.cover(r0, r1, v)
+			for r := r0; r < r1; r++ {
+				if old, ok := want[r]; !ok || v > old {
+					want[r] = v
+				}
+			}
+		}
+		b.done()
+		for range 10 {
+			r0, r1 := span()
+			best, found := 0, false
+			for r := r0; r < r1; r++ {
+				if v, ok := want[r]; ok && (!found || v > best) {
+					best, found = v, true
+				}
+			}
+			if v, ok := b.best(r0, r1); ok != found || ok && v != best {
+				t.Fatalf("rows %d..%d of %d: %d %v, want %d %v", r0, r1, rows, v, ok, best, found)
+			}
+		}
+	}
+}
+
+// The grids of a page are laid out once, and the td of a row is looked for
+// once however many th ask.
+func TestTableRulesShareTheirWork(t *testing.T) {
+	r := checked(t, `<title>t</title><table><tr>`+strings.Repeat(`<th>a`, 3000)+`<tr><th rowspan=0>b<td>c<tr><td>d`)
+	if len(r.Results) == 0 {
+		t.Fatal("no results")
+	}
+	doc, _ := onehtml.ParseBytes([]byte(`<table><tr><th>a<th>b<td>c`))
+	p := &Page{Doc: doc, Styles: doc.Style()}
+	first, second := scanGrids(p), scanGrids(p)
+	if len(first) != 1 || &first[0] != &second[0] || len(p.dataRows) != 1 {
+		t.Errorf("%d grids, %d rows looked at", len(first), len(p.dataRows))
 	}
 }
