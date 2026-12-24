@@ -59,7 +59,7 @@ func (c *StyleContext) sameSettings(o *StyleContext) bool {
 		c.NoHover != o.NoHover || c.NoAnyHover != o.NoAnyHover || c.Pointer != o.Pointer ||
 		c.AnyPointer != o.AnyPointer || c.AnyPointers != o.AnyPointers || c.ColorBits != o.ColorBits ||
 		c.Monochrome != o.Monochrome || c.TargetFragment != o.TargetFragment ||
-		c.ViewTransition != o.ViewTransition {
+		c.ViewTransition != o.ViewTransition || c.Scripting != o.Scripting {
 		return false
 	}
 	l, m := c.lists(), o.lists()
