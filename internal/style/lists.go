@@ -653,47 +653,6 @@ func expandFlex(p Prop, v value) ([]longval, bool) {
 	return nil, false
 }
 
-// keywordSlots expands a shorthand whose longhands each take one keyword of a
-// fixed set, in any order, each at most once; slots not written reset.
-func keywordSlots(p Prop, v value, slots [][2]string) ([]longval, bool) {
-	cs := components(v)
-	if len(cs) == 0 || len(cs) > len(slots) {
-		return nil, false
-	}
-	got := make([]*[2]int, len(slots))
-	for _, c := range cs {
-		pv := pieceValue(v, c[0], c[1])
-		matched := false
-		for k, sl := range slots {
-			if got[k] == nil && identIn(pv, sl[1]) {
-				r := c
-				got[k] = &r
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return nil, false
-		}
-	}
-	var out []longval
-	for k, sl := range slots {
-		lp := mustProp(sl[0])
-		if got[k] == nil {
-			out = append(out, initialLong(lp))
-		} else {
-			out = append(out, longval{lp, pieceValue(v, got[k][0], got[k][1])})
-		}
-	}
-	covered := coveredBy(out)
-	for _, l := range p.leaves(nil) {
-		if !covered[l] {
-			out = append(out, initialLong(l))
-		}
-	}
-	return out, true
-}
-
 // flexDirections and flexWraps are the keywords of the two longhands of
 // flex-flow.
 const (
