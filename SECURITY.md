@@ -11,8 +11,8 @@ stylesheet or an edit file is usually enough), the version, and what you saw:
 a crash, a hang, unbounded memory use, or output that differs from what a
 browser would build.
 
-We will acknowledge the report, work on a fix with you, and publish an advisory
-with the fix.
+We will acknowledge the report and work on a fix with you. Security fixes are
+described in the release notes, which say who should update.
 
 ## What counts
 
