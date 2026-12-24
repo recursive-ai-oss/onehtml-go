@@ -937,6 +937,13 @@ func (s *Styles) winners(id int32) []*style.Declaration {
 // matchRules finds the style rules that match n and leaves them in s.matched,
 // the rules of each origin in order of appearance.
 func (s *Styles) matchRules(n Node) {
+	mm := &s.matcher.m
+	mm.forget()
+	mm.hold = true
+	defer func() {
+		mm.hold = false
+		mm.forget()
+	}()
 	s.matched = s.matched[:0]
 	d := s.doc
 	r := &d.nodes[n.id]

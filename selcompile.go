@@ -11,7 +11,22 @@ import (
 
 type cList struct {
 	items []*cComplex
+	// scoped is set when an item mentions :scope or &, and host when one has a
+	// host form.
+	scoped, host bool
+	// size counts the simple selectors of the list with those of its arguments,
+	// once for each place that refers to them, up to maxListSize. keep marks a
+	// list whose answers are remembered for each element.
+	size int
+	keep bool
 }
+
+// maxListSize is where cList.size stops counting, and keepListSize the size
+// above which a list that nested rules share is remembered.
+const (
+	maxListSize  = 1 << 24
+	keepListSize = 8
+)
 
 // fast kinds of a relative selector (see matcher.hasFast).
 const (
@@ -19,20 +34,6 @@ const (
 	fastDesc       // :has(<compound>): a descendant matches
 	fastSub        // :has(~ <compound>): a later sibling matches
 )
-
-// hasHostForm reports whether any simple selector of l is a host form.
-func (l *cList) hasHostForm() bool {
-	for _, c := range l.items {
-		for i := range c.comps {
-			for j := range c.comps[i].simples {
-				if c.comps[i].simples[j].hostForm {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
 
 type cComplex struct {
 	comps  []cCompound
@@ -75,12 +76,34 @@ type cSimple struct {
 	hostForm bool
 }
 
-type compiler struct{}
+// compiler compiles selectors. With done set, a list referred to from several
+// places is compiled once: nested rules otherwise copy their parent's list, and
+// the copies double at every level.
+type compiler struct{ done map[*selector.List]*cList }
 
 func (c *compiler) list(l *selector.List) *cList {
+	if out, ok := c.done[l]; ok {
+		return out
+	}
 	out := &cList{items: make([]*cComplex, len(l.Items))}
 	for i := range l.Items {
-		out.items[i] = c.complex(&l.Items[i])
+		it := c.complex(&l.Items[i])
+		out.items[i] = it
+		out.scoped = out.scoped || it.scoped
+		for _, cp := range it.comps {
+			for _, s := range cp.simples {
+				out.host = out.host || s.hostForm
+				out.size++
+				if s.sub != nil {
+					out.size += s.sub.size
+				}
+				out.size = min(out.size, maxListSize)
+			}
+		}
+	}
+	if c.done != nil {
+		out.keep = out.size > keepListSize
+		c.done[l] = out
 	}
 	return out
 }
@@ -135,12 +158,8 @@ func (c *compiler) complex(x *selector.Complex) *cComplex {
 				out.scoped = true
 			}
 			cc.simples = append(cc.simples, cs)
-			if cs.sub != nil {
-				for _, it := range cs.sub.items {
-					if it.scoped {
-						out.scoped = true
-					}
-				}
+			if cs.sub != nil && cs.sub.scoped {
+				out.scoped = true
 			}
 		}
 	}
@@ -186,7 +205,7 @@ func (c *compiler) simple(s *selector.Simple) cSimple {
 			cs.hostForm = true
 		case selector.PseudoIs, selector.PseudoWhere, selector.PseudoNot:
 			if cs.sub != nil {
-				cs.hostForm = cs.sub.hasHostForm()
+				cs.hostForm = cs.sub.host
 			}
 		}
 	}

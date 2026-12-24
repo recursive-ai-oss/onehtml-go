@@ -75,13 +75,23 @@ const (
 )
 
 // StyleLimits lowers the limits on what the cascade gathers. A zero field
-// keeps the default; a limit cannot be raised above the default.
+// keeps the default; a limit cannot be raised above the default, except
+// MaxNestedSelectorLength.
 type StyleLimits struct {
 	// MaxSheets is the most style sheets read: <style> and <link> elements,
 	// user sheets and imports together (default 4096).
 	MaxSheets int
 	// MaxRules is the most style rules read, in every sheet together (default 1,048,576).
 	MaxRules int
+	// MaxNestedSelectorLength bounds what the selectors of nested style rules
+	// may come to in the author and user sheets together: the limit is this
+	// value (default 4,194,304) or four times the length of those sheets read
+	// so far, whichever is more. Each nested rule counts, in UTF-16 units, the length of its
+	// selector as written plus the resolved length of its parent's selector for
+	// every "&" in it, at least once, and at most 65,536 in all. The rule that
+	// goes over the limit and every later nested rule are dropped, with what is
+	// nested in them, and reported once as [DiagLimit].
+	MaxNestedSelectorLength int
 	// MaxLayers is the most cascade layers made in one origin (default 4096).
 	MaxLayers int
 	// MaxImportDepth is how deep a chain of @import rules is followed
@@ -90,7 +100,7 @@ type StyleLimits struct {
 }
 
 // limits are the effective gathering limits.
-type limits struct{ sheets, rules, layers, importDepth int }
+type limits struct{ sheets, rules, layers, importDepth, nested int }
 
 func (l StyleLimits) effective() limits {
 	pick := func(v, def int) int {
@@ -99,7 +109,11 @@ func (l StyleLimits) effective() limits {
 		}
 		return def
 	}
-	return limits{pick(l.MaxSheets, maxSheets), pick(l.MaxRules, maxRules), pick(l.MaxLayers, maxLayers), pick(l.MaxImportDepth, MaxImportDepth)}
+	nested := maxNestedTotal
+	if l.MaxNestedSelectorLength > 0 {
+		nested = l.MaxNestedSelectorLength
+	}
+	return limits{pick(l.MaxSheets, maxSheets), pick(l.MaxRules, maxRules), pick(l.MaxLayers, maxLayers), pick(l.MaxImportDepth, MaxImportDepth), nested}
 }
 
 type styleConfig struct {
@@ -193,6 +207,17 @@ type gather struct {
 	// forcedColors adds the forced colors rules to the user agent sheet.
 	forcedColors bool
 	nrules       int
+	// nested is the sum counted for MaxNestedSelectorLength, over the user and
+	// author sheets; nestedFull is set once a rule has gone over it.
+	nested     int
+	nestedFull bool
+	// cssLen is the length of the author and user sheets read so far.
+	cssLen int
+	// compiler, isLists and hasses keep what is worked out for a selector list
+	// that nested rules share.
+	compiler compiler
+	isLists  map[*selector.List]*selector.List
+	hasses   map[*selector.List]bool
 
 	ua, quirks, user, author *ruleSet
 	// cur is the set the style element being read adds to: the author set of

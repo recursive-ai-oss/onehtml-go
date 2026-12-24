@@ -2,6 +2,7 @@ package onehtml
 
 import (
 	"strings"
+	"unicode/utf16"
 
 	"recursiveai.org/go/onehtml/internal/css"
 	"recursiveai.org/go/onehtml/internal/selector"
@@ -316,6 +317,12 @@ const (
 	maxRules        = 1 << 20
 	maxRuleNesting  = 32
 	maxSelectorSize = 1 << 16
+
+	// maxNestedSelector caps what one nested rule counts towards
+	// StyleLimits.MaxNestedSelectorLength; maxNestedTotal is its default, a floor under
+	// four times the length of the CSS read.
+	maxNestedSelector = 1 << 16
+	maxNestedTotal    = 4 << 20
 )
 
 type builder struct {
@@ -327,6 +334,9 @@ type builder struct {
 	scope    *scopeSpec // the enclosing @scope rule, if any
 	cq       []*cqCond  // the enclosing @container rules
 	starting bool       // inside @starting-style
+	// parentLen is the resolved selector length of the enclosing style rule,
+	// as counted for MaxNestedSelectorLength, and 0 outside a style rule.
+	parentLen int
 	// scopeList is the :where(:scope) that stands for the nesting selector in
 	// the rules directly inside the @scope rule.
 	scopeList *selector.List
@@ -346,6 +356,9 @@ type scopeSpec struct {
 // rules of the sheet go (an @import with layer() puts them in a layer).
 func (g *gather) buildSheet(set *ruleSet, sh *css.Sheet, sheetID int32, layer *layerNode, depth int, stack []string) {
 	b := &builder{g: g, set: set, sh: sh, sheetID: sheetID, ns: map[string]string{}}
+	if set.origin != OriginUserAgent {
+		g.cssLen += utf16Len(sh.Tokens.Src)
+	}
 	importsOK := true
 	for c := range sh.Children(css.Root) {
 		n := &sh.Nodes[c]
@@ -526,6 +539,7 @@ func (b *builder) atRule(n int, name string, parent *selector.List, layer *layer
 		inner := *b
 		inner.scope = spec
 		inner.scopeList = scopeParent()
+		inner.parentLen = 0
 		inner.block(n, inner.scopeList, layer, depth+1)
 		return
 	case "starting-style":
@@ -588,8 +602,8 @@ func (b *builder) scopePrelude(lo, hi int, parent *selector.List) (*scopeSpec, b
 		}
 		// In a style rule "&" in the scoping root is the rule's own selector
 		// (Cascade 6 section 2.2); at the top level it is :scope.
-		if r := resolveNesting(l, parent, false); r != nil {
-			spec.start = newSelectorFromList(r)
+		if r := b.g.resolveNesting(l, parent, false); r != nil {
+			spec.start = b.g.selector(r)
 		} else {
 			return nil, false
 		}
@@ -612,11 +626,11 @@ func (b *builder) scopePrelude(lo, hi int, parent *selector.List) (*scopeSpec, b
 		if err != nil {
 			return nil, false
 		}
-		r := resolveNesting(l, scopeParent(), true)
+		r := b.g.resolveNesting(l, scopeParent(), true)
 		if r == nil {
 			return nil, false
 		}
-		spec.end = newSelectorFromList(r)
+		spec.end = b.g.selector(r)
 		if t.SkipWS(t.Next(i), hi) < hi {
 			return nil, false
 		}
@@ -633,7 +647,7 @@ func (b *builder) block(n int, parent *selector.List, layer *layerNode, depth in
 	var run []*style.Declaration
 	flush := func() {
 		if len(run) > 0 && parent != nil {
-			b.emit(nestedDeclSelector(parent), "&", run, layer, b.sh.NodeSpan(n), true)
+			b.emit(b.g.nestedDeclSelector(parent), "&", run, layer, b.sh.NodeSpan(n), true)
 		}
 		run = nil
 	}
@@ -665,7 +679,7 @@ func (b *builder) block(n int, parent *selector.List, layer *layerNode, depth in
 
 // styleRule builds the rule of a qualified rule node and its nested rules.
 func (b *builder) styleRule(n int, parent *selector.List, layer *layerNode, depth int) {
-	if depth > maxRuleNesting || b.g.rulesFull() {
+	if depth > maxRuleNesting || b.g.rulesFull() || b.parentLen > 0 && b.g.nestedFull {
 		return
 	}
 	sh := b.sh
@@ -679,7 +693,15 @@ func (b *builder) styleRule(n int, parent *selector.List, layer *layerNode, dept
 		return
 	}
 	text := strings.TrimSpace(t.Text(lo, hi))
-	resolved := resolveNesting(list, parent, parent != nil && parent == b.scopeList)
+	length := utf16Len(text)
+	if b.parentLen > 0 {
+		// Worked out from the lengths alone, before anything is built for the rule.
+		length = nestedLength(length, b.parentLen, nestingSelectors(t, lo, hi))
+		if !b.g.chargeNested(length) {
+			return
+		}
+	}
+	resolved := b.g.resolveNesting(list, parent, parent != nil && parent == b.scopeList)
 	if resolved == nil {
 		return
 	}
@@ -693,6 +715,9 @@ func (b *builder) styleRule(n int, parent *selector.List, layer *layerNode, dept
 		first = false
 	}
 	self := resolved
+	outer := b.parentLen
+	b.parentLen = length
+	defer func() { b.parentLen = outer }()
 	for c := range sh.Children(n) {
 		switch sh.Nodes[c].Kind {
 		case css.NodeDeclaration:
@@ -722,7 +747,7 @@ func (b *builder) emit(l *selector.List, text string, decls []*style.Declaration
 	b.g.nrules++
 	set := b.set
 	r := &rule{
-		sel:    newSelectorFromList(l),
+		sel:    b.g.selector(l),
 		text:   text,
 		decls:  decls,
 		order:  set.order,
@@ -748,11 +773,13 @@ func (b *builder) emit(l *selector.List, text string, decls []*style.Declaration
 	}
 }
 
-// newSelectorFromList compiles a selector list that was built or rewritten
-// after parsing.
-func newSelectorFromList(l *selector.List) *Selector {
-	c := compiler{}
-	return &Selector{list: l, items: c.list(l).items}
+// selector compiles a selector list that was built or rewritten after parsing.
+// A list that several rules refer to through "&" is compiled once.
+func (g *gather) selector(l *selector.List) *Selector {
+	if g.compiler.done == nil {
+		g.compiler.done = map[*selector.List]*cList{}
+	}
+	return &Selector{list: l, items: g.compiler.list(l).items}
 }
 
 // --- nesting (CSS Nesting 1) ---
@@ -760,12 +787,15 @@ func newSelectorFromList(l *selector.List) *Selector {
 // resolveNesting rewrites the items of list so that every nesting selector is
 // :is(parent), the parent's selector list, or :scope at the top level; an item
 // of a nested rule that has no nesting selector is made relative to it.
-func resolveNesting(list *selector.List, parent *selector.List, scoped bool) *selector.List {
+//
+// The parent's list is referred to, never written out, so what is kept for it
+// is shared by all the rules under it.
+func (g *gather) resolveNesting(list *selector.List, parent *selector.List, scoped bool) *selector.List {
 	var amp selector.Simple
 	if parent == nil {
 		amp = selector.Simple{Kind: selector.KindPseudoClass, Class: selector.PseudoScope, Name: "scope"}
 	} else {
-		amp = selector.Simple{Kind: selector.KindPseudoClass, Class: selector.PseudoIs, Name: "is", Sub: isList(parent)}
+		amp = selector.Simple{Kind: selector.KindPseudoClass, Class: selector.PseudoIs, Name: "is", Sub: g.isList(parent)}
 	}
 	out := &selector.List{Items: make([]selector.Complex, 0, len(list.Items))}
 	size := 0
@@ -774,7 +804,7 @@ func resolveNesting(list *selector.List, parent *selector.List, scoped bool) *se
 		if it.Invalid {
 			continue
 		}
-		nc, ok := rewriteComplex(it, &amp, false, parent != nil && listHasHas(parent))
+		nc, ok := rewriteComplex(it, &amp, false, parent != nil && g.hasHas(parent))
 		if !ok {
 			continue
 		}
@@ -807,7 +837,21 @@ func resolveNesting(list *selector.List, parent *selector.List, scoped bool) *se
 
 // isList is the parent's list as :is() takes it: items that end in a
 // pseudo-element are left out, since :is() cannot hold them.
-func isList(parent *selector.List) *selector.List {
+// It is worked out once for each parent.
+func (g *gather) isList(parent *selector.List) *selector.List {
+	if l, ok := g.isLists[parent]; ok {
+		return l
+	}
+	if g.isLists == nil {
+		g.isLists = map[*selector.List]*selector.List{}
+	}
+	l := isItems(parent)
+	l.Freeze()
+	g.isLists[parent] = l
+	return l
+}
+
+func isItems(parent *selector.List) *selector.List {
 	ok := true
 	for i := range parent.Items {
 		if parent.Items[i].PseudoElement() != nil {
@@ -826,8 +870,8 @@ func isList(parent *selector.List) *selector.List {
 	return l
 }
 
-func nestedDeclSelector(parent *selector.List) *selector.List {
-	amp := selector.Simple{Kind: selector.KindPseudoClass, Class: selector.PseudoIs, Name: "is", Sub: isList(parent)}
+func (g *gather) nestedDeclSelector(parent *selector.List) *selector.List {
+	amp := selector.Simple{Kind: selector.KindPseudoClass, Class: selector.PseudoIs, Name: "is", Sub: g.isList(parent)}
 	cx := selector.Complex{Compounds: []selector.Compound{{Simples: []selector.Simple{amp}}}}
 	cx.Specificity = selector.SpecificityOf(&cx)
 	return &selector.List{Items: []selector.Complex{cx}}
@@ -889,28 +933,76 @@ func rawMentionsNesting(raw string) bool {
 	return false
 }
 
-// listHasHas reports whether :has() appears anywhere in the list.
-func listHasHas(l *selector.List) bool {
-	stack := []*selector.List{l}
-	for len(stack) > 0 {
-		cur := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for i := range cur.Items {
-			c := &cur.Items[i]
-			for j := range c.Compounds {
-				for k := range c.Compounds[j].Simples {
-					s := &c.Compounds[j].Simples[k]
-					if s.Kind == selector.KindPseudoClass && s.Class == selector.PseudoHas {
-						return true
-					}
-					if s.Sub != nil {
-						stack = append(stack, s.Sub)
-					}
+// hasHas reports whether :has() appears anywhere in the list. Lists are
+// shared by the rules that nest under them, so each is looked through once.
+// The recursion follows the selector, whose depth is bounded by the parser and
+// by how deep rules may nest.
+func (g *gather) hasHas(l *selector.List) bool {
+	if has, ok := g.hasses[l]; ok {
+		return has
+	}
+	has := false
+items:
+	for i := range l.Items {
+		for _, c := range l.Items[i].Compounds {
+			for j := range c.Simples {
+				s := &c.Simples[j]
+				if s.Kind == selector.KindPseudoClass && s.Class == selector.PseudoHas || s.Sub != nil && g.hasHas(s.Sub) {
+					has = true
+					break items
 				}
 			}
 		}
 	}
-	return false
+	if g.hasses == nil {
+		g.hasses = map[*selector.List]bool{}
+	}
+	g.hasses[l] = has
+	return has
+}
+
+// utf16Len is the length of s in UTF-16 code units.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// nestingSelectors counts the "&" tokens of a prelude.
+func nestingSelectors(t *css.Tokens, lo, hi int) int {
+	n := 0
+	for i := lo; i < hi; i++ {
+		if t.IsDelim(i, '&') {
+			n++
+		}
+	}
+	return n
+}
+
+// nestedLength is what a nested rule counts: its own selector and the parent's
+// resolved one for every "&" in it, at least once, at most maxNestedSelector.
+func nestedLength(own, parent, amps int) int {
+	amps = max(amps, 1)
+	if own >= maxNestedSelector || parent > (maxNestedSelector-own)/amps {
+		return maxNestedSelector
+	}
+	return own + parent*amps
+}
+
+// chargeNested adds a nested rule to the document's sum and reports whether
+// the rule may be kept. Once the sum is over the limit no nested rule is.
+func (g *gather) chargeNested(n int) bool {
+	// Large generated sheets come to a small multiple of their own size, so the
+	// limit grows with the CSS read so far.
+	if n > max(g.lim.nested, 4*g.cssLen)-g.nested {
+		g.nestedFull = true
+		g.note(DiagLimit, "", "nested selectors are too long")
+		return false
+	}
+	g.nested += n
+	return true
 }
 
 func simpleHasNesting(s *selector.Simple) bool {

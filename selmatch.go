@@ -16,6 +16,12 @@ var (
 // keep caches. Small queries never pay for them; a large document soon does.
 const slowAfter = 2048
 
+// listKey is one question asked of a list that nested rules share.
+type listKey struct {
+	l                   *cList
+	id, scope, treeRoot int32
+}
+
 type memoKey struct {
 	c       *cComplex
 	i       int32
@@ -45,13 +51,28 @@ type matcher struct {
 	// is the parent of the root's children, and only the host forms
 	// (:host, :host(), :host-context()) can match it.
 	treeRoot int32
+	// lists remembers the answers of the lists that have keep set, without
+	// which a list referred to twice at each level of nesting is read twice as
+	// often at each level. They hold while one element is matched, or, with
+	// hold set, while the cascade matches all its rules against one.
+	lists map[listKey]bool
+	hold  bool
+}
+
+// forget drops the remembered answers of lists.
+func (m *matcher) forget() {
+	if len(m.lists) > 1024 {
+		m.lists = nil // clearing a large map costs its size every time after
+	} else {
+		clear(m.lists)
+	}
 }
 
 func (m *matcher) bind(d *Document, cfg *queryConfig) {
 	if m.d == d && m.cfg == cfg {
 		return
 	}
-	*m = matcher{d: d, cfg: cfg, scope: -1, quirks: d.quirks == Quirks, treeRoot: -1}
+	*m = matcher{d: d, cfg: cfg, scope: -1, quirks: d.quirks == Quirks, treeRoot: -1, hold: m.hold}
 	if cfg.hasScope {
 		if cfg.scope.doc == d {
 			switch cfg.scope.rec().kind {
@@ -76,10 +97,29 @@ func (m *matcher) top(c *cComplex, id int32) bool {
 	if len(m.memo) > 0 {
 		clear(m.memo)
 	}
+	if len(m.lists) > 0 && !m.hold {
+		m.forget()
+	}
 	return m.complex(c, len(c.comps)-1, id)
 }
 
 func (m *matcher) list(l *cList, id int32) bool {
+	if !l.keep {
+		return m.anyOf(l, id)
+	}
+	k := listKey{l, id, m.scope, m.treeRoot}
+	if v, ok := m.lists[k]; ok {
+		return v
+	}
+	v := m.anyOf(l, id)
+	if m.lists == nil {
+		m.lists = map[listKey]bool{}
+	}
+	m.lists[k] = v
+	return v
+}
+
+func (m *matcher) anyOf(l *cList, id int32) bool {
 	for _, c := range l.items {
 		if !c.never && m.complex(c, len(c.comps)-1, id) {
 			return true

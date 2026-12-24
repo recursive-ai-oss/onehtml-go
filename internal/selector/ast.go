@@ -193,11 +193,23 @@ func (c *Complex) PseudoElement() *Simple {
 // List is a selector list.
 type List struct {
 	Items []Complex
+	spec  *Specificity // set by Freeze
+}
+
+// Freeze keeps the list's specificity, so that asking for it again does not
+// read the items. The list must not change afterwards.
+func (l *List) Freeze() {
+	l.spec = nil
+	s := l.Specificity()
+	l.spec = &s
 }
 
 // Specificity returns the highest specificity among the valid items; it is
 // what a pseudo-class that takes the list as its argument contributes.
 func (l *List) Specificity() Specificity {
+	if l.spec != nil {
+		return *l.spec
+	}
 	var m Specificity
 	for i := range l.Items {
 		if !l.Items[i].Invalid && l.Items[i].Specificity.Compare(m) > 0 {
