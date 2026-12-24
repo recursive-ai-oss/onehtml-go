@@ -244,6 +244,7 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 
 // over counts one node visit against the work budget of the tree.
 func (r *nameRun) over() bool {
+	r.t.poll()
 	r.t.work++
 	return r.spent()
 }

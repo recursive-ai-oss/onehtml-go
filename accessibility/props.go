@@ -48,6 +48,7 @@ func (t *AXTree) passDetails() {
 
 // detailsOf fills the name, description, value and properties of node i.
 func (t *AXTree) detailsOf(i int) {
+	t.poll()
 	ax := &t.nodes[i]
 	switch ax.kind {
 	case kDocument:

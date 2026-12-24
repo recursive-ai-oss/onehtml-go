@@ -17,6 +17,7 @@
 package accessibility
 
 import (
+	"context"
 	"errors"
 	"iter"
 	"sync"
@@ -47,6 +48,7 @@ type config struct {
 	maxOwnsWork  int
 	maxNameLen   int
 	maxTotalName int
+	cancel       context.Context
 	lazyAt       int // documents with at least this many nodes build lazily; negative: never
 }
 
@@ -77,6 +79,45 @@ func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 // short and [AXTree.LimitReached] reports it. A bound of zero or less cuts
 // every name short.
 func WithMaxNameWork(n int) Option { return func(c *config) { c.maxNameWork = n } }
+
+// WithCancel lets ctx stop the build: [Tree] looks at it every few thousand
+// steps and returns ctx's error. It has no effect on reads of the tree once
+// built, nor on [AXTree.Update]. Styles the caller supplies with [WithStyles]
+// are stopped by their own context. A nil ctx, the default, never stops.
+func WithCancel(ctx context.Context) Option { return func(c *config) { c.cancel = ctx } }
+
+// cancelled unwinds a build whose context is done.
+type cancelled struct{ err error }
+
+// poll looks at the context of [WithCancel] every 256 steps of the build.
+func (t *AXTree) poll() {
+	if t.cfg.cancel == nil {
+		return
+	}
+	if t.polls&255 == 0 {
+		if err := t.cfg.cancel.Err(); err != nil {
+			panic(cancelled{err})
+		}
+	}
+	t.polls++
+}
+
+// buildCancellable builds the tree unless its context ends first.
+func (t *AXTree) buildCancellable() (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			c, ok := v.(cancelled)
+			if !ok {
+				panic(v)
+			}
+			err = c.err
+		}
+		t.cfg.cancel = nil // later reads are not stopped
+	}()
+	t.poll()
+	t.build()
+	return nil
+}
 
 // WithMaxTotalNameLength bounds the bytes of all names and descriptions one
 // tree holds, counting a string shared by several nodes each time. From the
@@ -211,6 +252,7 @@ type AXTree struct {
 	textTotal   int  // bytes of the names and descriptions held
 	textFull    bool
 	dataRows    sync.Map // row index to whether it has a td; see hasDataCell
+	polls       int      // steps of the build since it started; see poll
 
 	facts *factsView
 
@@ -273,9 +315,7 @@ type radioKey struct {
 // rendered facts that do not match the document, or [ErrNoDocument] for a nil
 // or zero document.
 //
-// Tree takes no context.Context: the work is CPU-bound and limited (the
-// document's size limits and [WithMaxNameWork]) and there is nothing to wait
-// for. To stop early, run it in a goroutine and drop the result.
+// The work is CPU-bound and grows with the page; [WithCancel] stops it early.
 func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
 	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20, maxNameLen: 1 << 20, maxTotalName: 32 << 20, lazyAt: DefaultLazyBuildThreshold}
 	for _, o := range opts {
@@ -302,7 +342,9 @@ func newTree(doc *onehtml.Document, cfg config) (*AXTree, error) {
 		t.facts = fv
 	}
 	t.lazy = cfg.facts == nil && cfg.lazyAt >= 0 && doc.Len() >= cfg.lazyAt && cfg.maxNameWork >= lazyWorkPerNode*doc.Len()
-	t.build()
+	if err := t.buildCancellable(); err != nil {
+		return nil, err
+	}
 	return t, nil
 }
 
@@ -413,6 +455,7 @@ func (t *AXTree) passHidden() {
 // hideNode computes the hidden status of one element or text node from its
 // parent's, which must be known already.
 func (t *AXTree) hideNode(n onehtml.Node) {
+	t.poll()
 	root := t.doc.Root()
 	idx := n.Index()
 	p := parentOf(n)
@@ -569,6 +612,7 @@ func (t *AXTree) passRoles() {
 		if !n.IsElement() {
 			continue
 		}
+		t.poll()
 		used := false
 		ri := t.computeRole(n, func() bool { used = true; return true })
 		t.roles[n.Index()] = ri

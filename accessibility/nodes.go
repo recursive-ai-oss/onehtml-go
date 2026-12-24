@@ -167,6 +167,7 @@ func (t *AXTree) link(parent int32, n axNode) int32 {
 }
 
 func (t *AXTree) addElement(parent int32, n onehtml.Node) (int32, bool) {
+	t.poll()
 	ri := t.roles[n.Index()]
 	ax := t.baseElement(n, ri)
 	if t.facts != nil && (len(ax.reasons) == 0 || ax.reasons[0] == "uninteresting" && ri.role == "generic") {

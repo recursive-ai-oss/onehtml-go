@@ -7,6 +7,7 @@ follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `accessibility.WithCancel` lets a context stop the build of a tree; the page checker passes its own to the tree it builds.
 - `WithRegisteredProperties` registers custom properties from the host, as `CSS.registerProperty` does: it wins over an `@property` rule of the same name, and refuses invalid registrations with a `*PropertyError` (`ErrPropertySyntax`, `ErrPropertyRegistered`).
 - Registered properties take the `<string>` syntax component.
 - `StyleLimits.MaxMatchSteps` (no limit by default) bounds the work of matching the selectors of user and author rules over one `Styles`; past it no such rule matches and `Styles.Diagnostics` reports a `DiagLimit`.
