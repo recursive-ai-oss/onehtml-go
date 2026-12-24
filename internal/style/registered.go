@@ -368,56 +368,43 @@ func (c *Context) prep() {
 // inheritable is the parent's custom property values without the registered
 // properties that do not inherit. It returns parent itself when there is
 // nothing to drop.
-func (c *Context) inheritable(parent map[string]string) map[string]string {
+func (c *Context) inheritable(parent customMap) customMap {
 	c.prep()
-	drop := false
+	out := editCustoms(parent)
 	for _, n := range c.noInh {
-		if _, ok := parent[n]; ok {
-			drop = true
-			break
-		}
+		out.del(n)
 	}
-	if !drop {
-		return parent
-	}
-	out := make(map[string]string, len(parent))
-	for k, v := range parent {
-		out[k] = v
-	}
-	for _, n := range c.noInh {
-		delete(out, n)
-	}
-	return out
+	return out.customMap
 }
 
 // applyRegistrations adjusts a style's custom property values for the
 // registrations: a value that does not match its syntax is unset; a property
 // with no value gets its initial value; a property that does not inherit does
 // not take its parent's value.
-func (s *Style) applyRegistrations(vals, inherited map[string]string) {
+func (s *Style) applyRegistrations(vals *customEdit, inherited *customMap) {
 	s.ctx.prep()
 	for _, name := range s.ctx.names {
 		r := s.ctx.Registered[name]
 		_, declared := s.lastCustom[name]
-		if v, ok := vals[name]; ok && declared {
+		if v, ok := vals.get(name); ok && declared {
 			if out, ok := r.compute(s, v); ok {
-				vals[name] = out
+				vals.set(name, out)
 				continue
 			}
-			delete(vals, name) // invalid at computed-value time: unset
+			vals.del(name) // invalid at computed-value time: unset
 			s.markInvalid(name)
 			if r.Inherits {
-				if iv, ok := inherited[name]; ok {
-					vals[name] = iv
+				if iv, ok := inherited.get(name); ok {
+					vals.set(name, iv)
 					continue
 				}
 			}
 		}
-		if _, ok := vals[name]; ok {
+		if _, ok := vals.get(name); ok {
 			continue
 		}
 		if r.HasInitial {
-			vals[name] = r.Initial
+			vals.set(name, r.Initial)
 		}
 	}
 }

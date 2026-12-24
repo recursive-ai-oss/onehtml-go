@@ -14,12 +14,12 @@ import (
 
 // substEnv is what one substitution reads and spends.
 type substEnv struct {
-	vars   map[string]string // computed custom properties
-	budget *int              // text the caller still allows itself in total
-	st     *Style            // the element, for the math functions inside ident() and random-item()
-	font   bool              // the property is a font-* one: font-relative units are the parent's
-	depth  int               // nesting of ident() and random-item() arguments
-	url    bool              // attr() may produce a <url>: it is the first argument of target-counter() and kin
+	vars   *customMap // computed custom properties
+	budget *int       // text the caller still allows itself in total
+	st     *Style     // the element, for the math functions inside ident() and random-item()
+	font   bool       // the property is a font-* one: font-relative units are the parent's
+	depth  int        // nesting of ident() and random-item() arguments
+	url    bool       // attr() may produce a <url>: it is the first argument of target-counter() and kin
 }
 
 // maxSubstDepth bounds the arguments of ident() and random-item() that contain
@@ -151,7 +151,7 @@ func substitute(t *css.Tokens, lo, hi int, env *substEnv) (string, bool) {
 				name, end := env.varName(tk, ilo, ihi)
 				f.i = tk.Next(i)
 				f.prevEnd = tk.Toks[f.i-1].End
-				if v, ok := env.vars[name]; ok {
+				if v, ok := env.vars.get(name); ok {
 					if !write(v) {
 						return "", false
 					}
@@ -467,13 +467,9 @@ func (env *substEnv) randomItem(t *css.Tokens, i int) (string, bool) {
 // substText substitutes a cascaded entry's value against the element's custom
 // properties.
 func (s *Style) substText(e *hentry) (string, bool) {
-	var vars map[string]string
-	if s.customs != nil {
-		vars = s.customs.vals
-	}
 	budget := Limits.MaxStyleSubstituted
 	p := e.d.Prop
-	env := substEnv{vars: vars, budget: &budget, st: s, font: p != 0 && (isFontProp(p) || p.Name() == "font")} // Values 4 §6.1.1
+	env := substEnv{vars: s.customs, budget: &budget, st: s, font: p != 0 && (isFontProp(p) || p.Name() == "font")} // Values 4 §6.1.1
 	return substitute(e.v.t, e.v.lo, e.v.hi, &env)
 }
 
