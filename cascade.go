@@ -1,7 +1,6 @@
 package onehtml
 
 import (
-	"maps"
 	"slices"
 	"strings"
 	"sync"

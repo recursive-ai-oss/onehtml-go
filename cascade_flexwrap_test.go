@@ -8,7 +8,7 @@ import (
 
 // CSS Flexbox 2: flex-wrap is nowrap | [ wrap | wrap-reverse ] || balance, in
 // the longhand and in flex-flow.
-func TestFlexWrapBalance(t *testing.T) {
+func TestFlexWrapBalanceBothWords(t *testing.T) {
 	for _, c := range []struct{ decl, direction, wrap string }{
 		{"flex-wrap: balance", "row", "balance"},
 		{"flex-wrap: wrap balance", "row", "wrap balance"},
