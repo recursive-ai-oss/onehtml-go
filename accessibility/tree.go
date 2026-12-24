@@ -334,8 +334,9 @@ func newTree(doc *onehtml.Document, cfg config) (*AXTree, error) {
 		return nil, ErrNoDocument
 	}
 	t := &AXTree{doc: doc, cfg: cfg, styles: cfg.styles}
-	if t.styles == nil {
-		t.styles = doc.Style(onehtml.WithStyleContext(cfg.ctx))
+	own := t.styles == nil
+	if own {
+		t.styles = doc.Style(onehtml.WithStyleContext(cfg.ctx), onehtml.WithStyleCancel(cfg.cancel))
 	}
 	if cfg.facts != nil {
 		fv, err := cfg.facts.bind(doc, nil)
@@ -347,6 +348,14 @@ func newTree(doc *onehtml.Document, cfg config) (*AXTree, error) {
 	t.lazy = cfg.facts == nil && cfg.lazyAt >= 0 && doc.Len() >= cfg.lazyAt && cfg.maxNameWork >= lazyWorkPerNode*doc.Len()
 	if err := t.buildCancellable(); err != nil {
 		return nil, err
+	}
+	if own && cfg.cancel != nil {
+		// Matching may have stopped after the build last looked: such a tree
+		// would be built on part of the style rules.
+		if err := cfg.cancel.Err(); err != nil {
+			return nil, err
+		}
+		t.styles.SetCancel(nil) // later reads are not stopped
 	}
 	return t, nil
 }
