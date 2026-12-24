@@ -64,3 +64,26 @@ func TestLocatorDeepSharesTheWayUp(t *testing.T) {
 		}
 	}
 }
+
+// A very long tag name is not written into the locators below it.
+func TestLocatorLongTag(t *testing.T) {
+	for name, want := range map[string]string{
+		"x-" + strings.Repeat("a", 126): "b",
+		"x-" + strings.Repeat("a", 127): "*:nth-child(1) > b",
+	} {
+		doc, err := onehtml.ParseBytes([]byte("<body><" + name + "><b></b><b></b></" + name + ">"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ix := onehtml.NewLocatorIndex(doc)
+		for n := range doc.Nodes() {
+			if n.Kind() != onehtml.ElementNode {
+				continue
+			}
+			loc, ok := ix.Locator(n)
+			if !ok || !ix.Verify(n, loc) || len(name) > 128 && strings.Contains(loc, name) || n.Is("b") && !strings.Contains(loc, want) {
+				t.Fatalf("%d: %s: %.200q %v", len(name), n.Name()[:1], loc, ok)
+			}
+		}
+	}
+}

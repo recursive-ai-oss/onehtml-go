@@ -430,6 +430,26 @@ func ruleTDHasHeader(p *Page, r *Reporter) {
 				ids[id] = c
 			}
 		}
+		// What the headers without a headers attribute to name them offer: the
+		// highest end of a column header in each column, and the leftmost end of
+		// a row header in each row. A header with no text names nothing.
+		colTop := map[int]int{}
+		rowLeft := newRowBest(g.rows, func(a, b int) bool { return a < b })
+		for _, h := range g.cells {
+			if h.role != "columnheader" && h.role != "rowheader" || !nonBlank(h.el.TextContent()) {
+				continue
+			}
+			if h.role == "rowheader" {
+				rowLeft.cover(h.r0, h.r1, h.c1)
+				continue
+			}
+			for col := h.c0; col < h.c1; col++ {
+				if end, ok := colTop[col]; !ok || h.r1 < end {
+					colTop[col] = h.r1
+				}
+			}
+		}
+		rowLeft.done()
 		bad := false
 		for _, c := range g.cells {
 			if c.role != "cell" && c.role != "gridcell" || !c.el.Is("td") || !cellHasContent(c.el) {
@@ -443,18 +463,12 @@ func ruleTDHasHeader(p *Page, r *Reporter) {
 					}
 				}
 			} else {
-				for _, h := range g.cells {
-					switch {
-					case !nonBlank(h.el.TextContent()):
-						// An empty header names nothing.
-					case h.role == "columnheader" && h.r1 <= c.r0 && h.c0 < c.c1 && c.c0 < h.c1:
-						has = true
-					case h.role == "rowheader" && h.c1 <= c.c0 && h.r0 < c.r1 && c.r0 < h.r1:
-						has = true
-					}
-					if has {
-						break
-					}
+				for col := c.c0; col < c.c1 && !has; col++ {
+					end, ok := colTop[col]
+					has = ok && end <= c.r0
+				}
+				if v, ok := rowLeft.best(c.r0, c.r1); ok && v <= c.c0 {
+					has = true
 				}
 			}
 			if !has {

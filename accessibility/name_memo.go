@@ -14,29 +14,34 @@ type memoKey struct {
 }
 
 // memoMinWork is the work below which a contribution is cheaper to work out
-// again than to keep.
-const memoMinWork = 32
+// again than to keep. Tests lower it to keep everything.
+var memoMinWork = 32
+
+// keepNames is off in tests that compare kept names with fresh ones.
+var keepNames = true
 
 func (r *nameRun) remember(f *nframe, s string) {
 	t := r.t
 	if r.impure || !t.memoOn || !f.fl.traversed || f.fl.direct || t.work-f.start < memoMinWork && r.hits == f.hit {
 		return
 	}
-	t.keep(memoKey{f.idx, f.fl, f.bits}, s)
+	t.keep(memoKey{f.idx, f.fl, f.bits}, s, r.shared)
 }
 
 // maxMemoBytes bounds the text the kept contributions add up to.
 const maxMemoBytes = 64 << 20
 
-func (t *AXTree) keep(k memoKey, s string) {
-	if !t.memoOn || t.spentBefore+t.work > t.cfg.maxNameWork || t.memoBytes >= maxMemoBytes>>4 {
+func (t *AXTree) keep(k memoKey, s string, shared bool) {
+	if !t.memoOn || t.spentBefore+t.work > t.cfg.maxNameWork || t.memoBytes >= maxMemoBytes {
 		return
 	}
 	if t.memo == nil {
 		t.memo = map[memoKey]string{}
 	}
 	t.memo[k] = s
-	t.memoBytes += len(s) >> 4 // most kept text is shared with the level below
+	if !shared {
+		t.memoBytes += len(s)
+	}
 }
 
 // hold counts the name and description a node is about to hold against the
@@ -67,4 +72,41 @@ func (t *AXTree) inside(n onehtml.Node, target int) bool {
 	}
 	t.work += steps >> 6
 	return false
+}
+
+// collapsed is collapse, remembering the last long text: the names of nested
+// elements and of many references to one element are one string, asked for
+// over and over. Comparing a string with itself reads none of it.
+func (t *AXTree) collapsed(s string) string {
+	if len(s) < 1024 {
+		return collapse(s)
+	}
+	for i := range t.long {
+		if p := &t.long[i]; len(p.in) == len(s) && p.in == s {
+			return p.out
+		}
+	}
+	c := collapse(s)
+	t.long[t.longNext] = struct{ in, out string }{s, c}
+	t.longNext = (t.longNext + 1) % len(t.long)
+	return c
+}
+
+// keptRef is what the element ref adds to the name or description of el, if
+// kept. It does not serve an element inside ref, which the walk would have
+// found in use.
+func (t *AXTree) keptRef(el onehtml.Node, ref int32) (string, bool) {
+	if len(t.memo) == 0 {
+		return "", false
+	}
+	s, ok := t.memo[memoKey{ref, refFlags, t.hid[ref]}]
+	return s, ok && !t.inside(el, int(ref))
+}
+
+// keepRef keeps what ref added to the name of el, if it cost enough to read
+// since the work stood at start.
+func (t *AXTree) keepRef(el onehtml.Node, ref int32, start int, s string, shared bool) {
+	if t.memoOn && t.work-start >= memoMinWork && !t.inside(el, int(ref)) {
+		t.keep(memoKey{ref, refFlags, t.hid[ref]}, t.collapsed(s), shared)
+	}
 }

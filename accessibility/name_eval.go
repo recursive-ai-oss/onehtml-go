@@ -88,6 +88,9 @@ type nameRun struct {
 	impure bool
 	jumps  int // references, labels and repeated nodes met
 	hits   int // memo answers used
+	// shared says the last result is a string that was already held, the
+	// document's or a lower level's, not one made for it.
+	shared bool
 }
 
 func (t *AXTree) newNameRun(root onehtml.Node) *nameRun {
@@ -169,7 +172,7 @@ func (t *AXTree) computeName(el onehtml.Node) nameResult {
 	r := t.newNameRun(el)
 	s := r.eval(el, nameFlags{direct: true}, t.hid[el.Index()])
 	r.release()
-	return nameResult{text: t.cut(collapse(s)), fromTitle: r.title, fromContents: r.content, src: r.src}
+	return nameResult{text: t.cut(t.collapsed(s)), fromTitle: r.title, fromContents: r.content, src: r.src}
 }
 
 // computeDescription gives the accessible description (section 4.3.3 of
@@ -190,26 +193,25 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 				refs = append(refs, ref)
 			}
 		}
-		shared := len(refs) == 1 && !t.inside(el, int(refs[0]))
+		one := len(refs) == 1
 		for _, ref := range refs {
-			k := memoKey{ref, refFlags, t.hid[ref]}
-			if shared {
-				if s, ok := t.memo[k]; ok {
+			if one {
+				if s, ok := t.keptRef(el, ref); ok {
 					parts = append(parts, s)
 					continue
 				}
 			}
 			c.markUsed(ref)
 			c.newGen()
-			before := c.jumps
+			before, start := c.jumps, t.work
 			s := c.eval(t.doc.NodeAt(int(ref)), refFlags, t.hid[ref])
-			if shared && c.jumps == before {
-				t.keep(k, s)
+			if one && c.jumps == before {
+				t.keepRef(el, ref, start, s, c.shared)
 			}
 			parts = append(parts, s)
 		}
 		c.release()
-		if d := collapse(strings.Join(nonEmpty(parts), " ")); d != "" {
+		if d := t.collapsed(strings.Join(nonEmpty(parts), " ")); d != "" {
 			return t.cut(d)
 		}
 	}
@@ -244,6 +246,7 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 
 // over counts one node visit against the work budget of the tree.
 func (r *nameRun) over() bool {
+	r.t.poll()
 	r.t.work++
 	return r.spent()
 }
@@ -340,6 +343,7 @@ func (r *nameRun) stepNode(f *nframe, ret string) step {
 		if !r.impure && fl.traversed && !fl.direct && len(t.memo) != 0 {
 			if s, ok := t.memo[memoKey{idx, fl, f.bits}]; ok {
 				r.hits++
+				r.shared = true
 				return finish(s)
 			}
 		}
@@ -438,8 +442,8 @@ func (r *nameRun) stepRefs(f *nframe, ret string) step {
 	if f.wait {
 		f.wait = false
 		f.parts = append(f.parts, ret)
-		if f.idx == r.root && len(f.refs) == 1 && r.jumps == f.hit && !t.inside(n, int(f.refs[0])) {
-			t.keep(memoKey{f.refs[0], refFlags, t.hid[f.refs[0]]}, ret)
+		if f.idx == r.root && len(f.refs) == 1 && r.jumps == f.hit {
+			t.keepRef(n, f.refs[0], f.start, ret, r.shared)
 		}
 	}
 	for f.ri < len(f.refs) {
@@ -454,13 +458,12 @@ func (r *nameRun) stepRefs(f *nframe, ret string) step {
 			}
 			continue
 		}
-		shared := f.idx == r.root && len(f.refs) == 1 && !t.inside(n, int(ref))
-		if shared {
-			if s, ok := t.memo[memoKey{ref, refFlags, t.hid[ref]}]; ok {
+		if f.idx == r.root && len(f.refs) == 1 {
+			if s, ok := t.keptRef(n, ref); ok {
 				f.parts = append(f.parts, s)
 				continue
 			}
-			f.hit = r.jumps
+			f.hit, f.start = r.jumps, t.work
 		}
 		return call(r.nodeFrame(t.doc.NodeAt(int(ref)), refFlags, t.hid[ref]))
 	}
@@ -580,6 +583,10 @@ func (r *nameRun) stepNative(f *nframe, ret string) step {
 		g := f.targets[f.ti]
 		f.ti++
 		idx := int32(g.el.Index())
+		if r.isActive(idx) {
+			r.impure = true
+			r.jumps++
+		}
 		if t.hid[idx]&^g.bits != 0 || r.isActive(idx) {
 			f.parts = append(f.parts, "")
 			continue
@@ -659,7 +666,10 @@ func (r *nameRun) afterContents(f *nframe) step {
 		if fc := figureCaption(n); fc.Valid() {
 			idx := int32(fc.Index())
 			bits := r.t.hid[idx]
-			if !r.isActive(idx) {
+			if r.isActive(idx) {
+				r.impure = true
+				r.jumps++
+			} else {
 				r.setActive(idx, true)
 				r.impure = true
 				r.jumps++
@@ -766,6 +776,11 @@ func (r *nameRun) stepContents(f *nframe, ret string) step {
 		// Elements with no child nodes in the tree (textarea, option, SVG
 		// title, desc and metadata) are read through their text.
 		f.kids = t.childrenForName(n)
+		// Owned elements are read from elsewhere in the page: a reference
+		// that reaches them may meet the element that names it.
+		if len(t.owned[int32(n.Index())]) != 0 {
+			r.jumps++
+		}
 	} else if f.wait {
 		f.wait = false
 		ch := f.kids[f.ki-1]
@@ -793,7 +808,7 @@ func (r *nameRun) stepContents(f *nframe, ret string) step {
 	if p := t.pseudo(n, "after"); p.ok {
 		add(p.text, p.block || p.alt)
 	}
-	if f.one != "" {
+	if r.shared = f.one != ""; r.shared {
 		return finish(f.one)
 	}
 	return finish(string(f.buf))

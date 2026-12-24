@@ -50,8 +50,9 @@ func TestNameWorkOnce(t *testing.T) {
 		if got := last.Name(); got != c.name {
 			t.Errorf("%s: name of %d bytes, want %d", name, len(got), len(c.name))
 		}
-		if tr.work > 100_000 || tr.LimitReached() {
-			t.Errorf("%s: work %d, limit reached %v", name, tr.work, tr.LimitReached())
+		// A string passed up a chain of blocks is one string, kept once.
+		if tr.work > 100_000 || tr.memoBytes > 1<<16 || tr.LimitReached() {
+			t.Errorf("%s: work %d, %d bytes kept, limit reached %v", name, tr.work, tr.memoBytes, tr.LimitReached())
 		}
 	}
 }

@@ -40,6 +40,9 @@ type Page struct {
 	haveBase  bool
 	tasks     map[onehtml.Node]string       // see enclosingTask
 	owners    map[onehtml.Node]onehtml.Node // see langOwner
+	dataRows  map[onehtml.Node]bool         // see hasDataCell
+	grids     []*tableGrid                  // see scanGrids
+	scanned   bool
 }
 
 // Per-node state bits, filled in one pass over the document.

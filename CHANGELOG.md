@@ -7,6 +7,7 @@ follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `accessibility.WithCancel` lets a context stop the build of a tree; the page checker passes its own to the tree it builds.
 - `WithRegisteredProperties` registers custom properties from the host, as `CSS.registerProperty` does: it wins over an `@property` rule of the same name, and refuses invalid registrations with a `*PropertyError` (`ErrPropertySyntax`, `ErrPropertyRegistered`).
 - Registered properties take the `<string>` syntax component.
 - `WithStyleCancel` and `Styles.SetCancel` let a `context.Context` stop the matching of user and author rules.
@@ -18,9 +19,10 @@ follows [Semantic Versioning](https://semver.org/).
 - Accessibility: the names and descriptions of a tree are limited by `WithMaxNameWork` together, also in a lazily built tree, and their bytes by the new `WithMaxTotalNameLength` (default 32 MiB); past either, names read as empty or cut and `AXTree.LimitReached` reports true.
 
 ### Fixed
+- Checker: tables with very wide rows, many header cells or cells spanning every row took minutes; the table rules now lay a table out once and compare cells by row and column instead of in pairs.
 - Accessibility: tables with very wide rows, many header cells or cells spanning many rows and columns took seconds to minutes of CPU in the tree, its diagnostics and the reading view.
 - Checker: deeply nested pages with many findings or texts walked up the page for each, taking minutes; what the ancestors decide is now looked for once.
-- Checker exports and locators: pages with many sibling elements, long IDs above many findings or many suggested edits took minutes to export. A locator is no longer anchored on an attribute value over 1,000 bytes; one export saves suggested edits up to 16 MiB of target paths and text, and writes SARIF fixes up to 128 MiB of document rewrites.
+- Checker exports and locators: pages with many sibling elements, long IDs above many findings or many suggested edits took minutes to export. A locator is no longer anchored on an attribute value over 1,024 bytes, and writes a tag name over 128 characters as `*:nth-child(n)`; a finding shortens an accessible name to 1,024 characters; one export saves suggested edits up to 16 MiB of target paths and text, and writes SARIF fixes up to 128 MiB of document rewrites.
 - Accessibility: deeply nested elements named from their contents, and many references to one large element, took minutes of CPU or gigabytes of memory; what an element adds to a name is now worked out once.
 - Style: nested style rules that name their parent several times, or many rules nested under one long selector list, took seconds of CPU and gigabytes of memory in a few hundred bytes. The parent is now shared by the rules under it, and the new `StyleLimits.MaxNestedSelectorLength` (default 4,194,304, and never less than four times the CSS read) bounds what nested selectors come to; rules past it are dropped with a `DiagLimit` diagnostic.
 - Style: a page with a large set of custom properties on `:root` and many elements that each set one of their own copied the whole set for every such element, gigabytes of memory for a megabyte of input. Elements now share what they inherit.

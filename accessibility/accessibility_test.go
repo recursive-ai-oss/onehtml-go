@@ -2,9 +2,9 @@ package accessibility_test
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onehtml/accessibility"
@@ -342,15 +342,18 @@ func TestLimits(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		start := time.Now()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
 		tr, err := accessibility.Tree(doc)
 		if err != nil {
 			t.Fatal(name, err)
 		}
 		tr.ReadingView()
 		tr.NavigationLists()
-		if d := time.Since(start); d > 5*raceScale*time.Second {
-			t.Errorf("%s: %v for 20000 elements", name, d)
+		// Bounds on work, not on time: a clock also fails on a busy machine.
+		runtime.ReadMemStats(&after)
+		if got, limit := after.TotalAlloc-before.TotalAlloc, uint64(256<<20+4096*doc.Len()); got > limit || accessibility.Work(tr) > 4<<20+doc.Len() {
+			t.Errorf("%s: %d bytes allocated, name work %d, for %d nodes", name, got, accessibility.Work(tr), doc.Len())
 		}
 	}
 }
