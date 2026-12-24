@@ -102,6 +102,9 @@ type parser struct {
 	limit  error
 	nroots int // shadow roots attached
 
+	merged  []*mergedAttrs // at most one for html and one for body
+	nmerged int            // attributes waiting in merged
+
 	// encoding change requested by a <meta> while the encoding is tentative
 	tentative bool
 	brFromEnd bool // making the br element for an end tag "br"
@@ -455,7 +458,7 @@ func (p *parser) cloneElement(old int32) int32 {
 // check follows every batch of attributes, so a hostile page cannot make the
 // copies multiply unbounded.
 func (p *parser) checkTotalAttrs() {
-	if p.cfg.maxTotalAttrs >= 0 && len(p.doc.attrs) > p.cfg.maxTotalAttrs && p.limit == nil {
+	if p.cfg.maxTotalAttrs >= 0 && len(p.doc.attrs)+p.nmerged > p.cfg.maxTotalAttrs && p.limit == nil {
 		p.limit = &LimitError{LimitTotalAttributes, p.cfg.maxTotalAttrs}
 		p.stopped = true
 	}

@@ -561,42 +561,56 @@ func (p *parser) mInBody() bool {
 	return false
 }
 
-// mergeAttrs adds the token's attributes that the element does not have.
-func (p *parser) mergeAttrs(n int32) {
-	d := p.doc
-	// Many attributes on both sides would make the lookup quadratic: index the
-	// element's names then.
-	var have map[string]struct{}
-	if len(p.tok.attrs) > 16 && d.nodes[n].nattr > 16 {
-		have = make(map[string]struct{}, d.nodes[n].nattr)
-		r := &d.nodes[n]
-		for j := int32(0); j < int32(r.nattr); j++ {
-			if a := &d.attrs[r.attr+j]; a.ns == NoNamespace {
-				have[d.atomString(a.name)] = struct{}{}
-			}
+// mergedAttrs collects what repeated html or body start tags add to one of
+// those two elements. An element's attributes are one block of the table, so
+// the new ones are kept here and the block is written once, at the end.
+type mergedAttrs struct {
+	node  int32
+	names map[atom.Atom]struct{} // what the element and add hold together
+	add   []attrRec
+}
+
+func (p *parser) mergedFor(n int32) *mergedAttrs {
+	for _, m := range p.merged {
+		if m.node == n {
+			return m
 		}
 	}
+	d := p.doc
+	r := &d.nodes[n]
+	m := &mergedAttrs{node: n, names: make(map[atom.Atom]struct{}, r.nattr)}
+	for _, a := range d.attrs[max(r.attr, 0):][:r.nattr] {
+		m.names[a.name] = struct{}{}
+	}
+	p.merged = append(p.merged, m)
+	return m
+}
+
+// mergeAttrs adds the token's attributes that the element does not have
+// (13.2.6.4.7). The limit on the attributes of one element holds for what the
+// tags give it together.
+func (p *parser) mergeAttrs(n int32) {
+	if len(p.tok.attrs) == 0 {
+		return
+	}
+	d := p.doc
+	m := p.mergedFor(n)
 	for i := range p.tok.attrs {
 		ta := &p.tok.attrs[i]
 		if ta.dup {
 			continue
 		}
-		r := &d.nodes[n]
-		has := false
-		if have != nil {
-			_, has = have[string(ta.name)]
-			have[string(ta.name)] = struct{}{}
-		} else {
-			for j := int32(0); j < int32(r.nattr); j++ {
-				a := &d.attrs[r.attr+j]
-				if a.ns == NoNamespace && d.atomString(a.name) == string(ta.name) {
-					has = true
-					break
-				}
+		if a, ok := d.lookupName(ta.name); ok {
+			if _, has := m.names[a]; has {
+				continue
 			}
 		}
-		if has {
-			continue
+		if int(d.nodes[n].nattr)+len(m.add) >= p.cfg.maxAttrs {
+			if p.limit == nil {
+				p.limit = &LimitError{LimitAttributes, p.cfg.maxAttrs}
+				p.stopped = true
+			}
+			return
 		}
 		ar := attrRec{name: d.intern(ta.name), quote: ta.quote, hasVal: ta.hasVal,
 			start: int32(ta.start), end: int32(ta.end), vstart: int32(ta.vstart), vend: int32(ta.vend)}
@@ -605,18 +619,32 @@ func (p *parser) mergeAttrs(n int32) {
 		} else if len(ta.value) > 0 {
 			ar.value = d.materialise(ta.value)
 		}
-		// An element's attributes are contiguous, so one that gains an
-		// attribute moves them to the end of the table.
-		first := int32(len(d.attrs))
-		for j := int32(0); j < int32(r.nattr); j++ {
-			d.attrs = append(d.attrs, d.attrs[r.attr+j])
-		}
-		d.attrs = append(d.attrs, ar)
-		r = &d.nodes[n]
-		r.attr = first
-		r.nattr++
+		m.names[ar.name] = struct{}{}
+		m.add = append(m.add, ar)
+		p.nmerged++
 		d.noteOrigin(n, provAttrsMerged, -1, -1)
 	}
+	p.checkTotalAttrs()
+}
+
+// writeMergedAttrs gives the html and body elements the attributes their
+// repeated tags added.
+func (p *parser) writeMergedAttrs() {
+	d := p.doc
+	for _, m := range p.merged {
+		if len(m.add) == 0 {
+			continue
+		}
+		r := &d.nodes[m.node]
+		first := int32(len(d.attrs))
+		if r.nattr > 0 {
+			d.attrs = append(d.attrs, d.attrs[r.attr:r.attr+int32(r.nattr)]...)
+		}
+		d.attrs = append(d.attrs, m.add...)
+		r.attr = first
+		r.nattr += uint16(len(m.add))
+	}
+	p.merged, p.nmerged = nil, 0
 }
 
 func (p *parser) tokAttr(name string) ([]byte, bool) {
