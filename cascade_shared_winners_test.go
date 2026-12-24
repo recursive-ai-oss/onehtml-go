@@ -64,3 +64,26 @@ func TestImportantLayersInReverse(t *testing.T) {
 		}
 	}
 }
+
+// A class attribute of thousands of names is turned into a set once, not read
+// through for each of the rules that ask it for a class.
+func TestLongClassListIsReadOnce(t *testing.T) {
+	var css, classes strings.Builder
+	for i := range 500 {
+		fmt.Fprintf(&css, ".c%d{color:red}", i)
+		fmt.Fprintf(&classes, "c%d ", i)
+	}
+	doc, err := ParseBytes([]byte("<style>" + css.String() + "</style><p class='" + classes.String() + "'></p>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := doc.Style()
+	for n := range doc.Nodes() {
+		if n.Kind() == ElementNode && n.Name() == "p" {
+			st.ComputedStyle(n)
+			if set := st.matcher.m.classSets[n.id]; len(set) != 500 {
+				t.Errorf("set of %d names, want 500", len(set))
+			}
+		}
+	}
+}

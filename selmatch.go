@@ -73,6 +73,9 @@ type matcher struct {
 	// keep holds memo and lists from one element to the next. It is set where
 	// the document cannot change while the matcher is in use.
 	keep bool
+	// classSets holds the class names of elements with very long class
+	// attributes, which are not read through again for every selector.
+	classSets map[int32]map[string]bool
 }
 
 func (m *matcher) bind(d *Document, cfg *queryConfig) {
@@ -104,6 +107,7 @@ func (m *matcher) top(c *cComplex, id int32) bool {
 	if !m.keep || len(m.memo)+len(m.lists) > maxMemo {
 		if !m.keep {
 			m.ofPos, m.ofCount = nil, 0
+			m.classSets = nil
 		}
 		// Clearing a large map costs its size every time after.
 		if len(m.memo) > 1024 {
@@ -514,10 +518,14 @@ func (m *matcher) simple(s *cSimple, id int32) bool {
 		if !ok {
 			return false
 		}
+		name := s.Name
 		if m.quirks {
-			return m.hasClass(v, s.lname)
+			name = s.lname
 		}
-		return m.hasClass(v, s.Name)
+		if len(v) > longClassList {
+			return m.classSet(id, v)[name]
+		}
+		return m.hasClass(v, name)
 	case selector.KindAttribute:
 		return m.attribute(s, r)
 	case selector.KindNesting:
@@ -578,6 +586,39 @@ func (m *matcher) hasClass(v []byte, name string) bool {
 		i = j
 	}
 	return false
+}
+
+// longClassList is the length of a class attribute from which its names are
+// put in a set.
+const longClassList = 512
+
+func (m *matcher) classSet(id int32, v []byte) map[string]bool {
+	if set, ok := m.classSets[id]; ok {
+		return set
+	}
+	set := map[string]bool{}
+	for i := 0; i < len(v); {
+		for i < len(v) && isASCIISpace(v[i]) {
+			i++
+		}
+		j := i
+		for j < len(v) && !isASCIISpace(v[j]) {
+			j++
+		}
+		if j > i {
+			if m.quirks {
+				set[asciiLowerString(string(v[i:j]))] = true
+			} else {
+				set[string(v[i:j])] = true
+			}
+		}
+		i = j
+	}
+	if m.classSets == nil {
+		m.classSets = map[int32]map[string]bool{}
+	}
+	m.classSets[id] = set
+	return set
 }
 
 func isASCIISpace(c byte) bool {

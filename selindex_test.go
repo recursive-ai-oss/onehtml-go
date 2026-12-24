@@ -72,3 +72,27 @@ func TestLongListMatchesAsItsItems(t *testing.T) {
 		}
 	}
 }
+
+// A very long class attribute is looked up as a set and matches like a short
+// one, in no-quirks and quirks documents.
+func TestLongClassAttribute(t *testing.T) {
+	pad := strings.Repeat(" pad", 200)
+	for _, c := range []struct {
+		doctype string
+		want    int
+	}{{"<!DOCTYPE html>", 1}, {"", 2}} {
+		doc, err := onehtml.ParseBytes([]byte(c.doctype + "<p class='Aa" + pad + " z'></p><p class='x" + pad + " aa'></p><p class=aax></p>"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for sel, want := range map[string]int{"p.aa": c.want, "p.pad.z": 1, "p.pa": 0, "p.x.aa": 1} {
+			s, err := onehtml.CompileSelector(sel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(slices.Collect(s.All(doc.DocumentElement().Parent()))); got != want {
+				t.Errorf("%q %s: %d elements, want %d", c.doctype, sel, got, want)
+			}
+		}
+	}
+}
