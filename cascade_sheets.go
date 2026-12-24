@@ -1,9 +1,12 @@
 package onehtml
 
 import (
+	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"recursiveai.org/go/onehtml/internal/atom"
 	"recursiveai.org/go/onehtml/internal/cond"
@@ -71,26 +74,54 @@ const (
 	MaxImportDepth = 16
 	maxSheets      = 4096
 	maxSheetBytes  = 128 << 20
-	maxDiagnostics = 256
+	// maxImportedBytes is the default of StyleLimits.MaxImportedBytes.
+	maxImportedBytes = 4 << 20
+	maxDiagnostics   = 256
 )
 
 // StyleLimits lowers the limits on what the cascade gathers. A zero field
-// keeps the default; a limit cannot be raised above the default.
+// keeps the default; a limit cannot be raised above the default, except
+// MaxNestedSelectorLength; MaxMatchSteps has no default limit.
 type StyleLimits struct {
 	// MaxSheets is the most style sheets read: <style> and <link> elements,
 	// user sheets and imports together (default 4096).
 	MaxSheets int
 	// MaxRules is the most style rules read, in every sheet together (default 1,048,576).
 	MaxRules int
+	// MaxNestedSelectorLength bounds what the selectors of nested style rules
+	// may come to in the author and user sheets together: the limit is this
+	// value (default 4,194,304) or four times the length of those sheets read
+	// so far, whichever is more. Each nested rule counts, in UTF-16 units, the length of its
+	// selector as written plus the resolved length of its parent's selector for
+	// every "&" in it, at least once, and at most 65,536 in all. The rule that
+	// goes over the limit and every later nested rule are dropped, with what is
+	// nested in them, and reported once as [DiagLimit].
+	MaxNestedSelectorLength int
 	// MaxLayers is the most cascade layers made in one origin (default 4096).
 	MaxLayers int
 	// MaxImportDepth is how deep a chain of @import rules is followed
 	// (default [MaxImportDepth]).
 	MaxImportDepth int
+	// MaxMatchSteps bounds the work of matching the selectors of user and
+	// author rules over one [Styles], whatever the time taken: 0, the default,
+	// is no limit. A step is a rule tried on an element, a compound selector
+	// tested against an element while answering it, or an earlier sibling
+	// passed by "~"; what is remembered from other elements is not counted
+	// again, so the count depends on the order in which styles are asked for.
+	// Once it is passed no user or author rule matches any more: the element
+	// being matched gets none, elements already computed keep theirs, and
+	// [Styles.Diagnostics] reports one [DiagLimit]. Restyling such a Styles
+	// computes every style again, with a fresh count.
+	MaxMatchSteps int
+	// MaxImportedBytes is the most text that @import may bring in, counting a
+	// sheet each time it is imported (default 4,194,304); it can be raised.
+	// The import that goes over it and every later one are skipped and
+	// reported once as [DiagLimit].
+	MaxImportedBytes int
 }
 
 // limits are the effective gathering limits.
-type limits struct{ sheets, rules, layers, importDepth int }
+type limits struct{ sheets, rules, layers, importDepth, nested, steps, imported int }
 
 func (l StyleLimits) effective() limits {
 	pick := func(v, def int) int {
@@ -99,10 +130,19 @@ func (l StyleLimits) effective() limits {
 		}
 		return def
 	}
-	return limits{pick(l.MaxSheets, maxSheets), pick(l.MaxRules, maxRules), pick(l.MaxLayers, maxLayers), pick(l.MaxImportDepth, MaxImportDepth)}
+	imported := maxImportedBytes
+	if l.MaxImportedBytes > 0 {
+		imported = l.MaxImportedBytes
+	}
+	nested := maxNestedTotal
+	if l.MaxNestedSelectorLength > 0 {
+		nested = l.MaxNestedSelectorLength
+	}
+	return limits{pick(l.MaxSheets, maxSheets), pick(l.MaxRules, maxRules), pick(l.MaxLayers, maxLayers), pick(l.MaxImportDepth, MaxImportDepth), nested, max(l.MaxMatchSteps, 0), imported}
 }
 
 type styleConfig struct {
+	cancel    atomic.Pointer[context.Context]
 	limits    StyleLimits
 	filter    func(property, value string) bool
 	ctx       StyleContext
@@ -193,6 +233,21 @@ type gather struct {
 	// forcedColors adds the forced colors rules to the user agent sheet.
 	forcedColors bool
 	nrules       int
+	// nested is the sum counted for MaxNestedSelectorLength, over the user and
+	// author sheets; nestedFull is set once a rule has gone over it.
+	nested     int
+	nestedFull bool
+	// cssLen is the length of the author and user sheets read so far.
+	cssLen int
+	// imported counts the bytes @import has brought in; importsOver is set once
+	// they passed MaxImportedBytes.
+	imported    int
+	importsOver bool
+	// compiler, isLists and hasses keep what is worked out for a selector list
+	// that nested rules share.
+	compiler compiler
+	isLists  map[*selector.List]*selector.List
+	hasses   map[*selector.List]bool
 
 	ua, quirks, user, author *ruleSet
 	// cur is the set the style element being read adds to: the author set of
@@ -215,7 +270,8 @@ type gather struct {
 }
 
 func (g *gather) note(k DiagKind, u, msg string) {
-	if len(g.diags) < maxDiagnostics {
+	// A limit is never lost behind a full list: each is told once.
+	if len(g.diags) < maxDiagnostics || k == DiagLimit && !slices.ContainsFunc(g.diags, func(d StyleDiagnostic) bool { return d.Kind == k && d.Message == msg }) {
 		g.diags = append(g.diags, StyleDiagnostic{k, u, msg})
 	}
 }
@@ -577,11 +633,20 @@ loop:
 		g.note(DiagLimit, u, "too many style sheets")
 		return
 	}
+	if g.importsOver {
+		return
+	}
 	text, ok := g.fetch(u)
 	if !ok {
 		g.note(DiagMissingStylesheet, u, "the caller did not supply this style sheet")
 		return
 	}
+	if len(text) > g.lim.imported-g.imported {
+		g.importsOver = true
+		g.note(DiagLimit, u, "imported style sheets over MaxImportedBytes")
+		return
+	}
+	g.imported += len(text)
 	sh, err := css.ParseStylesheet(text, nil)
 	if err != nil {
 		g.note(DiagBadStylesheet, u, err.Error())

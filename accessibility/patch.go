@@ -145,6 +145,7 @@ func (t *AXTree) patch(cs *onehtml.ChangeSet, ns *onehtml.Styles) (*AXTree, *pat
 	if p.reason != "" {
 		return nil, nil, p.reason
 	}
+	p.nt.memoOn = true
 	return p.nt, tr, ""
 }
 
@@ -175,6 +176,7 @@ func (t *AXTree) skeleton(d *onehtml.Document, ns *onehtml.Styles) *AXTree {
 		nt.cvRoot = map[int32]bool{}
 	}
 	nt.dupIDs = t.dupIDs
+	nt.textTotal, nt.textFull = t.textTotal, t.textFull
 	// The nodes are copied while no read is making a node's details, and
 	// with them what a lazy tree has made so far.
 	t.lz.Lock()

@@ -388,6 +388,7 @@ func (s *Selector) All(root Node, opts ...QueryOption) iter.Seq[Node] {
 			cfg.scope, cfg.hasScope = root, true
 		}
 		var m matcher
+		m.keep = true
 		m.bind(root.doc, cfg)
 		// The walk is written out rather than ranged over Descendants: a
 		// selector query visits every node, and the nested iterator costs a
@@ -459,6 +460,7 @@ func (s *Selector) Closest(n Node, opts ...QueryOption) Node {
 		cfg.scope, cfg.hasScope = n, true
 	}
 	var m matcher
+	m.keep = true
 	m.bind(n.doc, cfg)
 	for id := n.id; id >= 0 && n.doc.nodes[id].kind == ElementNode; id = n.doc.nodes[id].parent {
 		if s.matchTop(&m, id) {

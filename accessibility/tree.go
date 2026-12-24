@@ -17,6 +17,7 @@
 package accessibility
 
 import (
+	"context"
 	"errors"
 	"iter"
 	"sync"
@@ -38,15 +39,17 @@ const (
 var ErrFacts = errors.New("accessibility: rendered facts do not match the document")
 
 type config struct {
-	styles      *onehtml.Styles
-	ctx         onehtml.StyleContext
-	facts       *Facts
-	baseURL     string
-	maxNameWork int
-	maxIDRefs   int
-	maxOwnsWork int
-	maxNameLen  int
-	lazyAt      int // documents with at least this many nodes build lazily; negative: never
+	styles       *onehtml.Styles
+	ctx          onehtml.StyleContext
+	facts        *Facts
+	baseURL      string
+	maxNameWork  int
+	maxIDRefs    int
+	maxOwnsWork  int
+	maxNameLen   int
+	maxTotalName int
+	cancel       context.Context
+	lazyAt       int // documents with at least this many nodes build lazily; negative: never
 }
 
 // Option configures [Tree].
@@ -71,11 +74,57 @@ func WithFacts(f *Facts) Option { return func(c *config) { c.facts = f } }
 // for the url property.
 func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 
-// WithMaxNameWork bounds the node visits all name computations of one tree may
-// make together (default 4 million). A name that reaches the bound is cut
-// short and [AXTree.LimitReached] reports it. A bound of zero or less cuts
-// every name short.
+// WithMaxNameWork bounds the node visits (and 64-byte pieces of text copied)
+// all name computations of one tree may make together (default 4 million). A
+// name that reaches the bound is cut short and [AXTree.LimitReached] reports
+// it. A bound of zero or less cuts every name short.
 func WithMaxNameWork(n int) Option { return func(c *config) { c.maxNameWork = n } }
+
+// WithCancel lets ctx stop the build: [Tree] looks at it every few thousand
+// steps and returns ctx's error. It has no effect on reads of the tree once
+// built, nor on [AXTree.Update]. Styles the caller supplies with [WithStyles]
+// are stopped by their own context. A nil ctx, the default, never stops.
+func WithCancel(ctx context.Context) Option { return func(c *config) { c.cancel = ctx } }
+
+// cancelled unwinds a build whose context is done.
+type cancelled struct{ err error }
+
+// poll looks at the context of [WithCancel] every 256 steps of the build.
+func (t *AXTree) poll() {
+	if t.cfg.cancel == nil {
+		return
+	}
+	if t.polls&255 == 0 {
+		if err := t.cfg.cancel.Err(); err != nil {
+			panic(cancelled{err})
+		}
+	}
+	t.polls++
+}
+
+// buildCancellable builds the tree unless its context ends first.
+func (t *AXTree) buildCancellable() (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			c, ok := v.(cancelled)
+			if !ok {
+				panic(v)
+			}
+			err = c.err
+		}
+		t.cfg.cancel = nil // later reads are not stopped
+	}()
+	t.poll()
+	t.build()
+	return nil
+}
+
+// WithMaxTotalNameLength bounds the bytes of all names and descriptions one
+// tree holds, counting a string shared by several nodes each time. From the
+// first that would pass it, no more are held (they read as empty) and
+// [AXTree.LimitReached] reports true. Default 32 MiB; zero or less holds
+// none. It does not bound [AXTree.Name] and [AXTree.Description].
+func WithMaxTotalNameLength(n int) Option { return func(c *config) { c.maxTotalName = n } }
 
 // WithMaxNameLength cuts every accessible name and description to n UTF-16
 // code units (default 1,048,576) and reports the cut through
@@ -107,7 +156,8 @@ const lazyWorkPerNode = 16
 // at least threshold nodes gets its structure, hidden status and roles when
 // [Tree] returns, and each node's name, description, value, properties and
 // position the first time they are read. Every answer equals the one of a
-// whole build. The default is [DefaultLazyBuildThreshold]; a negative
+// whole build, except on a page whose names reach a limit: which of them are
+// then cut short follows the order they are read in. The default is [DefaultLazyBuildThreshold]; a negative
 // threshold never builds lazily and zero always does. A tree is built whole
 // regardless when rendered facts are given and when the work limit
 // ([WithMaxNameWork]) is below sixteen steps per document node, since names
@@ -194,6 +244,19 @@ type AXTree struct {
 	work     int
 	limitHit bool
 
+	// spentBefore is the work of the nodes a lazy tree made earlier: with
+	// work it is what the whole tree has used of its limit.
+	spentBefore int
+	memo        map[memoKey]string
+	memoBytes   int
+	memoOn      bool // roles are final, so contributions may be kept
+	textTotal   int  // bytes of the names and descriptions held
+	textFull    bool
+	long        [2]struct{ in, out string } // see collapsed
+	longNext    int
+	dataRows    sync.Map // row index to whether it has a td; see hasDataCell
+	polls       int      // steps of the build since it started; see poll
+
 	facts *factsView
 
 	focus       focusInfo
@@ -255,11 +318,9 @@ type radioKey struct {
 // rendered facts that do not match the document, or [ErrNoDocument] for a nil
 // or zero document.
 //
-// Tree takes no context.Context: the work is CPU-bound and limited (the
-// document's size limits and [WithMaxNameWork]) and there is nothing to wait
-// for. To stop early, run it in a goroutine and drop the result.
+// The work is CPU-bound and grows with the page; [WithCancel] stops it early.
 func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
-	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20, maxNameLen: 1 << 20, lazyAt: DefaultLazyBuildThreshold}
+	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20, maxNameLen: 1 << 20, maxTotalName: 32 << 20, lazyAt: DefaultLazyBuildThreshold}
 	for _, o := range opts {
 		if o != nil {
 			o(&cfg)
@@ -273,8 +334,9 @@ func newTree(doc *onehtml.Document, cfg config) (*AXTree, error) {
 		return nil, ErrNoDocument
 	}
 	t := &AXTree{doc: doc, cfg: cfg, styles: cfg.styles}
-	if t.styles == nil {
-		t.styles = doc.Style(onehtml.WithStyleContext(cfg.ctx))
+	own := t.styles == nil
+	if own {
+		t.styles = doc.Style(onehtml.WithStyleContext(cfg.ctx), onehtml.WithStyleCancel(cfg.cancel))
 	}
 	if cfg.facts != nil {
 		fv, err := cfg.facts.bind(doc, nil)
@@ -284,7 +346,17 @@ func newTree(doc *onehtml.Document, cfg config) (*AXTree, error) {
 		t.facts = fv
 	}
 	t.lazy = cfg.facts == nil && cfg.lazyAt >= 0 && doc.Len() >= cfg.lazyAt && cfg.maxNameWork >= lazyWorkPerNode*doc.Len()
-	t.build()
+	if err := t.buildCancellable(); err != nil {
+		return nil, err
+	}
+	if own && cfg.cancel != nil {
+		// Matching may have stopped after the build last looked: such a tree
+		// would be built on part of the style rules.
+		if err := cfg.cancel.Err(); err != nil {
+			return nil, err
+		}
+		t.styles.SetCancel(nil) // later reads are not stopped
+	}
 	return t, nil
 }
 
@@ -376,6 +448,7 @@ func (t *AXTree) build() {
 	t.passRoles()
 	t.applyLayoutTables()
 	t.applySVG()
+	t.memoOn = keepNames
 	t.passNodes()
 	t.kidPool = nil
 	if !t.lazy {
@@ -394,6 +467,7 @@ func (t *AXTree) passHidden() {
 // hideNode computes the hidden status of one element or text node from its
 // parent's, which must be known already.
 func (t *AXTree) hideNode(n onehtml.Node) {
+	t.poll()
 	root := t.doc.Root()
 	idx := n.Index()
 	p := parentOf(n)
@@ -550,6 +624,7 @@ func (t *AXTree) passRoles() {
 		if !n.IsElement() {
 			continue
 		}
+		t.poll()
 		used := false
 		ri := t.computeRole(n, func() bool { used = true; return true })
 		t.roles[n.Index()] = ri
@@ -703,8 +778,16 @@ func (t *AXTree) Name(n onehtml.Node) string {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.work = 0 // each call has its own budget
+	defer t.ownBudget()()
 	return t.computeName(n).text
+}
+
+// ownBudget gives one call a work limit of its own and returns what puts the
+// tree's count back.
+func (t *AXTree) ownBudget() func() {
+	before, work := t.spentBefore, t.work
+	t.spentBefore, t.work = 0, 0
+	return func() { t.spentBefore, t.work = before, work }
 }
 
 // Description returns the accessible description of any element.
@@ -714,7 +797,7 @@ func (t *AXTree) Description(n onehtml.Node) string {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.work = 0 // each call has its own budget
+	defer t.ownBudget()()
 	return t.computeDescription(n, t.computeName(n))
 }
 

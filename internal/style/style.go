@@ -106,7 +106,7 @@ type Style struct {
 	last       map[Prop]int32
 	lastCustom map[string]int32
 
-	customs *customSet
+	customs *customMap
 	// badCustom names registered custom properties whose declared value
 	// did not match their syntax.
 	badCustom map[string]bool
@@ -618,10 +618,7 @@ func (s *Style) getProp(p Prop) string {
 // HasCustom reports whether the custom property has a value, however empty:
 // a custom property set to nothing is not the guaranteed-invalid value.
 func (s *Style) HasCustom(name string) bool {
-	if s.customs == nil {
-		return false
-	}
-	_, ok := s.customs.vals[name]
+	_, ok := s.customs.get(name)
 	return ok
 }
 

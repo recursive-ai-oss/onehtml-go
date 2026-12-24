@@ -1,6 +1,7 @@
 package onehtml
 
 import (
+	"bytes"
 	"strings"
 
 	"recursiveai.org/go/onehtml/internal/atom"
@@ -16,12 +17,30 @@ var (
 // keep caches. Small queries never pay for them; a large document soon does.
 const slowAfter = 2048
 
-type memoKey struct {
-	c       *cComplex
-	i       int32
-	id      int32
-	forward bool
+// listKey is one question asked of a list that nested rules share.
+type listKey struct {
+	l                   *cList
+	id, scope, treeRoot int32
 }
+
+// memoKey is one question about element id: what says whether it is asked of
+// the elements above id, of its earlier siblings, or of the search of :has().
+type memoKey struct {
+	c                   *cCompound
+	id, scope, treeRoot int32
+	what                uint8
+}
+
+const (
+	memoUp uint8 = iota
+	memoBefore
+	memoHas
+	memoHasAfter
+	memoHasBelow
+)
+
+// maxMemo is how many answers a matcher holds before it starts over.
+const maxMemo = 1 << 20
 
 // matcher holds the state of matching against one document. Nothing here
 // recurses on the depth of the document: ancestors and siblings are walked
@@ -34,7 +53,9 @@ type matcher struct {
 	quirks   bool
 	work     int
 	slow     bool
-	memo     map[memoKey]struct{}
+	memo     map[memoKey]bool
+	ofPos    map[ofKey]map[int32]int32
+	ofCount  int
 	pos      *posCache
 	fastHas  map[*cComplex][]uint8
 	target   int32
@@ -45,13 +66,23 @@ type matcher struct {
 	// is the parent of the root's children, and only the host forms
 	// (:host, :host(), :host-context()) can match it.
 	treeRoot int32
+	// lists remembers the answers of the lists that have keep set, without
+	// which a list referred to twice at each level of nesting is read twice as
+	// often at each level.
+	lists map[listKey]bool
+	// keep holds memo and lists from one element to the next. It is set where
+	// the document cannot change while the matcher is in use.
+	keep bool
+	// classSets holds the class names of elements with very long class
+	// attributes, which are not read through again for every selector.
+	classSets map[int32]map[string]bool
 }
 
 func (m *matcher) bind(d *Document, cfg *queryConfig) {
 	if m.d == d && m.cfg == cfg {
 		return
 	}
-	*m = matcher{d: d, cfg: cfg, scope: -1, quirks: d.quirks == Quirks, treeRoot: -1}
+	*m = matcher{d: d, cfg: cfg, scope: -1, quirks: d.quirks == Quirks, treeRoot: -1, keep: m.keep}
 	if cfg.hasScope {
 		if cfg.scope.doc == d {
 			switch cfg.scope.rec().kind {
@@ -73,37 +104,58 @@ func (m *matcher) top(c *cComplex, id int32) bool {
 	if c.never {
 		return false
 	}
-	if len(m.memo) > 0 {
-		clear(m.memo)
+	if !m.keep || len(m.memo)+len(m.lists) > maxMemo {
+		if !m.keep {
+			m.ofPos, m.ofCount = nil, 0
+			m.classSets = nil
+		}
+		// Clearing a large map costs its size every time after.
+		if len(m.memo) > 1024 {
+			m.memo = nil
+		} else {
+			clear(m.memo)
+		}
+		if len(m.lists) > 1024 {
+			m.lists = nil
+		} else {
+			clear(m.lists)
+		}
 	}
 	return m.complex(c, len(c.comps)-1, id)
 }
 
 func (m *matcher) list(l *cList, id int32) bool {
-	for _, c := range l.items {
-		if !c.never && m.complex(c, len(c.comps)-1, id) {
-			return true
-		}
+	if !l.keep {
+		return m.anyOf(l, id)
 	}
-	return false
+	k := listKey{l, id, m.scope, m.treeRoot}
+	if v, ok := m.lists[k]; ok {
+		return v
+	}
+	v := m.anyOf(l, id)
+	if m.lists == nil {
+		m.lists = map[listKey]bool{}
+	}
+	m.lists[k] = v
+	return v
 }
 
-func (m *matcher) failed(c *cComplex, i int, id int32, forward bool) bool {
-	_, ok := m.memo[memoKey{c, int32(i), id, forward}]
-	return ok
+func (m *matcher) anyOf(l *cList, id int32) bool {
+	if l.index != nil {
+		return m.anyIndexed(l, id)
+	}
+	return m.anyItem(l.items, id)
 }
 
-func (m *matcher) fail(c *cComplex, i int, id int32, forward bool) {
+func (m *matcher) remember(k memoKey, v bool) {
 	if m.memo == nil {
-		m.memo = make(map[memoKey]struct{})
+		m.memo = make(map[memoKey]bool)
 	}
-	m.memo[memoKey{c, int32(i), id, forward}] = struct{}{}
+	m.memo[k] = v
 }
 
 // complex matches compounds [0, i] of c with the last of them on element id,
-// working right to left. A failed (compound, element) pair is remembered once
-// the matcher is in slow mode, so backtracking over descendant and sibling
-// combinators stays polynomial.
+// working right to left. The recursion is as deep as the selector is long.
 func (m *matcher) complex(c *cComplex, i int, id int32) bool {
 	if !m.compound(&c.comps[i], id) {
 		return false
@@ -112,7 +164,6 @@ func (m *matcher) complex(c *cComplex, i int, id int32) bool {
 		return true
 	}
 	nodes := m.d.nodes
-	memo := i > 1
 	switch c.comps[i].comb {
 	case selector.CombChild:
 		p := nodes[id].parent
@@ -122,20 +173,15 @@ func (m *matcher) complex(c *cComplex, i int, id int32) bool {
 		return p >= 0 && nodes[p].kind == ElementNode && m.complex(c, i-1, p)
 	case selector.CombDescendant:
 		p := nodes[id].parent
-		for ; p >= 0 && nodes[p].kind == ElementNode; p = nodes[p].parent {
-			if memo && m.slow && m.failed(c, i-1, p, false) {
-				continue
-			}
-			if m.complex(c, i-1, p) {
-				return true
-			}
-			if memo && m.slow {
-				m.fail(c, i-1, p, false)
+		if i == 1 {
+			// The common case, a short climb for one compound, kept tight.
+			for n := 0; n < plainSteps && p >= 0 && nodes[p].kind == ElementNode; n, p = n+1, nodes[p].parent {
+				if m.compound(&c.comps[0], p) {
+					return true
+				}
 			}
 		}
-		if p >= 0 && p == m.treeRoot {
-			return m.hostAncestor(c, i-1, nodes[p].aux)
-		}
+		return m.reaches(c, i-1, p, memoUp)
 	case selector.CombNextSibling:
 		for s := nodes[id].prev; s >= 0; s = nodes[s].prev {
 			if nodes[s].kind == ElementNode {
@@ -143,23 +189,68 @@ func (m *matcher) complex(c *cComplex, i int, id int32) bool {
 			}
 		}
 	case selector.CombSubsequentSibling:
-		for s := nodes[id].prev; s >= 0; s = nodes[s].prev {
-			if nodes[s].kind != ElementNode {
-				continue
-			}
-			m.work++
-			if memo && m.slow && m.failed(c, i-1, s, false) {
-				continue
-			}
-			if m.complex(c, i-1, s) {
-				return true
-			}
-			if memo && m.slow {
-				m.fail(c, i-1, s, false)
-			}
-		}
+		return m.reaches(c, i-1, nodes[id].prev, memoBefore)
 	}
 	return false
+}
+
+// plainSteps is how far reaches walks for a single compound before it looks
+// for what an earlier element found out: shallow documents never do.
+const plainSteps = 32
+
+// memoPerNode is the matching work, per node of the document, after which
+// reaches remembers short walks too.
+const memoPerNode = 8
+
+// reaches reports whether compounds [0, i] of c match x or an element above it
+// (memoUp), or x or an element sibling before it (memoBefore). In slow mode
+// every element passed remembers the answer, so that the elements of a
+// document walk past each other a bounded number of times, however deep or
+// wide it is and however many combinators the selector has.
+func (m *matcher) reaches(c *cComplex, i int, x int32, what uint8) bool {
+	nodes := m.d.nodes
+	pre := c.comps[i].canon
+	scope, root := m.scope, m.treeRoot
+	var buf [16]int32
+	trail := buf[:0]
+	found, known := false, false
+	// Remembering costs more than it saves while the walks of the document are
+	// short: it starts once they add up to many times its size.
+	long := m.work > memoPerNode*len(nodes)
+	for steps := 0; x >= 0; {
+		next := nodes[x].prev
+		if what == memoUp {
+			if nodes[x].kind != ElementNode {
+				break
+			}
+			next = nodes[x].parent
+		} else if nodes[x].kind != ElementNode {
+			x = next
+			continue
+		} else {
+			m.work++
+		}
+		if m.slow && (long || steps >= plainSteps) {
+			if v, ok := m.memo[memoKey{pre, x, scope, root, what}]; ok {
+				found, known = v, true
+				break
+			}
+			trail = append(trail, x)
+		}
+		if m.complex(c, i, x) {
+			found = true
+			break
+		}
+		steps++
+		x = next
+	}
+	if what == memoUp && !found && !known && x >= 0 && x == root {
+		found = m.hostAncestor(c, i, nodes[x].aux)
+	}
+	for _, t := range trail {
+		m.remember(memoKey{pre, t, scope, root, what}, found)
+	}
+	return found
 }
 
 // rel matches the relative selector c from compound i on, looking for
@@ -181,16 +272,18 @@ func (m *matcher) rel(c *cComplex, i int, anchor int32) bool {
 			}
 		}
 	case selector.CombSubsequentSibling:
-		for x := nodes[anchor].next; x >= 0; x = nodes[x].next {
-			if nodes[x].kind == ElementNode && m.relTry(c, i, x) {
-				return true
-			}
-		}
+		return m.relAfter(c, i, nodes[anchor].next)
 	default: // descendant
+		if m.slow {
+			return m.relBelow(c, i, anchor)
+		}
 		x := nodes[anchor].first
 		for x >= 0 {
-			if nodes[x].kind == ElementNode && m.relTry(c, i, x) {
-				return true
+			if nodes[x].kind == ElementNode {
+				m.work++
+				if m.relTry(c, i, x) {
+					return true
+				}
 			}
 			if f := nodes[x].first; f >= 0 {
 				x = f
@@ -208,9 +301,90 @@ func (m *matcher) rel(c *cComplex, i int, anchor int32) bool {
 	return false
 }
 
+// relAfter reports whether relTry holds for x or a later sibling of it, and
+// remembers that of each it passes: the anchors of a long list of siblings
+// otherwise each read the rest of it.
+func (m *matcher) relAfter(c *cComplex, i int, x int32) bool {
+	nodes := m.d.nodes
+	k := memoKey{&c.comps[i], 0, m.scope, m.treeRoot, memoHasAfter}
+	var buf [16]int32
+	trail := buf[:0]
+	found := false
+	// A lone compound is answered for all elements at once from here on (see
+	// hasFast), so there is nothing to remember for it.
+	keep := c.fast == fastNone || c.scoped
+	for ; x >= 0; x = nodes[x].next {
+		if nodes[x].kind != ElementNode {
+			continue
+		}
+		m.work++
+		if m.slow && keep {
+			k.id = x
+			if v, ok := m.memo[k]; ok {
+				found = v
+				break
+			}
+			trail = append(trail, x)
+		}
+		if m.relTry(c, i, x) {
+			found = true
+			break
+		}
+	}
+	for _, t := range trail {
+		k.id = t
+		m.remember(k, found)
+	}
+	return found
+}
+
+// relBelow reports whether relTry holds for a descendant of anchor. An element
+// remembers whether it or something below it did, and is not entered again.
+func (m *matcher) relBelow(c *cComplex, i int, anchor int32) bool {
+	nodes := m.d.nodes
+	k := memoKey{&c.comps[i], 0, m.scope, m.treeRoot, memoHasBelow}
+	for x := nodes[anchor].first; x >= 0; {
+		if nodes[x].kind == ElementNode {
+			m.work++
+			k.id = x
+			found, known := m.memo[k]
+			if !known && m.relTry(c, i, x) {
+				found = true
+			}
+			if found {
+				for p := x; p >= 0 && p != anchor; p = nodes[p].parent {
+					k.id = p
+					m.remember(k, true)
+				}
+				return true
+			}
+			if !known && nodes[x].first >= 0 {
+				x = nodes[x].first
+				continue
+			}
+			k.id = x
+			m.remember(k, false)
+		}
+		// Up to the next element not yet read; one left behind held nothing.
+		for nodes[x].next < 0 {
+			if x = nodes[x].parent; x < 0 || x == anchor {
+				return false
+			}
+			k.id = x
+			m.remember(k, false)
+		}
+		x = nodes[x].next
+	}
+	return false
+}
+
 func (m *matcher) relTry(c *cComplex, i int, x int32) bool {
-	if m.slow && m.failed(c, i, x, true) {
-		return false
+	k := memoKey{&c.comps[i], x, m.scope, m.treeRoot, memoHas}
+	again := m.slow && c.comps[i].again
+	if again {
+		if _, failed := m.memo[k]; failed {
+			return false
+		}
 	}
 	if !m.compound(&c.comps[i], x) {
 		return false
@@ -218,8 +392,8 @@ func (m *matcher) relTry(c *cComplex, i int, x int32) bool {
 	if i == len(c.comps)-1 || m.rel(c, i+1, x) {
 		return true
 	}
-	if m.slow {
-		m.fail(c, i, x, true)
+	if again {
+		m.remember(k, false)
 	}
 	return false
 }
@@ -355,10 +529,14 @@ func (m *matcher) simple(s *cSimple, id int32) bool {
 		if !ok {
 			return false
 		}
+		name := s.Name
 		if m.quirks {
-			return m.hasClass(v, s.lname)
+			name = s.lname
 		}
-		return m.hasClass(v, s.Name)
+		if len(v) > longClassList {
+			return m.classSet(id, v)[name]
+		}
+		return m.hasClass(v, name)
 	case selector.KindAttribute:
 		return m.attribute(s, r)
 	case selector.KindNesting:
@@ -419,6 +597,39 @@ func (m *matcher) hasClass(v []byte, name string) bool {
 		i = j
 	}
 	return false
+}
+
+// longClassList is the length of a class attribute from which its names are
+// put in a set.
+const longClassList = 512
+
+func (m *matcher) classSet(id int32, v []byte) map[string]bool {
+	if set, ok := m.classSets[id]; ok {
+		return set
+	}
+	set := map[string]bool{}
+	for i := 0; i < len(v); {
+		for i < len(v) && isASCIISpace(v[i]) {
+			i++
+		}
+		j := i
+		for j < len(v) && !isASCIISpace(v[j]) {
+			j++
+		}
+		if j > i {
+			if m.quirks {
+				set[asciiLowerString(string(v[i:j]))] = true
+			} else {
+				set[string(v[i:j])] = true
+			}
+		}
+		i = j
+	}
+	if m.classSets == nil {
+		m.classSets = map[int32]map[string]bool{}
+	}
+	m.classSets[id] = set
+	return set
 }
 
 func isASCIISpace(c byte) bool {
@@ -555,6 +766,18 @@ func attrValueMatches(s *cSimple, v []byte, fold bool) bool {
 	case selector.AttrSubstring:
 		if w == "" {
 			return false
+		}
+		// A long value is searched in time linear in its length, whatever it and
+		// the selector repeat.
+		if len(v) > 64 {
+			if fold {
+				low := make([]byte, len(v))
+				for i, c := range v {
+					low[i] = lowerASCII(c)
+				}
+				v = low
+			}
+			return bytes.Contains(v, []byte(w))
 		}
 		for i := 0; i+len(w) <= len(v); i++ {
 			if eqBytes(v[i:i+len(w)], w, fold) {

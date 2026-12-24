@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+	"sync"
 
 	"recursiveai.org/go/onehtml/internal/css"
 )
@@ -170,15 +171,21 @@ func pathHash(n Node) string { return sha256Tag([]byte(pathText(n))) }
 
 // pathText is the text pathHash hashes.
 func pathText(n Node) string {
-	var parts []string
-	for x := n; x.Valid() && x.Kind() == ElementNode; x = x.Parent() {
+	return joinPath(n, func(x Node) int {
 		k := 1
 		for p := x.PrevSibling(); p.Valid(); p = p.PrevSibling() {
 			if p.Kind() == ElementNode {
 				k++
 			}
 		}
-		parts = append(parts, x.Name()+"["+strconv.Itoa(k)+"]")
+		return k
+	})
+}
+
+func joinPath(n Node, nth func(Node) int) string {
+	var parts []string
+	for x := n; x.Valid() && x.Kind() == ElementNode; x = x.Parent() {
+		parts = append(parts, x.Name()+"["+strconv.Itoa(nth(x))+"]")
 	}
 	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
 		parts[i], parts[j] = parts[j], parts[i]
@@ -210,7 +217,10 @@ func ElementFingerprint(n Node) *Fingerprint {
 	if n.Kind() != ElementNode {
 		return nil
 	}
-	pt := pathText(n)
+	return fingerprint(n, pathText(n))
+}
+
+func fingerprint(n Node, pt string) *Fingerprint {
 	return &Fingerprint{Tag: n.Name(), Attrs: keyAttrs(n), Text: textHash(n.TextContent()), Path: sha256Tag([]byte(pt)), PathText: pt,
 		has: fpTag | fpAttrs | fpText | fpPath}
 }
@@ -272,24 +282,55 @@ func asciiLower(s string) string {
 	return s
 }
 
+// maxAnchorValue is the longest attribute value a locator is anchored on. A
+// longer one would be repeated in the locator of every element below it.
+const maxAnchorValue = 1024
+
+// longTag reports whether a tag name is too long to write into a locator: one
+// over 128 UTF-16 code units, which is written as "*" and its position.
+func longTag(name string) bool {
+	if len(name) <= 128 {
+		return false
+	}
+	n := 0
+	for _, r := range name {
+		n++
+		if r >= 0x10000 {
+			n++
+		}
+	}
+	return n > 128
+}
+
 // candidates lists the selectors that could name an element by itself, best
 // first.
 func (d *Document) candidates(n Node) []string {
 	var out []string
-	tag := css.SerializeIdent(n.Name())
-	if id, ok := n.Get("id"); ok && id != "" && !isHashLike(id) {
+	long := longTag(n.Name())
+	tag := ""
+	if !long {
+		tag = css.SerializeIdent(n.Name())
+	}
+	get := func(name string) (string, bool) {
+		v, ok := n.Get(name)
+		if len(v) > maxAnchorValue {
+			return "", false
+		}
+		return v, ok
+	}
+	if id, ok := get("id"); ok && id != "" && !isHashLike(id) {
 		out = append(out, "#"+css.SerializeIdent(d.quirksFold(id)))
 	}
 	for _, h := range testHooks {
-		if v, ok := n.Get(h); ok && v != "" {
+		if v, ok := get(h); ok && v != "" {
 			out = append(out, "["+h+"="+cssStr(v)+"]")
 		}
 	}
-	if v, ok := n.Get("name"); ok && v != "" {
+	if v, ok := get("name"); ok && v != "" && !long {
 		out = append(out, tag+"[name="+cssStr(v)+"]")
 	}
-	role, _ := n.Get("role")
-	label, _ := n.Get("aria-label")
+	role, _ := get("role")
+	label, _ := get("aria-label")
 	if role != "" && label != "" {
 		out = append(out, "[role="+cssStr(role)+"][aria-label="+cssStr(label)+"]")
 	}
@@ -299,17 +340,126 @@ func (d *Document) candidates(n Node) []string {
 	if role != "" {
 		out = append(out, "[role="+cssStr(role)+"]")
 	}
+	if long {
+		return out
+	}
 	return append(out, tag)
 }
 
 // A LocatorIndex generates locators for the elements of one document. Build
 // it once with [NewLocatorIndex]; each call to [LocatorIndex.Locator] is then
-// cheap. The index reads the document it was made for and keeps no state that
-// changes, so it is safe for concurrent use once built. A nil *LocatorIndex
-// finds no locators.
+// cheap. An attribute value longer than 1,024 bytes is never what a locator
+// is anchored on, and a tag name longer than 128 characters is written as
+// "*:nth-child(n)". The index reads the document it was made for and only fills
+// a cache under a lock, so it is safe for concurrent use once built. A nil
+// *LocatorIndex finds no locators.
 type LocatorIndex struct {
 	doc    *Document
 	counts map[string]int
+
+	// places holds where the children of a parent with many stand among
+	// their siblings, so that asking for each does not walk all of them.
+	mu     sync.Mutex
+	places map[int]place
+	// anchors holds, for elements something was located below, the selector
+	// unique to them or "": their attributes are read once, however long.
+	anchors map[int]string
+	// below holds the locator of an element that others were located under.
+	below map[int]located
+}
+
+type located struct {
+	sel   string // "" when there is none
+	steps int
+}
+
+// anchor is the first candidate that is unique to x, or "".
+func (ix *LocatorIndex) anchor(x Node, keep bool) string {
+	if keep {
+		ix.mu.Lock()
+		defer ix.mu.Unlock()
+		if a, ok := ix.anchors[x.Index()]; ok {
+			return a
+		}
+	}
+	found := ""
+	for _, c := range ix.doc.candidates(x) {
+		if ix.counts[c] == 1 {
+			found = c
+			break
+		}
+	}
+	if keep {
+		if ix.anchors == nil {
+			ix.anchors = map[int]string{}
+		}
+		ix.anchors[x.Index()] = found
+	}
+	return found
+}
+
+// place is an element's 1-based position among its parent's element children,
+// its position among those of its name, and how many of its name there are.
+type place struct{ nth, k, same int32 }
+
+// fewSiblings is the number of siblings it is cheaper to walk than to keep.
+const fewSiblings = 32
+
+func (ix *LocatorIndex) place(x Node) place {
+	n := 0
+	for s := x.PrevSibling(); s.Valid() && n <= fewSiblings; s = s.PrevSibling() {
+		n++
+	}
+	for s := x.NextSibling(); s.Valid() && n <= fewSiblings; s = s.NextSibling() {
+		n++
+	}
+	if n > fewSiblings && x.Parent().Valid() {
+		ix.mu.Lock()
+		defer ix.mu.Unlock()
+		if p, ok := ix.places[x.Index()]; ok {
+			return p
+		}
+		if ix.places == nil {
+			ix.places = map[int]place{}
+		}
+		type name struct {
+			ns    Namespace
+			local string
+		}
+		var kids []Node
+		same := map[name]int32{}
+		for c := x.Parent().FirstChild(); c.Valid(); c = c.NextSibling() {
+			if c.Kind() != ElementNode {
+				continue
+			}
+			key := name{c.Namespace(), c.Name()}
+			same[key]++
+			kids = append(kids, c)
+			ix.places[c.Index()] = place{nth: int32(len(kids)), k: same[key]}
+		}
+		for _, c := range kids {
+			p := ix.places[c.Index()]
+			p.same = same[name{c.Namespace(), c.Name()}]
+			ix.places[c.Index()] = p
+		}
+		return ix.places[x.Index()]
+	}
+	p := place{nth: 1, k: 1, same: 1}
+	for s := x.PrevSibling(); s.Valid(); s = s.PrevSibling() {
+		if s.Kind() == ElementNode {
+			p.nth++
+			if s.Name() == x.Name() && s.Namespace() == x.Namespace() {
+				p.k++
+				p.same++
+			}
+		}
+	}
+	for s := x.NextSibling(); s.Valid(); s = s.NextSibling() {
+		if s.Kind() == ElementNode && s.Name() == x.Name() && s.Namespace() == x.Namespace() {
+			p.same++
+		}
+	}
+	return p
 }
 
 // NewLocatorIndex counts the selector candidates of every element of the
@@ -339,54 +489,72 @@ func (ix *LocatorIndex) Locator(n Node) (string, bool) {
 	if ix == nil || ix.doc == nil || n.doc != ix.doc || n.Kind() != ElementNode || !n.Parent().Valid() {
 		return "", false
 	}
+	if c := ix.anchor(n, false); c != "" {
+		return c, true
+	}
+	par := n.Parent()
+	if par.Kind() != ElementNode {
+		return "", false
+	}
+	// The locator of the parent is made once, so that locating many elements
+	// deep in a page does not walk up for each.
+	ix.mu.Lock()
+	up, ok := ix.below[par.Index()]
+	ix.mu.Unlock()
+	if !ok {
+		up = ix.walk(par)
+		ix.mu.Lock()
+		if ix.below == nil {
+			ix.below = map[int]located{}
+		}
+		ix.below[par.Index()] = up
+		ix.mu.Unlock()
+	}
+	if up.sel == "" || up.steps >= maxSteps {
+		return "", false
+	}
+	return up.sel + " > " + ix.step(n), true
+}
+
+// maxSteps is the most structural steps a locator takes down from its anchor.
+const maxSteps = 120
+
+// walk finds the locator of an element by going up to the nearest anchor.
+func (ix *LocatorIndex) walk(n Node) located {
 	var steps []string
 	for x := n; x.Valid() && x.Kind() == ElementNode; x = x.Parent() {
-		for _, c := range ix.doc.candidates(x) {
-			if ix.counts[c] == 1 {
-				// the steps were collected innermost first
-				out := c
-				for i := len(steps) - 1; i >= 0; i-- {
-					out += " > " + steps[i]
-				}
-				return out, true
+		if c := ix.anchor(x, true); c != "" {
+			// the steps were collected innermost first
+			var out strings.Builder
+			out.WriteString(c)
+			for i := len(steps) - 1; i >= 0; i-- {
+				out.WriteString(" > ")
+				out.WriteString(steps[i])
 			}
+			return located{out.String(), len(steps)}
 		}
-		if len(steps) >= 120 {
-			return "", false
+		if len(steps) >= maxSteps {
+			break
 		}
 		steps = append(steps, ix.step(x))
 	}
-	return "", false
+	return located{}
 }
 
 func (ix *LocatorIndex) step(x Node) string {
-	tag := css.SerializeIdent(x.Name())
 	p := x.Parent()
+	at := ix.place(x)
+	if longTag(x.Name()) {
+		return "*:nth-child(" + strconv.Itoa(int(at.nth)) + ")"
+	}
+	tag := css.SerializeIdent(x.Name())
 	if x.Namespace() != HTML || !p.Valid() || p.Kind() != ElementNode || p.Namespace() != HTML {
-		k := 1
-		for s := x.PrevSibling(); s.Valid(); s = s.PrevSibling() {
-			if s.Kind() == ElementNode {
-				k++
-			}
-		}
-		return tag + ":nth-child(" + strconv.Itoa(k) + ")"
+		return tag + ":nth-child(" + strconv.Itoa(int(at.nth)) + ")"
 	}
-	k, same := 1, 1
-	for s := x.PrevSibling(); s.Valid(); s = s.PrevSibling() {
-		if s.Kind() == ElementNode && s.Name() == x.Name() && s.Namespace() == x.Namespace() {
-			k++
-			same++
-		}
-	}
-	for s := x.NextSibling(); s.Valid(); s = s.NextSibling() {
-		if s.Kind() == ElementNode && s.Name() == x.Name() && s.Namespace() == x.Namespace() {
-			same++
-		}
-	}
-	if same == 1 {
+	if at.same == 1 {
 		return tag
 	}
-	return tag + ":nth-of-type(" + strconv.Itoa(k) + ")"
+	return tag + ":nth-of-type(" + strconv.Itoa(int(at.k)) + ")"
 }
 
 // Verify reports whether locator is a selector that matches exactly n among
@@ -425,7 +593,8 @@ func (ix *LocatorIndex) Target(n Node) (*Target, bool) {
 		if !ok {
 			return nil, false
 		}
-		t := &Target{Locator: loc, Fingerprint: ElementFingerprint(n)}
+		pt := joinPath(n, func(x Node) int { return int(ix.place(x).nth) })
+		t := &Target{Locator: loc, Fingerprint: fingerprint(n, pt)}
 		if sp := n.Span(); sp.Valid() {
 			t.Anchor = &Anchor{Start: sp.Start, End: sp.End, Bytes: sha256Tag(ix.doc.source[sp.Start:sp.End])}
 		}

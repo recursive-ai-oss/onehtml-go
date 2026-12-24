@@ -180,7 +180,6 @@ func (mt *Matcher) matchListIn(l *cList, n Node, treeRoot int32) bool {
 		return false
 	}
 	mt.m.treeRoot = treeRoot
-	mt.m.work = 0
 	ok := mt.m.list(l, n.id)
 	mt.m.treeRoot = -1
 	return ok

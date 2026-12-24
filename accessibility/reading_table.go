@@ -123,21 +123,22 @@ func (b *rvBuilder) table(id int32) *rvTable {
 		}
 	}
 	tb.rows = len(rows)
-	occupied := map[[2]int]bool{}
+	// until[c] is the row before which column c is taken by a cell above or in
+	// this row. A cell is placed past a taken column only below maxSpanCols, so
+	// no column at or past it is kept.
+	var until [maxSpanCols]int
 	for r, cells := range rows {
 		c := 0
 		for _, cid := range cells {
-			for occupied[[2]int{r, c}] && c < maxSpanCols {
+			for c < maxSpanCols && until[c] > r {
 				c++
 			}
 			cs := b.spanOf(cid, "colspan", "aria-colspan", maxSpanCols, 1)
 			rs := b.spanOf(cid, "rowspan", "aria-rowspan", maxSpanRows, 0)
 			cell := &rvCell{id: cid, row: r, col: c, rspan: rs, cspan: cs}
 			tb.cells[cid] = cell
-			for rr := r; rr < r+rs && rr < len(rows); rr++ {
-				for cc := c; cc < c+cs; cc++ {
-					occupied[[2]int{rr, cc}] = true
-				}
+			for cc := c; cc < c+cs && cc < maxSpanCols; cc++ {
+				until[cc] = max(until[cc], r+rs)
 			}
 			switch t.nodes[cid].role {
 			case "columnheader":

@@ -7,11 +7,32 @@ follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `accessibility.WithCancel` lets a context stop the build of a tree; the page checker passes its own to the tree it builds.
 - `WithRegisteredProperties` registers custom properties from the host, as `CSS.registerProperty` does: it wins over an `@property` rule of the same name, and refuses invalid registrations with a `*PropertyError` (`ErrPropertySyntax`, `ErrPropertyRegistered`).
 - Registered properties take the `<string>` syntax component.
+- `WithStyleCancel` and `Styles.SetCancel` let a `context.Context` stop the matching of user and author rules.
+- `StyleLimits.MaxMatchSteps` (no limit by default) bounds the work of matching the selectors of user and author rules over one `Styles`; past it no such rule matches and `Styles.Diagnostics` reports a `DiagLimit`.
+- The pseudo-elements `::-webkit-color-swatch-wrapper`, `::-webkit-color-swatch`, `::-webkit-scrollbar`, `::-webkit-scrollbar-thumb`, `::-webkit-scrollbar-track` and `::-webkit-scrollbar-corner` are read, so rules that name them are no longer dropped.
 - `StyleContext.Scripting` (`ScriptingEnabled`, `ScriptingNone`, or as parsed) sets the `scripting` media feature of a loaded document; the default style sheet's hiding of `noscript` follows. The document is not parsed again. When no media query of the user's or the page's sheets names `scripting`, `Styles.WithContext` keeps every style but those of `noscript` elements and below, and `Styles.ReachSince` reports them.
 
+### Changed
+- Accessibility: the names and descriptions of a tree are limited by `WithMaxNameWork` together, also in a lazily built tree, and their bytes by the new `WithMaxTotalNameLength` (default 32 MiB); past either, names read as empty or cut and `AXTree.LimitReached` reports true.
+
 ### Fixed
+- Checker: tables with very wide rows, many header cells or cells spanning every row took minutes; the table rules now lay a table out once and compare cells by row and column instead of in pairs.
+- Accessibility: tables with very wide rows, many header cells or cells spanning many rows and columns took seconds to minutes of CPU in the tree, its diagnostics and the reading view.
+- Checker: deeply nested pages with many findings or texts walked up the page for each, taking minutes; what the ancestors decide is now looked for once.
+- Checker exports and locators: pages with many sibling elements, long IDs above many findings or many suggested edits took minutes to export. A locator is no longer anchored on an attribute value over 1,024 bytes, and writes a tag name over 128 characters as `*:nth-child(n)`; a finding shortens an accessible name to 1,024 characters; one export saves suggested edits up to 16 MiB of target paths and text, and writes SARIF fixes up to 128 MiB of document rewrites.
+- Accessibility: deeply nested elements named from their contents, and many references to one large element, took minutes of CPU or gigabytes of memory; what an element adds to a name is now worked out once.
+- Style: nested style rules that name their parent several times, or many rules nested under one long selector list, took seconds of CPU and gigabytes of memory in a few hundred bytes. The parent is now shared by the rules under it, and the new `StyleLimits.MaxNestedSelectorLength` (default 4,194,304, and never less than four times the CSS read) bounds what nested selectors come to; rules past it are dropped with a `DiagLimit` diagnostic.
+- Style: a page with a large set of custom properties on `:root` and many elements that each set one of their own copied the whole set for every such element, gigabytes of memory for a megabyte of input. Elements now share what they inherit.
+- Style: a list of thousands of selectors in `:is()`, `:where()` or `:not()`, or as the parent of many nested rules, was read through for every element, which took seconds to minutes; a long list is now looked up by id, class and element name.
+- Style: thousands of rules that each match thousands of like elements spent most of their time ordering the same declarations once per element (most of all `!important` declarations in many layers); it is now done once for a run of elements matched alike.
+- Style: an element with tens of thousands of class names under as many class rules read the attribute through for every rule; it is now read once.
+- Style: a small style sheet that imports itself or others many times over took gigabytes of memory. The new `StyleLimits.MaxImportedBytes` (default 4,194,304) bounds what `@import` brings in; later imports are skipped with a `DiagLimit`.
+- Style: `:nth-child(… of S)`, `:has()` with sibling or descendant chains, and many `@container` names over large documents took minutes; their answers are now worked out once per element.
+- Style: selectors with several descendant or `~` combinators over deep or wide documents took from seconds to minutes. What matching finds above and before one element now serves the next, and rules with the same left part share it. `QuerySelector` queries gain the same.
+- Style: many rules with `[attribute*=value]` over long attribute values took minutes; the search is now linear and equal selectors in a row are matched once.
 - Accessibility: the items of a list with `role=region` (or `form`) and no name are list items, as the list itself is a list again; the same holds for items and options inside an unnamed `section`. Such a change of the `role` attribute is now patched by `AXTree.Update` instead of building afresh.
 - A registration whose syntax names a CSS-wide keyword or `default` is invalid (CSS Properties and Values API 1).
 - `flex-wrap` and `flex-flow` accept `balance` together with `wrap` or `wrap-reverse`, in either order (CSS Flexbox 2).
@@ -57,7 +78,7 @@ follows [Semantic Versioning](https://semver.org/).
 - Every pseudo-class the selector parser lists, with each functional form, runs through `Select`, `SelectFirst`, `Matches` and `Closest` on the parsed tree, an editor's pending tree and its committed snapshot, alone, in a compound, in a list and inside `:is()`, `:where()`, `:not()` and `:has()`: no panic, no error for an accepted selector and the same answer on every tree. A pseudo-class added to the parser without a form in the sweep fails it. Interaction states are checked through `WithState`. It found nothing to fix.
 
 ### Added
-- `AXTree.UpdateWithChanges(cs, styles)` updates an accessibility tree after an edit and returns `*Changes`: nodes added and removed (all of them, and the roots of those subtrees), nodes moved to another parent (`Move`), parents whose children changed (`ChildListChange`, with gained, lost and reordered), and nodes whose role, name, description, state, value, text, position in set or set size changed. `AXTree.ChangesTo(later, cs)` gives the same records for any two trees, and `UpdateWithChanges` equals `ChangesTo` on fresh builds.
+- `AXTree.UpdateWithChanges(cs, styles)` updates an accessibility tree after an edit and returns `*Changes`: nodes added and removed (all of them, and the roots of those subtrees), nodes moved to another parent (`Move`), parents whose children changed (`ChildListChange`, with gained, lost and reordered), and nodes whose role, name, description, state, value or text changed (a position in set or set size that moved only because of siblings is left out, as under Changed). `AXTree.ChangesTo(later, cs)` gives the same records for any two trees, and `UpdateWithChanges` equals `ChangesTo` on fresh builds.
 - `Styles.ReachSince(prev)` and `StyleReach` say which elements a restyle may have changed (an over-approximation, false when every style was dropped), and `ComputedStyle.Same` tells whether two elements share one computed style. The accessibility update reads them to leave nodes whose style is untouched alone.
 - `UpdateInfo` gains `Examined` (nodes read again) and `PatchDeclined` (why a fresh build was used).
 - `SanitizeTemporalValue(typ, value)` applies the value sanitization algorithm of the date, month, week, time and datetime-local input types (HTML Standard section 4.10.5).

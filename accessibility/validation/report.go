@@ -83,18 +83,42 @@ func taskImpact(p *Page, n onehtml.Node) (bool, string) {
 	if p.Focusable(n) || isWidgetRole(explicitRole(n)) {
 		return true, "interactive"
 	}
-	for a := range n.Ancestors() {
+	if reason := enclosingTask(p, n); reason != "" {
+		return true, reason
+	}
+	return false, ""
+}
+
+// enclosingTask is "form" or "dialog" for the nearest ancestor of n that is
+// one, or "". The answer is kept for every ancestor passed, so that many
+// results deep in a page do not each walk to the top.
+func enclosingTask(p *Page, n onehtml.Node) string {
+	if p.tasks == nil {
+		p.tasks = map[onehtml.Node]string{}
+	}
+	reason := ""
+	var passed []onehtml.Node
+	for a := n.Parent(); a.Valid(); a = a.Parent() {
+		if r, ok := p.tasks[a]; ok {
+			reason = r
+			break
+		}
+		passed = append(passed, a)
 		if !a.IsElement() {
 			continue
 		}
-		if a.Is("form") || explicitRole(a) == "form" {
-			return true, "form"
-		}
-		if a.Is("dialog") || explicitRole(a) == "dialog" || explicitRole(a) == "alertdialog" {
-			return true, "dialog"
+		if role := explicitRole(a); a.Is("form") || role == "form" {
+			reason = "form"
+			break
+		} else if a.Is("dialog") || role == "dialog" || role == "alertdialog" {
+			reason = "dialog"
+			break
 		}
 	}
-	return false, ""
+	for _, a := range passed {
+		p.tasks[a] = reason
+	}
+	return reason
 }
 
 // WithOutcome iterates over the results with the outcome, in report order.

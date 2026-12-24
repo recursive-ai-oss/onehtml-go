@@ -116,6 +116,46 @@ type analyzer struct {
 	depth  int
 	gate   *cCompound
 	ungate int
+
+	// sizes and seen keep the lists that nested rules share from being read
+	// once for every path that leads to them.
+	sizes map[*selector.List]int
+	seen  map[seenList]bool
+}
+
+type seenList struct {
+	l             *selector.List
+	run           chain
+	inHas, sibAll bool
+}
+
+// sharedSize is the size above which a nested list is read once for each
+// position it is met in, its states taken as ungated.
+const sharedSize = 64
+
+// size counts the simple selectors of l and of its arguments, up to just over
+// sharedSize.
+func (a *analyzer) size(l *selector.List) int {
+	if n, ok := a.sizes[l]; ok {
+		return n
+	}
+	n := 0
+	for i := range l.Items {
+		for _, c := range l.Items[i].Compounds {
+			for j := range c.Simples {
+				n++
+				if sub := c.Simples[j].Sub; sub != nil {
+					n += a.size(sub)
+				}
+				n = min(n, sharedSize+1)
+			}
+		}
+	}
+	if a.sizes == nil {
+		a.sizes = map[*selector.List]int{}
+	}
+	a.sizes[l] = n
+	return n
 }
 
 func newSensitivity(sets []*ruleSet) *sensitivity {
@@ -145,6 +185,18 @@ func newSensitivity(sets []*ruleSet) *sensitivity {
 
 func (a *analyzer) list(l *selector.List, outer chain, inHas bool) {
 	top := a.depth == 0
+	if !top && a.size(l) > sharedSize {
+		k := seenList{l, outer, inHas, a.sibAll > 0}
+		if a.seen[k] {
+			return
+		}
+		if a.seen == nil {
+			a.seen = map[seenList]bool{}
+		}
+		a.seen[k] = true
+		a.ungate++
+		defer func() { a.ungate-- }()
+	}
 	a.depth++
 	defer func() { a.depth-- }()
 	for i := range l.Items {

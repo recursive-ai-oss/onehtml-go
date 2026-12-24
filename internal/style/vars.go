@@ -1,7 +1,6 @@
 package style
 
 import (
-	"reflect"
 	"sort"
 	"strings"
 
@@ -10,20 +9,14 @@ import (
 
 // Custom properties and var() (CSS Custom Properties 1). Custom properties
 // inherit. A style holds the computed values of every custom property visible
-// on its element in one map, shared with the parent's when the element declares
-// none. A name missing from the map holds the guaranteed-invalid value.
-
-type customSet struct {
-	vals map[string]string
-}
+// on its element in one map, shared with the parent's but for what the element
+// changes. A name missing from the map holds the guaranteed-invalid value.
 
 // Custom returns the computed value of a custom property ("--name"), or "" when
 // it is unset or invalid.
 func (s *Style) Custom(name string) string {
-	if s.customs == nil {
-		return ""
-	}
-	return s.customs.vals[name]
+	v, _ := s.customs.get(name)
+	return v
 }
 
 // CustomNames returns the names of the custom properties that have a value, sorted.
@@ -31,12 +24,7 @@ func (s *Style) CustomNames() []string {
 	if s.customs == nil {
 		return nil
 	}
-	out := make([]string, 0, len(s.customs.vals))
-	for n := range s.customs.vals {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
+	return s.customs.names()
 }
 
 type customNode struct {
@@ -52,38 +40,45 @@ type customNode struct {
 // Tarjan's algorithm runs on an explicit stack and emits a component only after
 // everything it depends on, which is the order values are substituted in.
 func (s *Style) initCustoms() {
-	var inherited map[string]string
-	if s.parent != nil && s.parent.customs != nil {
-		inherited = s.parent.customs.vals
+	var parent *customMap
+	if s.parent != nil {
+		parent = s.parent.customs
+	}
+	var from customMap
+	if parent != nil {
+		from = *parent
 	}
 	registered := s.ctx != nil && len(s.ctx.Registered) > 0
-	if registered {
-		inherited = s.ctx.inheritable(inherited)
-	}
-	if len(s.lastCustom) == 0 && registered {
-		if s.parent != nil && s.parent.customs != nil && sameMap(inherited, s.parent.customs.vals) {
-			s.customs = s.parent.customs
+	if len(s.lastCustom) == 0 {
+		s.customs = parent
+		if !registered {
 			return
 		}
-		vals := make(map[string]string, len(inherited))
-		for k, v := range inherited {
-			vals[k] = v
+		// Only what the registrations change differs from the parent.
+		vals := editCustoms(from)
+		s.ctx.prep()
+		for _, n := range s.ctx.names {
+			switch r := s.ctx.Registered[n]; {
+			case !r.Inherits && r.HasInitial:
+				vals.set(n, r.Initial)
+			case !r.Inherits:
+				vals.del(n)
+			case r.HasInitial:
+				if _, ok := vals.get(n); !ok {
+					vals.set(n, r.Initial)
+				}
+			}
 		}
-		s.applyRegistrations(vals, inherited)
-		s.customs = &customSet{vals}
+		if parent == nil || vals.root != parent.root {
+			s.customs = &vals.customMap
+		}
 		return
 	}
-	if len(s.lastCustom) == 0 {
-		s.customs = nil
-		if s.parent != nil {
-			s.customs = s.parent.customs
-		}
-		return
+	if registered {
+		from = s.ctx.inheritable(from)
 	}
-	vals := make(map[string]string, len(inherited)+len(s.lastCustom))
-	for k, v := range inherited {
-		vals[k] = v
-	}
+	inherited := &from
+	vals := editCustoms(from)
 	names := make([]string, 0, len(s.lastCustom))
 	for n := range s.lastCustom {
 		names = append(names, n)
@@ -100,18 +95,18 @@ func (s *Style) initCustoms() {
 		switch r.kind {
 		case resInherit:
 			if v, ok := s.parentCustom(n); ok {
-				vals[n] = v
+				vals.set(n, v)
 			} else {
-				delete(vals, n)
+				vals.del(n)
 			}
 		case resInitial:
-			delete(vals, n)
+			vals.del(n)
 		case resValue:
 			index[n] = len(nodes)
 			nodes = append(nodes, customNode{name: n, e: r.e, idx: r.idx})
 			// Until its own turn comes the name holds nothing: a fallback
 			// that reaches it early must not see the inherited value.
-			delete(vals, n)
+			vals.del(n)
 		}
 	}
 	depBudget := Limits.MaxStyleSubstituted
@@ -135,7 +130,7 @@ func (s *Style) initCustoms() {
 		}
 	}
 	budget := Limits.MaxStyleSubstituted
-	env := substEnv{vars: vals, budget: &budget, st: s}
+	env := substEnv{vars: &vals.customMap, budget: &budget, st: s}
 	for _, comp := range sccs(nodes) {
 		cyclic := len(comp) > 1
 		if !cyclic {
@@ -150,13 +145,13 @@ func (s *Style) initCustoms() {
 			if cyclic {
 				continue
 			}
-			s.setCustom(vals, inherited, n, &env)
+			s.setCustom(&vals, inherited, n, &env)
 		}
 	}
 	if registered {
-		s.applyRegistrations(vals, inherited)
+		s.applyRegistrations(&vals, inherited)
 	}
-	s.customs = &customSet{vals}
+	s.customs = &vals.customMap
 }
 
 // customInherits reports whether the custom property inherits by default: all
@@ -173,27 +168,21 @@ func (s *Style) customInherits(name string) bool {
 // parentCustom is the parent's computed value of a custom property, whether or
 // not the property inherits by default.
 func (s *Style) parentCustom(name string) (string, bool) {
-	if s.parent == nil || s.parent.customs == nil {
+	if s.parent == nil {
 		return "", false
 	}
-	v, ok := s.parent.customs.vals[name]
-	return v, ok
-}
-
-// sameMap reports whether two maps are the same map (nothing was dropped).
-func sameMap(a, b map[string]string) bool {
-	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
+	return s.parent.customs.get(name)
 }
 
 // setCustom computes one custom property from its winning declaration. A
 // substitution may leave a CSS-wide keyword (a var() fallback can be one), which
 // then acts as if it had been declared (Cascade 5 §7.3).
-func (s *Style) setCustom(vals, inherited map[string]string, n *customNode, env *substEnv) {
+func (s *Style) setCustom(vals *customEdit, inherited *customMap, n *customNode, env *substEnv) {
 	e := n.e
 	for steps := 0; steps <= len(s.hist); steps++ {
 		text, ok := substitute(e.v.t, e.v.lo, e.v.hi, env)
 		if !ok {
-			delete(vals, n.name)
+			vals.del(n.name)
 			return
 		}
 		text = strings.TrimSpace(text)
@@ -203,23 +192,23 @@ func (s *Style) setCustom(vals, inherited map[string]string, n *customNode, env 
 		}
 		switch kw {
 		case wideNone:
-			vals[n.name] = text
+			vals.set(n.name, text)
 			return
 		case wideInitial:
-			delete(vals, n.name)
+			vals.del(n.name)
 			return
 		case wideInherit:
 			if v, ok := s.parentCustom(n.name); ok {
-				vals[n.name] = v
+				vals.set(n.name, v)
 			} else {
-				delete(vals, n.name)
+				vals.del(n.name)
 			}
 			return
 		case wideUnset:
-			if v, ok := inherited[n.name]; ok {
-				vals[n.name] = v
+			if v, ok := inherited.get(n.name); ok {
+				vals.set(n.name, v)
 			} else {
-				delete(vals, n.name)
+				vals.del(n.name)
 			}
 			return
 		}
@@ -230,17 +219,17 @@ func (s *Style) setCustom(vals, inherited map[string]string, n *customNode, env 
 			e = r.e
 		case resInherit:
 			if v, ok := s.parentCustom(n.name); ok {
-				vals[n.name] = v
+				vals.set(n.name, v)
 			} else {
-				delete(vals, n.name)
+				vals.del(n.name)
 			}
 			return
 		default:
-			delete(vals, n.name)
+			vals.del(n.name)
 			return
 		}
 	}
-	delete(vals, n.name)
+	vals.del(n.name)
 }
 
 // sccs returns the strongly connected components of the graph, dependencies
@@ -346,9 +335,7 @@ func (s *Style) InvalidDeclarations() []*Declaration {
 		valid := true
 		if s.badCustom[n] {
 			valid = false
-		} else if s.customs == nil {
-			valid = false
-		} else if _, ok := s.customs.vals[n]; !ok {
+		} else if _, ok := s.customs.get(n); !ok {
 			valid = false
 		}
 		if !valid {

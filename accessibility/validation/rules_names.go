@@ -16,7 +16,7 @@ func (p *Page) Tree() *accessibility.AXTree {
 	}
 	if !p.haveTree {
 		p.haveTree = true
-		opts := []accessibility.Option{accessibility.WithStyles(p.Styles)}
+		opts := []accessibility.Option{accessibility.WithStyles(p.Styles), accessibility.WithCancel(p.ctx)}
 		if p.rawFacts != nil {
 			opts = append(opts, accessibility.WithFacts(p.rawFacts))
 		}

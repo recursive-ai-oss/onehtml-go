@@ -448,13 +448,31 @@ func (t *AXTree) thRole(n onehtml.Node) string {
 		if parentOf(tr).Is("thead") {
 			return "columnheader"
 		}
-		for c := range flatKids(tr) {
-			if c.Is("td") {
-				return "rowheader"
-			}
+		if t.hasDataCell(tr) {
+			return "rowheader"
 		}
 	}
 	return "columnheader"
+}
+
+// hasDataCell reports whether a row has a td child. The answer of a wide row
+// is kept: each of its th elements asks.
+func (t *AXTree) hasDataCell(tr onehtml.Node) bool {
+	if v, ok := t.dataRows.Load(tr.Index()); ok {
+		return v.(bool)
+	}
+	found, seen := false, 0
+	for c := range flatKids(tr) {
+		seen++
+		if c.Is("td") {
+			found = true
+			break
+		}
+	}
+	if seen > 32 {
+		t.dataRows.Store(tr.Index(), found)
+	}
+	return found
 }
 
 func (t *AXTree) inputRole(n onehtml.Node) (string, string) {

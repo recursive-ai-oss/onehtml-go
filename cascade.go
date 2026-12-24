@@ -249,7 +249,8 @@ func (c *StyleContext) env(scripting bool) cond.Env {
 // engine is everything about a document's styles that does not depend on the
 // interaction state: the rules, and the shared table of computed styles.
 type engine struct {
-	env cond.Env
+	maxSteps int // StyleLimits.MaxMatchSteps, 0 for no limit
+	env      cond.Env
 	// vw and vh are the viewport the table measures vw and vh units against;
 	// they differ from the media size when that is set.
 	vw, vh float64
@@ -311,14 +312,31 @@ type Styles struct {
 	styles   []*style.Style
 	matcher  *Matcher
 	stamps   [][]int32
-	gen      int32
-	cand     [][]entry
-	matched  []matchedRule
-	entries  []sentry
-	out      []*style.Declaration
+	// steps counts towards StyleLimits.MaxMatchSteps; over is set once it is
+	// passed, and no user or author rule matches from then on.
+	steps int
+	over  bool
+	// cancelled is why a context stopped matching, and nextCancelCheck the
+	// count of steps at which it is looked at again.
+	cancelled       error
+	nextCancelCheck int
+	gen             int32
+	cand            [][]entry
+	matched         []matchedRule
+	entries         []sentry
+	out             []*style.Declaration
+	// An element matched by the very same many rules as the one before it has
+	// the same winners, which lastMatched and lastOut keep.
+	lastMatched []matchedRule
+	lastOut     []*style.Declaration
+	ordered     int // elements whose declarations were put in order, for tests
 
 	cqInfos   map[int32]*cqInfo
 	cqResults map[cqKey]bool
+	// cqNames and cqSized hold what the elements in cqRead declare.
+	cqRead  map[int32]bool
+	cqNames map[string]bool
+	cqSized bool
 
 	focusWithin, hover, active map[int32]bool
 	popover, modal             map[int32]bool
@@ -478,6 +496,7 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 		cq:     g.hasContainerRules,
 
 		scriptingRules: g.scriptingRules,
+		maxSteps:       g.lim.steps,
 	}
 	e.table = style.NewTable(&style.Context{ViewportWidth: ctx.ViewportWidth, ViewportHeight: ctx.ViewportHeight, DarkScheme: ctx.DarkScheme, ForcedColors: ctx.ApplyForcedColors, SystemColors: ctx.systemColors(), Registered: g.registered, Metrics: styleMetrics(cfg.metrics)})
 	for _, rs := range []*ruleSet{g.ua, g.quirks, g.user, g.author} {
@@ -509,6 +528,9 @@ func newStyles(d *Document, ctx StyleContext, e *engine) *Styles {
 		s.stamps[i] = make([]int32, len(rs.rules))
 	}
 	s.matcher = NewMatcher(s.matchOptions()...)
+	// The document of a Styles does not change, so what matching finds out for
+	// one element holds for the next.
+	s.matcher.m.keep = true
 	s.formAssoc = s.nodeSet(ctx.lists().FormAssociated)
 	s.popover = s.nodeSet(ctx.lists().PopoverOpen)
 	s.modal = s.nodeSet(ctx.lists().Modal)
@@ -712,7 +734,17 @@ func (s *Styles) Diagnostics() []StyleDiagnostic {
 	if !s.ok() {
 		return nil
 	}
-	return slices.Clone(s.eng.diags)
+	diags := slices.Clone(s.eng.diags)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.over {
+		msg := "matching work over StyleLimits.MaxMatchSteps"
+		if s.cancelled != nil {
+			msg = "styling cancelled: " + s.cancelled.Error()
+		}
+		diags = append(diags, StyleDiagnostic{Kind: DiagLimit, Message: msg})
+	}
+	return diags
 }
 
 // WithContext returns the styles under another context. When the context is
@@ -913,6 +945,11 @@ func (s *Styles) get(id int32) *style.Style {
 func (s *Styles) winners(id int32) []*style.Declaration {
 	n := s.doc.h(id)
 	s.matchRules(n)
+	many := len(s.matched) >= shareMatched
+	if many && slices.Equal(s.matched, s.lastMatched) && len(s.ownEntries(id, n, s.entries[:0])) == 0 {
+		s.out = append(s.out[:0], s.lastOut...)
+		return s.out
+	}
 	e := s.entries[:0]
 	for _, m := range s.matched {
 		r := m.r
@@ -920,24 +957,56 @@ func (s *Styles) winners(id int32) []*style.Declaration {
 			e = append(e, sentry{d, skey{d.Group, d.Layer, false, m.spec, m.prox, r.order, s.eng.ctxRank(r.set.tree, d.Important)}})
 		}
 	}
-	e = s.eng.hintEntries(n, e)
-	e = s.eng.inlineEntries(n, e, s.eng.ctxRankOf(s.treeRank(id), false), s.eng.ctxRankOf(s.treeRank(id), true))
+	fromRules := len(e)
+	e = s.ownEntries(id, n, e)
+	share := many && len(e) == fromRules
 	if len(e) > 1 {
-		slices.SortStableFunc(e, func(a, b sentry) int { return cmpKey(&a.k, &b.k) })
+		sortEntries(e)
 	}
 	s.entries = e
+	s.ordered++
 	out := s.out[:0]
 	for i := range e {
 		out = append(out, e[i].d)
 	}
 	s.out = out
+	if share {
+		s.lastMatched = append(s.lastMatched[:0], s.matched...)
+		s.lastOut = append(s.lastOut[:0], out...)
+	}
 	return out
+}
+
+// shareMatched is the number of matching rules from which an element's winners
+// are kept for the next one.
+const shareMatched = 64
+
+// ownEntries adds what element id declares apart from style rules: its
+// presentational hints and style attribute.
+func (s *Styles) ownEntries(id int32, n Node, e []sentry) []sentry {
+	e = s.eng.hintEntries(n, e)
+	return s.eng.inlineEntries(n, e, s.eng.ctxRankOf(s.treeRank(id), false), s.eng.ctxRankOf(s.treeRank(id), true))
+}
+
+// sortEntries sorts by precedence, keeping equals in order. Many !important
+// layers arrive exactly reversed, which a merge sort is slowest at.
+func sortEntries(e []sentry) {
+	falling := 1
+	for falling < len(e) && cmpKey(&e[falling].k, &e[falling-1].k) < 0 {
+		falling++
+	}
+	if falling == len(e) {
+		slices.Reverse(e)
+		return
+	}
+	slices.SortStableFunc(e, func(a, b sentry) int { return cmpKey(&a.k, &b.k) })
 }
 
 // matchRules finds the style rules that match n and leaves them in s.matched,
 // the rules of each origin in order of appearance.
 func (s *Styles) matchRules(n Node) {
 	s.matched = s.matched[:0]
+	var last repeat
 	d := s.doc
 	r := &d.nodes[n.id]
 	nr, host := s.shadowPlace(n.id)
@@ -998,13 +1067,13 @@ func (s *Styles) matchRules(n Node) {
 					// Another item of the same rule matched already; keep the strongest.
 					j := s.findMatched(base, e.r)
 					if e.spec.Compare(s.matched[j].spec) > 0 {
-						if ok, prox := s.itemMatches(e, n); ok {
+						if ok, prox := s.tryItem(e, n, &last); ok {
 							s.matched[j].spec, s.matched[j].prox = e.spec, prox
 						}
 					}
 					continue
 				}
-				if ok, prox := s.itemMatches(e, n); ok {
+				if ok, prox := s.tryItem(e, n, &last); ok {
 					stamp[e.r.idx] = gen
 					s.matched = append(s.matched, matchedRule{e.r, e.spec, prox})
 				}
@@ -1015,14 +1084,67 @@ func (s *Styles) matchRules(n Node) {
 		}
 		slices.SortFunc(s.matched[base:], func(a, b matchedRule) int { return cmp32(a.r.order, b.r.order) })
 	}
+	if s.over {
+		// All of the page's rules or none: not those tried before the count ran out.
+		s.matched = slices.DeleteFunc(s.matched, func(m matchedRule) bool { return m.r.set.origin != OriginUserAgent })
+	}
+}
+
+// repeat is the selector last tried on the element being matched: rules in a
+// row often have the same one, or an equal left part and subject.
+type repeat struct {
+	sel  *cCompound
+	root int32
+	ok   bool
+}
+
+// tryItem is itemMatches for the rules of one element, which answers a selector
+// equal to the last one from last.
+func (s *Styles) tryItem(e *entry, n Node, last *repeat) (bool, int32) {
+	if c := e.r.sel.items[e.item]; e.r.scope == nil && len(e.r.cq) == 0 && len(c.comps) > 0 {
+		if sel := c.comps[len(c.comps)-1].canon; sel != last.sel || e.r.set.root != last.root {
+			ok, _ := s.itemMatches(e, n)
+			*last = repeat{sel, e.r.set.root, ok}
+		} else if s.limited(e.r) {
+			s.spend(1)
+			last.ok = last.ok && !s.over
+		}
+		return last.ok, noScope
+	}
+	return s.itemMatches(e, n)
+}
+
+// limited reports whether matching r counts towards MaxMatchSteps.
+func (s *Styles) limited(r *rule) bool {
+	return r.set.origin != OriginUserAgent && (s.eng.maxSteps > 0 || s.eng.cfg != nil && s.eng.cfg.cancel.Load() != nil)
+}
+
+func (s *Styles) spend(n int) {
+	s.steps += n
+	s.over = s.over || s.eng.maxSteps > 0 && s.steps > s.eng.maxSteps
+	if !s.over && s.steps >= s.nextCancelCheck {
+		s.nextCancelCheck = s.steps + cancelCheckSteps
+		if ctx := s.cancelContext(); ctx != nil && ctx.Err() != nil {
+			s.over, s.cancelled = true, ctx.Err()
+		}
+	}
 }
 
 // itemMatches tests one complex selector of a rule against n. For a rule in
 // @scope it looks for the nearest scoping root that n is in scope of, and
 // matches :scope as that root; the second result is its distance.
 func (s *Styles) itemMatches(e *entry, n Node) (bool, int32) {
-	ok, prox := s.itemMatchesSelector(e, n)
-	if ok && len(e.r.cq) > 0 && !s.containerQueriesMatch(e.r.cq, n, e.r.sel.items[e.item].pseudo != nil) {
+	var ok bool
+	var prox int32
+	if !s.limited(e.r) {
+		ok, prox = s.itemMatchesSelector(e, n)
+	} else if !s.over {
+		before := s.matcher.m.work
+		ok, prox = s.itemMatchesSelector(e, n)
+		s.spend(1 + s.matcher.m.work - before)
+		ok = ok && !s.over
+	}
+	if ok && len(e.r.cq) > 0 && (!s.containerQueriesMatch(e.r.cq, n, e.r.sel.items[e.item].pseudo != nil) || s.over && s.limited(e.r)) {
 		return false, noScope
 	}
 	return ok, prox

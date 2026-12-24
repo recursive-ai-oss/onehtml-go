@@ -679,7 +679,7 @@ func SubstituteVar(text string, props map[string]string) (out string, valid bool
 			computed[n] = s.Custom(n)
 		}
 	}
-	if _, has := s.customs.vals[probe]; !has {
+	if _, has := s.customs.get(probe); !has {
 		return "", false, computed
 	}
 	return s.Custom(probe), true, computed
