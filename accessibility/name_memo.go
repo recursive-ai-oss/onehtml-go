@@ -1,0 +1,70 @@
+package accessibility
+
+import "recursiveai.org/go/onehtml"
+
+// Names taken from contents nest: each level of a deep page reads all the
+// levels below it, and many references may name one large element. What an
+// element contributes is therefore kept when it was costly to work out and
+// the walk that found it was a plain walk down the tree.
+
+type memoKey struct {
+	idx  int32
+	fl   nameFlags
+	bits uint8
+}
+
+// memoMinWork is the work below which a contribution is cheaper to work out
+// again than to keep.
+const memoMinWork = 32
+
+func (r *nameRun) remember(f *nframe, s string) {
+	t := r.t
+	if r.impure || !t.memoOn || !f.fl.traversed || f.fl.direct || t.work-f.start < memoMinWork && r.hits == f.hit {
+		return
+	}
+	t.keep(memoKey{f.idx, f.fl, f.bits}, s)
+}
+
+// maxMemoBytes bounds the text the kept contributions add up to.
+const maxMemoBytes = 64 << 20
+
+func (t *AXTree) keep(k memoKey, s string) {
+	if !t.memoOn || t.spentBefore+t.work > t.cfg.maxNameWork || t.memoBytes >= maxMemoBytes>>4 {
+		return
+	}
+	if t.memo == nil {
+		t.memo = map[memoKey]string{}
+	}
+	t.memo[k] = s
+	t.memoBytes += len(s) >> 4 // most kept text is shared with the level below
+}
+
+// hold counts the name and description a node is about to hold against the
+// total a tree may hold, and drops them from the first that would pass it.
+func (t *AXTree) hold(ax *axNode) {
+	n := len(ax.name) + len(ax.desc)
+	if !t.textFull && n <= t.cfg.maxTotalName-t.textTotal {
+		t.textTotal += n
+		return
+	}
+	if n > 0 {
+		t.textFull, t.limitHit = true, true
+		ax.name, ax.desc, ax.nameSrc.text = "", "", ""
+	}
+}
+
+// refFlags are those of an element read through a reference. the contribution of an element read through a reference.
+var refFlags = nameFlags{lb: true, direct: true, traversed: true}
+
+// inside reports whether n is target or one of its descendants.
+func (t *AXTree) inside(n onehtml.Node, target int) bool {
+	steps := 0
+	for ; n.Valid(); n = parentOf(n) {
+		if n.Index() == target {
+			return true
+		}
+		steps++
+	}
+	t.work += steps >> 6
+	return false
+}

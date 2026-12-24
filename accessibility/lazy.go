@@ -62,7 +62,7 @@ func (t *AXTree) fillBase(i int32) {
 		return
 	}
 	t.mu.Lock()
-	t.work = 0
+	t.nextNode()
 	t.detailsOf(int(i))
 	t.mu.Unlock()
 }
@@ -93,7 +93,7 @@ func (t *AXTree) fillLocked(i int32) {
 		return
 	}
 	t.mu.Lock()
-	t.work = 0 // each node has its own budget; see lazyWorkPerNode
+	t.nextNode()
 	t.detailsOf(int(i))
 	t.mu.Unlock()
 	atomic.StoreUint32(&ax.det, 1)
@@ -106,7 +106,7 @@ func (t *AXTree) gridLocked() {
 		return
 	}
 	t.mu.Lock()
-	t.work = 0
+	t.nextNode()
 	for i := range t.nodes {
 		if ax := &t.nodes[i]; t.isGridNode(ax) && atomic.LoadUint32(&ax.det) == 0 {
 			t.detailsOf(i)
@@ -170,7 +170,7 @@ func (t *AXTree) fillAll() {
 		return
 	}
 	t.mu.Lock()
-	t.work = 0
+	t.nextNode()
 	for i := range t.nodes {
 		ax := &t.nodes[i]
 		if atomic.LoadUint32(&ax.det) != 0 || t.isGridNode(ax) {
@@ -259,4 +259,11 @@ func (t *AXTree) countersMayTakePart() bool {
 		}
 	})
 	return t.countMay
+}
+
+// nextNode counts the work of the node just made against the tree's limit: all
+// the names of a tree share it, as in a whole build. The caller holds mu.
+func (t *AXTree) nextNode() {
+	t.spentBefore += t.work
+	t.work = 0
 }

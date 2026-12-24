@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+
+	"recursiveai.org/go/onehtml/internal/savehook"
 )
 
 // NewEditFile turns in-memory edits of d and of its stylesheets into the
@@ -37,6 +39,68 @@ func NewEditFile(d *Document, edits []Edit) (*EditFile, error) {
 		f.Edits = append(f.Edits, *se)
 	}
 	return f, nil
+}
+
+func init() {
+	savehook.Edits = func(doc, edits any, budget int) (any, []int) {
+		return saveSome(doc.(*Document), edits.([]Edit), budget)
+	}
+}
+
+// saveSome is [NewEditFile] for edits some of which may not be savable: those
+// are left out instead of failing the whole, in one pass. budget bounds what
+// the fingerprints of element targets read: the length of each target's path
+// and the nodes and bytes of text under it.
+func saveSome(d *Document, edits []Edit, budget int) (*EditFile, []int) {
+	at := make([]int, len(edits))
+	f := &EditFile{Edits: []SavedEdit{}}
+	if d.empty() {
+		for i := range at {
+			at[i] = -1
+		}
+		return f, at
+	}
+	sum := sha256.Sum256(d.source)
+	f.Document = &DocumentRef{SHA256: hex.EncodeToString(sum[:])}
+	ix := NewLocatorIndex(d)
+	for i := range edits {
+		at[i] = -1
+		if !isSheetOp(edits[i].op) && edits[i].target.doc == d {
+			if budget <= 0 {
+				continue
+			}
+			budget -= targetCost(edits[i].target, budget)
+			if budget < 0 {
+				continue
+			}
+		}
+		if se, err := savedEdit(d, ix, &edits[i]); err == nil {
+			at[i] = len(f.Edits)
+			f.Edits = append(f.Edits, *se)
+		}
+	}
+	return f, at
+}
+
+// targetCost counts what saving a target reads, up to a little past limit.
+func targetCost(n Node, limit int) int {
+	if n.Kind() != ElementNode {
+		n = n.Parent()
+	}
+	cost := 0
+	for x := n; x.Valid() && x.Kind() == ElementNode && cost <= limit; x = x.Parent() {
+		cost += len(x.Name()) + 4
+	}
+	for c := range n.Descendants() {
+		if cost > limit {
+			break
+		}
+		cost++
+		if c.Kind() == TextNode {
+			cost += len(c.Data())
+		}
+	}
+	return cost
 }
 
 type saveError string

@@ -14,7 +14,14 @@ follows [Semantic Versioning](https://semver.org/).
 - The pseudo-elements `::-webkit-color-swatch-wrapper`, `::-webkit-color-swatch`, `::-webkit-scrollbar`, `::-webkit-scrollbar-thumb`, `::-webkit-scrollbar-track` and `::-webkit-scrollbar-corner` are read, so rules that name them are no longer dropped.
 - `StyleContext.Scripting` (`ScriptingEnabled`, `ScriptingNone`, or as parsed) sets the `scripting` media feature of a loaded document; the default style sheet's hiding of `noscript` follows. The document is not parsed again. When no media query of the user's or the page's sheets names `scripting`, `Styles.WithContext` keeps every style but those of `noscript` elements and below, and `Styles.ReachSince` reports them.
 
+### Changed
+- Accessibility: the names and descriptions of a tree are limited by `WithMaxNameWork` together, also in a lazily built tree, and their bytes by the new `WithMaxTotalNameLength` (default 32 MiB); past either, names read as empty or cut and `AXTree.LimitReached` reports true.
+
 ### Fixed
+- Accessibility: tables with very wide rows, many header cells or cells spanning many rows and columns took seconds to minutes of CPU in the tree, its diagnostics and the reading view.
+- Checker: deeply nested pages with many findings or texts walked up the page for each, taking minutes; what the ancestors decide is now looked for once.
+- Checker exports and locators: pages with many sibling elements, long IDs above many findings or many suggested edits took minutes to export. A locator is no longer anchored on an attribute value over 1,000 bytes; one export saves suggested edits up to 16 MiB of target paths and text, and writes SARIF fixes up to 128 MiB of document rewrites.
+- Accessibility: deeply nested elements named from their contents, and many references to one large element, took minutes of CPU or gigabytes of memory; what an element adds to a name is now worked out once.
 - Style: nested style rules that name their parent several times, or many rules nested under one long selector list, took seconds of CPU and gigabytes of memory in a few hundred bytes. The parent is now shared by the rules under it, and the new `StyleLimits.MaxNestedSelectorLength` (default 4,194,304, and never less than four times the CSS read) bounds what nested selectors come to; rules past it are dropped with a `DiagLimit` diagnostic.
 - Style: a page with a large set of custom properties on `:root` and many elements that each set one of their own copied the whole set for every such element, gigabytes of memory for a megabyte of input. Elements now share what they inherit.
 - Style: a list of thousands of selectors in `:is()`, `:where()` or `:not()`, or as the parent of many nested rules, was read through for every element, which took seconds to minutes; a long list is now looked up by id, class and element name.

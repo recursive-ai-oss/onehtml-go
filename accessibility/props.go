@@ -56,10 +56,11 @@ func (t *AXTree) detailsOf(i int) {
 		}
 	case kElement:
 		n := t.doc.NodeAt(int(ax.dom))
-		if !ax.ignored {
+		if !ax.ignored && !t.textFull {
 			ax.nameSrc = t.computeName(n)
 			ax.name = ax.nameSrc.text
 			ax.desc = t.computeDescription(n, ax.nameSrc)
+			t.hold(ax)
 		}
 		t.fillProps(ax, n)
 	case kText:

@@ -5,13 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/internal/savehook"
 )
 
 // ToolVersion is the version of the validation package reported in exports.
@@ -513,7 +513,8 @@ func nonNil(s []string) []string {
 // edit-format envelope, in report order, so one replay applies them all. Each
 // edit's meta names the rule, its criteria and "suggested": true. A suggestion
 // that cannot be saved (for example an edit of another document) is left out;
-// [Report.SuggestedEdits] lists it.
+// [Report.SuggestedEdits] lists it. The same holds for suggestions past what
+// one export reads for them (16 MiB of target paths and text).
 func (r *Report) SuggestedEditFile() *onehtml.EditFile {
 	f, _ := r.suggestedFile()
 	return f
@@ -527,39 +528,35 @@ func (r *Report) suggestedFile() (*onehtml.EditFile, map[*Result][]int) {
 	if r == nil || r.Document == nil {
 		return empty, idx
 	}
-	type ref struct {
-		res *Result
-		at  int
-	}
 	var edits []onehtml.Edit
-	var refs []ref
 	for _, res := range r.Results {
 		crit, _ := json.Marshal(nonNil(res.Rule.Criteria))
 		rule, _ := json.Marshal(res.RuleID)
 		meta := json.RawMessage(`{"rule":` + string(rule) + `,"criteria":` + string(crit) + `,"suggested":true}`)
-		for j, s := range res.Suggested {
-			idx[res] = append(idx[res], -1)
+		for _, s := range res.Suggested {
 			edits = append(edits, s.Edit.WithMeta(meta))
-			refs = append(refs, ref{res, j})
 		}
 	}
-	for len(edits) > 0 {
-		f, err := onehtml.NewEditFile(r.Document, edits)
-		if err == nil {
-			for i, rf := range refs {
-				idx[rf.res][rf.at] = i
-			}
-			return f, idx
-		}
-		var ee *onehtml.EditError
-		if !errors.As(err, &ee) || ee.Index < 0 || ee.Index >= len(edits) {
-			break
-		}
-		edits = append(edits[:ee.Index], edits[ee.Index+1:]...)
-		refs = append(refs[:ee.Index], refs[ee.Index+1:]...)
+	if len(edits) == 0 {
+		return empty, idx
 	}
-	return empty, idx
+	f, at := savehook.Edits(r.Document, edits, maxSavedEditBytes)
+	file := f.(*onehtml.EditFile)
+	if len(file.Edits) == 0 {
+		file = empty
+	}
+	for _, res := range r.Results {
+		if n := len(res.Suggested); n > 0 {
+			idx[res], at = at[:n:n], at[n:]
+		}
+	}
+	return file, idx
 }
+
+// maxSavedEditBytes bounds what one export reads to save suggested edits:
+// every saved edit states its target's path and a hash of its text, so many
+// suggestions for deeply nested elements would read the page many times over.
+const maxSavedEditBytes = 16 << 20
 
 func (r *Report) suggestedEnvelope() (json.RawMessage, map[*Result][]int) {
 	f, idx := r.suggestedFile()

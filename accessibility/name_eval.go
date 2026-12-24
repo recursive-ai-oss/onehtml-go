@@ -64,6 +64,10 @@ type nframe struct {
 	kids []onehtml.Node
 	ki   int
 	buf  []byte
+	one  string // the only piece so far, held without copying it; buf is then empty
+
+	// memo
+	start, hit int // the work done and the memo hits when the frame began
 }
 
 // nameRun is one name or description computation.
@@ -77,6 +81,13 @@ type nameRun struct {
 	src     nameSource     // which step gave the root its name
 	stack   []nframe
 	hi      int // most frames used, to clear on release
+
+	// impure says the run has left the plain walk down the tree (a reference,
+	// a label, a node already in use, a limit), so that what a node
+	// contributes may no longer be what it contributes to another name.
+	impure bool
+	jumps  int // references, labels and repeated nodes met
+	hits   int // memo answers used
 }
 
 func (t *AXTree) newNameRun(root onehtml.Node) *nameRun {
@@ -115,6 +126,7 @@ func (r *nameRun) setActive(i int32, on bool) {
 }
 
 func (r *nameRun) markUsed(i int32) {
+	r.impure = true
 	if r.used == nil {
 		r.used = map[int32]bool{}
 	}
@@ -167,19 +179,34 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 		c := t.newNameRun(el)
 		var parts []string
 		seen := map[int32]bool{}
+		var refs []int32
 		for i, id := range fields(v) {
 			if i >= t.cfg.maxIDRefs {
 				t.limitHit = true
 				break
 			}
-			ref, ok := t.idOf(id)
-			if !ok || seen[ref] {
-				continue
+			if ref, ok := t.idOf(id); ok && !seen[ref] {
+				seen[ref] = true
+				refs = append(refs, ref)
 			}
-			seen[ref] = true
+		}
+		shared := len(refs) == 1 && !t.inside(el, int(refs[0]))
+		for _, ref := range refs {
+			k := memoKey{ref, refFlags, t.hid[ref]}
+			if shared {
+				if s, ok := t.memo[k]; ok {
+					parts = append(parts, s)
+					continue
+				}
+			}
 			c.markUsed(ref)
 			c.newGen()
-			parts = append(parts, c.eval(t.doc.NodeAt(int(ref)), nameFlags{direct: true, traversed: true, lb: true}, t.hid[ref]))
+			before := c.jumps
+			s := c.eval(t.doc.NodeAt(int(ref)), refFlags, t.hid[ref])
+			if shared && c.jumps == before {
+				t.keep(k, s)
+			}
+			parts = append(parts, s)
 		}
 		c.release()
 		if d := collapse(strings.Join(nonEmpty(parts), " ")); d != "" {
@@ -218,8 +245,14 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 // over counts one node visit against the work budget of the tree.
 func (r *nameRun) over() bool {
 	r.t.work++
-	if r.t.work > r.t.cfg.maxNameWork {
+	return r.spent()
+}
+
+// spent reports whether the work limit is used up.
+func (r *nameRun) spent() bool {
+	if r.t.spentBefore+r.t.work > r.t.cfg.maxNameWork {
 		r.t.limitHit = true
+		r.impure = true
 		return true
 	}
 	return false
@@ -265,6 +298,9 @@ func (r *nameRun) eval(n onehtml.Node, fl nameFlags, bits uint8) string {
 			st = r.stepContents(f, ret)
 		}
 		if st.done {
+			if f.kind == fNode && f.active {
+				r.remember(f, st.res)
+			}
 			if f.active {
 				r.setActive(f.idx, false)
 			}
@@ -279,6 +315,7 @@ func (r *nameRun) eval(n onehtml.Node, fl nameFlags, bits uint8) string {
 		if len(r.stack) >= maxNameStack {
 			// Too deep to follow: the child contributes nothing.
 			r.t.limitHit = true
+			r.impure = true
 			ret = ""
 			continue
 		}
@@ -300,6 +337,13 @@ func (r *nameRun) stepNode(f *nframe, ret string) step {
 		}
 		idx := int32(n.Index())
 		f.idx = idx
+		if !r.impure && fl.traversed && !fl.direct && len(t.memo) != 0 {
+			if s, ok := t.memo[memoKey{idx, fl, f.bits}]; ok {
+				r.hits++
+				return finish(s)
+			}
+		}
+		f.start, f.hit = t.work, r.hits
 		// 2A: hidden nodes contribute nothing unless hidden only for reasons
 		// the root has too (profile: name-hidden-referenced).
 		onlyVis := false
@@ -310,9 +354,12 @@ func (r *nameRun) stepNode(f *nframe, ret string) step {
 			onlyVis = true
 		}
 		if !fl.direct && r.used[idx] { // a nil map reads as empty
+			r.jumps++
 			return finish("")
 		}
 		if r.isActive(idx) {
+			r.impure = true
+			r.jumps++
 			return finish("")
 		}
 		r.setActive(idx, true)
@@ -391,6 +438,9 @@ func (r *nameRun) stepRefs(f *nframe, ret string) step {
 	if f.wait {
 		f.wait = false
 		f.parts = append(f.parts, ret)
+		if f.idx == r.root && len(f.refs) == 1 && r.jumps == f.hit && !t.inside(n, int(f.refs[0])) {
+			t.keep(memoKey{f.refs[0], refFlags, t.hid[f.refs[0]]}, ret)
+		}
 	}
 	for f.ri < len(f.refs) {
 		ref := f.refs[f.ri]
@@ -404,7 +454,15 @@ func (r *nameRun) stepRefs(f *nframe, ret string) step {
 			}
 			continue
 		}
-		return call(r.nodeFrame(t.doc.NodeAt(int(ref)), nameFlags{lb: true, direct: true, traversed: true}, t.hid[ref]))
+		shared := f.idx == r.root && len(f.refs) == 1 && !t.inside(n, int(ref))
+		if shared {
+			if s, ok := t.memo[memoKey{ref, refFlags, t.hid[ref]}]; ok {
+				f.parts = append(f.parts, s)
+				continue
+			}
+			f.hit = r.jumps
+		}
+		return call(r.nodeFrame(t.doc.NodeAt(int(ref)), refFlags, t.hid[ref]))
 	}
 	if s := strings.Join(nonEmpty(f.parts), " "); s != "" {
 		return r.from(f, srcRelated, "", s)
@@ -527,6 +585,8 @@ func (r *nameRun) stepNative(f *nframe, ret string) step {
 			continue
 		}
 		r.setActive(idx, true)
+		r.impure = true
+		r.jumps++
 		c := r.contentsFrame(g.el, nameFlags{traversed: true, lb: g.lb, label: true}, g.bits)
 		c.own = true
 		return call(c)
@@ -601,6 +661,8 @@ func (r *nameRun) afterContents(f *nframe) step {
 			bits := r.t.hid[idx]
 			if !r.isActive(idx) {
 				r.setActive(idx, true)
+				r.impure = true
+				r.jumps++
 				c := r.contentsFrame(fc, nameFlags{traversed: true, lb: fl.lb, label: true}, bits)
 				c.own = true
 				f.phase = nCaption
@@ -668,19 +730,28 @@ func (r *nameRun) stepContents(f *nframe, ret string) step {
 	// without this a chain of nested blocks makes each level's string longer
 	// than the last.
 	add := func(s string, block bool) {
-		r.t.work += len(s) >> 6
-		if block {
-			if len(s) == 0 || !isSpace(s[0]) {
-				if n := len(f.buf); n == 0 || !isSpace(f.buf[n-1]) {
-					f.buf = append(f.buf, ' ')
-				}
-			}
+		// Past the work limit nothing more is copied: every level of a deep
+		// page would otherwise copy the text of the levels below it.
+		if r.spent() {
+			return
+		}
+		// A first piece that needs nothing around it is passed up as it is.
+		if f.one == "" && len(f.buf) == 0 && s != "" && (!block || isSpace(s[0]) && isSpace(s[len(s)-1])) {
+			f.one = s
+			return
+		}
+		r.flush(f)
+		t.work += len(s) >> 6
+		if !block {
 			f.buf = append(f.buf, s...)
-			if len(s) == 0 || !isSpace(s[len(s)-1]) {
-				f.buf = append(f.buf, ' ')
-			}
-		} else {
-			f.buf = append(f.buf, s...)
+			return
+		}
+		if len(s) == 0 || !isSpace(s[0]) {
+			r.space(f)
+		}
+		f.buf = append(f.buf, s...)
+		if len(s) == 0 || !isSpace(s[len(s)-1]) {
+			f.buf = append(f.buf, ' ')
 		}
 	}
 	if f.phase == 0 {
@@ -689,6 +760,7 @@ func (r *nameRun) stepContents(f *nframe, ret string) step {
 			add(p.text, p.block || p.alt)
 		}
 		if n.Is("br") {
+			r.flush(f)
 			f.buf = append(f.buf, ' ')
 		}
 		// Elements with no child nodes in the tree (textarea, option, SVG
@@ -699,6 +771,7 @@ func (r *nameRun) stepContents(f *nframe, ret string) step {
 		ch := f.kids[f.ki-1]
 		if ret == "" {
 			if ch.Is("br") || t.hid[ch.Index()]&hDisplay == 0 && t.isBlockForName(ch) {
+				r.flush(f)
 				f.buf = append(f.buf, ' ')
 			}
 		} else {
@@ -710,7 +783,9 @@ func (r *nameRun) stepContents(f *nframe, ret string) step {
 		f.ki++
 		switch ch.Kind() {
 		case onehtml.TextNode:
-			f.buf = append(f.buf, r.text(ch, f.bits)...)
+			if v := r.text(ch, f.bits); v != "" {
+				add(v, false)
+			}
 		case onehtml.ElementNode:
 			return call(r.nodeFrame(ch, nameFlags{traversed: true, lb: f.fl.lb, label: f.fl.label}, f.bits))
 		}
@@ -718,5 +793,24 @@ func (r *nameRun) stepContents(f *nframe, ret string) step {
 	if p := t.pseudo(n, "after"); p.ok {
 		add(p.text, p.block || p.alt)
 	}
+	if f.one != "" {
+		return finish(f.one)
+	}
 	return finish(string(f.buf))
+}
+
+// flush moves a piece held by reference into the buffer.
+func (r *nameRun) flush(f *nframe) {
+	if f.one != "" {
+		r.t.work += len(f.one) >> 6
+		f.buf = append(f.buf, f.one...)
+		f.one = ""
+	}
+}
+
+// space appends a space unless the text already ends with one.
+func (r *nameRun) space(f *nframe) {
+	if n := len(f.buf); n == 0 || !isSpace(f.buf[n-1]) {
+		f.buf = append(f.buf, ' ')
+	}
 }

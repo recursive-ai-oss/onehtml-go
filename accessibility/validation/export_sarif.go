@@ -21,6 +21,34 @@ type lineIndex struct {
 	d      *onehtml.Document
 	text   []byte
 	starts []int // offsets in text where lines begin; lines end at LF, CR LF or a lone CR
+	// units[i] is the number of UTF-16 code units before the character at
+	// offset i*unitsEvery, so that a column on a long line is not counted from
+	// the line's start.
+	units []int
+}
+
+const unitsEvery = 256
+
+// unitsBefore counts the UTF-16 code units of the characters that begin
+// before offset t.
+func (li *lineIndex) unitsBefore(t int) int {
+	i := t / unitsEvery
+	n := li.units[i]
+	for _, c := range li.text[i*unitsEvery : t] {
+		n += unitsOf(c)
+	}
+	return n
+}
+
+// unitsOf is the number of UTF-16 code units a UTF-8 byte begins.
+func unitsOf(c byte) int {
+	switch {
+	case c&0xc0 == 0x80:
+		return 0
+	case c >= 0xf0:
+		return 2
+	}
+	return 1
 }
 
 func newLineIndex(d *onehtml.Document) *lineIndex {
@@ -36,6 +64,14 @@ func newLineIndex(d *onehtml.Document) *lineIndex {
 			li.starts = append(li.starts, i+1)
 		}
 	}
+	li.units = make([]int, 1, len(li.text)/unitsEvery+1)
+	n := 0
+	for i, c := range li.text {
+		n += unitsOf(c)
+		if (i+1)%unitsEvery == 0 {
+			li.units = append(li.units, n)
+		}
+	}
 	return li
 }
 
@@ -49,14 +85,7 @@ func (li *lineIndex) textOffset(off int) int {
 func (li *lineIndex) pos(off int) (line, col int) {
 	t := li.textOffset(off)
 	line = sort.Search(len(li.starts), func(i int) bool { return li.starts[i] > t })
-	col = 1
-	for _, r := range string(li.text[li.starts[line-1]:t]) {
-		col++
-		if r >= 0x10000 {
-			col++
-		}
-	}
-	return line, col
+	return line, 1 + li.unitsBefore(t) - li.unitsBefore(li.starts[line-1])
 }
 
 // snippet returns the decoded text of a byte range of the source, cut to max
@@ -128,6 +157,9 @@ func understandingURL(c Criterion) string {
 	return "https://www.w3.org/WAI/WCAG22/Understanding/" + lower(strings.ReplaceAll(strings.ReplaceAll(c.Name, " ", "-"), "(", ""))
 }
 
+// maxFixWork bounds the bytes of document one export rewrites for fixes.
+const maxFixWork = 128 << 20
+
 // WriteSARIF writes the report as SARIF 2.1.0. Failed results are kind fail
 // with a level from the rule's impact; cantTell results are kind review with
 // level none and a rank from the impact (SARIF allows a level other than none
@@ -135,6 +167,8 @@ func understandingURL(c Criterion) string {
 // results are written only on request. A result's location is the byte range
 // of its target's start tag with line and column members; a suggested edit
 // becomes a fix whose replacement is read from running the edit.
+// A fix is made by rewriting the document, so results past 128 MiB of such
+// rewrites (suggestions times document size) carry no fixes.
 func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 	if r == nil || r.Document == nil {
 		return ErrNoDocument
@@ -220,6 +254,7 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 		}
 		taxList = append(taxList, t)
 	}
+	fixWork := 0
 	var results []map[string]any
 	for _, res := range r.Results {
 		kind, level := "fail", sarifLevel(res.Rule.Impact)
@@ -298,6 +333,10 @@ func (r *Report) WriteSARIF(w io.Writer, options ...ExportOption) error {
 		out["properties"] = props
 		var fixes []map[string]any
 		for _, s := range res.Suggested {
+			// Each fix is read off a rewrite of the whole document.
+			if fixWork += len(r.Document.Source()) + 1; fixWork > maxFixWork {
+				break
+			}
 			rep, ok := r.replacementFor(s.Edit)
 			if !ok {
 				continue
