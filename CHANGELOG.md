@@ -19,6 +19,10 @@ follows [Semantic Versioning](https://semver.org/).
 - Accessibility: the names and descriptions of a tree are limited by `WithMaxNameWork` together, also in a lazily built tree, and their bytes by the new `WithMaxTotalNameLength` (default 32 MiB); past either, names read as empty or cut and `AXTree.LimitReached` reports true.
 
 ### Fixed
+- Parser: pages that nest thousands of elements and then repeat a tag that looks down through all of them (an unmatched end tag, list items, tables, `</body>`, SVG or MathML content and more) took seconds of CPU per megabyte of input.
+- Parser: pages with many `<selectedcontent>` elements in a select got a copy of the selected option for each, past the node and attribute limits, gigabytes from about 100 KB. The copies now count against `MaxNodes` and `MaxTotalAttributes`, checked before any is made.
+- Parser: pages with a very long element name and many declarative shadow root templates in it took seconds of CPU per megabyte.
+- Parser: pages that repeat `<body>` or `<html>` tags with new attribute names took memory that grew with the square of their number, gigabytes from about 100 KB. The limit on the attributes of one element now also covers what such tags give an element together.
 - Checker: tables with very wide rows, many header cells or cells spanning every row took minutes; the table rules now lay a table out once and compare cells by row and column instead of in pairs.
 - Accessibility: tables with very wide rows, many header cells or cells spanning many rows and columns took seconds to minutes of CPU in the tree, its diagnostics and the reading view.
 - Checker: deeply nested pages with many findings or texts walked up the page for each, taking minutes; what the ancestors decide is now looked for once.

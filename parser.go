@@ -102,6 +102,16 @@ type parser struct {
 	limit  error
 	nroots int // shadow roots attached
 
+	memo *stackMemo // long looks down the stack, once there are any
+
+	// Answers about one element that would otherwise be worked out for every
+	// token in it.
+	htmlPoints map[int32]bool     // annotation-xml with many attributes
+	hostNames  map[atom.Atom]bool // which names can host a shadow root
+
+	merged  []*mergedAttrs // at most one for html and one for body
+	nmerged int            // attributes waiting in merged
+
 	// encoding change requested by a <meta> while the encoding is tentative
 	tentative bool
 	brFromEnd bool // making the br element for an end tag "br"
@@ -165,33 +175,21 @@ func (p *parser) place(override int32) (parent, before int32) {
 	if p.foster {
 		r := &d.nodes[target]
 		if r.ns == HTML && (r.name == atom.Table || r.name == atom.Tbody || r.name == atom.Tfoot || r.name == atom.Thead || r.name == atom.Tr) {
-			lt, tb := -1, -1
-			for i := len(p.stack) - 1; i >= 0; i-- {
-				n := d.nodes[p.stack[i]]
-				if n.ns != HTML {
-					continue
-				}
-				if n.name == atom.Template && lt < 0 {
-					lt = i
-				}
-				if n.name == atom.Table && tb < 0 {
-					tb = i
-				}
-				if lt >= 0 && tb >= 0 {
-					break
-				}
-			}
+			// The higher of the last template and the last table decides.
+			i := p.scan(scanKey{rule: scanFoster}, len(p.stack), func(n int32) bool {
+				return p.isHTML(n, atom.Template) || p.isHTML(n, atom.Table)
+			})
 			switch {
-			case lt < 0 && tb < 0:
+			case i < 0:
 				return p.stack[0], -1
-			case lt >= 0 && lt > tb:
-				target = p.stack[lt]
+			case p.isHTML(p.stack[i], atom.Template):
+				target = p.stack[i]
 			default:
-				t := p.stack[tb]
+				t := p.stack[i]
 				if d.nodes[t].parent >= 0 {
 					return d.nodes[t].parent, t
 				}
-				return p.stack[tb-1], -1
+				return p.stack[i-1], -1
 			}
 		}
 	}
@@ -455,7 +453,7 @@ func (p *parser) cloneElement(old int32) int32 {
 // check follows every batch of attributes, so a hostile page cannot make the
 // copies multiply unbounded.
 func (p *parser) checkTotalAttrs() {
-	if p.cfg.maxTotalAttrs >= 0 && len(p.doc.attrs) > p.cfg.maxTotalAttrs && p.limit == nil {
+	if p.cfg.maxTotalAttrs >= 0 && len(p.doc.attrs)+p.nmerged > p.cfg.maxTotalAttrs && p.limit == nil {
 		p.limit = &LimitError{LimitTotalAttributes, p.cfg.maxTotalAttrs}
 		p.stopped = true
 	}
@@ -503,6 +501,7 @@ func (p *parser) closeSpan(n int32) {
 func (p *parser) pop() int32 {
 	n := p.stack[len(p.stack)-1]
 	p.stack = p.stack[:len(p.stack)-1]
+	p.stackChanged(len(p.stack))
 	p.markClosed(n)
 	p.closeSpan(n)
 	return n
@@ -529,10 +528,14 @@ func (p *parser) popUntilSet(s *aset) {
 }
 
 func (p *parser) removeFromStack(n int32) {
+	if !p.inStack(n) {
+		return
+	}
 	for i := len(p.stack) - 1; i >= 0; i-- {
 		if p.stack[i] == n {
 			copy(p.stack[i:], p.stack[i+1:])
 			p.stack = p.stack[:len(p.stack)-1]
+			p.stackChanged(i)
 			p.markClosed(n)
 			p.closeSpan(n)
 			return
@@ -642,45 +645,49 @@ func (p *parser) inScope(a atom.Atom, k scopeKind) bool {
 	if a < atom.Count && p.openHTML[a] == 0 {
 		return false
 	}
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		n := p.stack[i]
-		if p.isHTML(n, a) {
-			return true
-		}
-		if p.boundary(n, k) {
-			return false
-		}
-	}
-	return false
+	i := p.scan(scanKey{rule: scanScope, k: k, x: int32(a)}, len(p.stack), func(n int32) bool {
+		return p.isHTML(n, a) || p.boundary(n, k)
+	})
+	return i >= 0 && p.isHTML(p.stack[i], a)
 }
 
+// scopeSet is a set of names asked about together. Each is asked about in one
+// kind of scope only.
+type scopeSet struct {
+	names []atom.Atom
+	has   *aset
+}
+
+func mkScopeSet(as ...atom.Atom) *scopeSet { return &scopeSet{as, mkset(as...)} }
+
 // inScopeSet is inScope for any HTML element whose name is in s.
-func (p *parser) inScopeSet(s *aset, k scopeKind) bool {
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		n := p.stack[i]
-		r := &p.doc.nodes[n]
-		if r.ns == HTML && s.has(r.name) {
-			return true
-		}
-		if p.boundary(n, k) {
-			return false
-		}
+func (p *parser) inScopeSet(s *scopeSet, k scopeKind) bool {
+	open := false
+	for _, a := range s.names {
+		open = open || p.openHTML[a] > 0
 	}
-	return false
+	if !open {
+		return false
+	}
+	in := func(n int32) bool {
+		r := &p.doc.nodes[n]
+		return r.ns == HTML && s.has.has(r.name)
+	}
+	i := p.scan(scanKey{rule: scanScopeSet, k: k, x: int32(s.names[0])}, len(p.stack), func(n int32) bool {
+		return in(n) || p.boundary(n, k)
+	})
+	return i >= 0 && in(p.stack[i])
 }
 
 // inScopeNode reports whether the given node is in scope.
 func (p *parser) inScopeNode(t int32, k scopeKind) bool {
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		n := p.stack[i]
-		if n == t {
-			return true
-		}
-		if p.boundary(n, k) {
-			return false
-		}
+	if !p.inStack(t) {
+		return false
 	}
-	return false
+	i := p.scan(scanKey{rule: scanNode, k: k, x: t}, len(p.stack), func(n int32) bool {
+		return n == t || p.boundary(n, k)
+	})
+	return i >= 0 && p.stack[i] == t
 }
 
 // generateImplied generates implied end tags, except for the HTML element
@@ -949,6 +956,7 @@ func (p *parser) adoptionAgency(subject atom.Atom) bool {
 				// remove from the stack; ni now refers to the element above
 				copy(p.stack[ni:], p.stack[ni+1:])
 				p.stack = p.stack[:len(p.stack)-1]
+				p.stackChanged(ni)
 				p.markClosed(node)
 				p.closeSpan(node)
 				continue
@@ -958,6 +966,7 @@ func (p *parser) adoptionAgency(subject atom.Atom) bool {
 			p.markClosed(node)
 			p.markOpen(nn)
 			p.stack[ni] = nn
+			p.stackChanged(ni)
 			node = nn
 			if last == fb {
 				bookmark = ai + 1
@@ -997,6 +1006,7 @@ func (p *parser) adoptionAgency(subject atom.Atom) bool {
 			if s == fe {
 				copy(p.stack[i:], p.stack[i+1:])
 				p.stack = p.stack[:len(p.stack)-1]
+				p.stackChanged(i)
 				p.markClosed(fe)
 				p.closeSpan(fe)
 				break
@@ -1007,6 +1017,7 @@ func (p *parser) adoptionAgency(subject atom.Atom) bool {
 				p.stack = append(p.stack, 0)
 				copy(p.stack[i+2:], p.stack[i+1:])
 				p.stack[i+1] = ne
+				p.stackChanged(i + 1)
 				p.markOpen(ne)
 				break
 			}
@@ -1020,9 +1031,18 @@ func (p *parser) adoptionAgency(subject atom.Atom) bool {
 
 // --- insertion mode reset ---
 
+// setResets holds the elements that can decide the insertion mode.
+var setResets = mkset(atom.Td, atom.Th, atom.Tr, atom.Tbody, atom.Thead, atom.Tfoot, atom.Caption,
+	atom.Colgroup, atom.Table, atom.Template, atom.Head, atom.Body, atom.Frameset, atom.Html)
+
 func (p *parser) resetMode() {
 	last := false
-	for i := len(p.stack) - 1; i >= 0; i-- {
+	// Skip to the element that decides.
+	top := p.scan(scanKey{rule: scanReset}, len(p.stack), func(n int32) bool {
+		r := &p.doc.nodes[n]
+		return r.ns == HTML && setResets.has(r.name)
+	})
+	for i := max(top, 0); i >= 0; i-- {
 		n := p.stack[i]
 		if i == 0 {
 			last = true

@@ -58,27 +58,12 @@ func (p *parser) insertRun() { p.insertChars(p.cdata, p.cstart, p.cend, p.craw) 
 
 // stackHasTemplate reports whether a template element is on the stack of open
 // elements.
-func (p *parser) stackHasTemplate() bool {
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		if p.isHTML(p.stack[i], atom.Template) {
-			return true
-		}
-	}
-	return false
-}
+func (p *parser) stackHasTemplate() bool { return p.openHTML[atom.Template] > 0 }
 
 // hasTemplate reports whether the parser is parsing template contents: a
 // template is open, or it is the fragment context element.
 func (p *parser) hasTemplate() bool {
-	if p.ctx >= 0 && p.isHTML(p.ctx, atom.Template) {
-		return true
-	}
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		if p.isHTML(p.stack[i], atom.Template) {
-			return true
-		}
-	}
-	return false
+	return p.ctx >= 0 && p.isHTML(p.ctx, atom.Template) || p.stackHasTemplate()
 }
 
 // --- initial, before html, before head ---
@@ -561,42 +546,56 @@ func (p *parser) mInBody() bool {
 	return false
 }
 
-// mergeAttrs adds the token's attributes that the element does not have.
-func (p *parser) mergeAttrs(n int32) {
-	d := p.doc
-	// Many attributes on both sides would make the lookup quadratic: index the
-	// element's names then.
-	var have map[string]struct{}
-	if len(p.tok.attrs) > 16 && d.nodes[n].nattr > 16 {
-		have = make(map[string]struct{}, d.nodes[n].nattr)
-		r := &d.nodes[n]
-		for j := int32(0); j < int32(r.nattr); j++ {
-			if a := &d.attrs[r.attr+j]; a.ns == NoNamespace {
-				have[d.atomString(a.name)] = struct{}{}
-			}
+// mergedAttrs collects what repeated html or body start tags add to one of
+// those two elements. An element's attributes are one block of the table, so
+// the new ones are kept here and the block is written once, at the end.
+type mergedAttrs struct {
+	node  int32
+	names map[atom.Atom]struct{} // what the element and add hold together
+	add   []attrRec
+}
+
+func (p *parser) mergedFor(n int32) *mergedAttrs {
+	for _, m := range p.merged {
+		if m.node == n {
+			return m
 		}
 	}
+	d := p.doc
+	r := &d.nodes[n]
+	m := &mergedAttrs{node: n, names: make(map[atom.Atom]struct{}, r.nattr)}
+	for _, a := range d.attrs[max(r.attr, 0):][:r.nattr] {
+		m.names[a.name] = struct{}{}
+	}
+	p.merged = append(p.merged, m)
+	return m
+}
+
+// mergeAttrs adds the token's attributes that the element does not have
+// (13.2.6.4.7). The limit on the attributes of one element holds for what the
+// tags give it together.
+func (p *parser) mergeAttrs(n int32) {
+	if len(p.tok.attrs) == 0 {
+		return
+	}
+	d := p.doc
+	m := p.mergedFor(n)
 	for i := range p.tok.attrs {
 		ta := &p.tok.attrs[i]
 		if ta.dup {
 			continue
 		}
-		r := &d.nodes[n]
-		has := false
-		if have != nil {
-			_, has = have[string(ta.name)]
-			have[string(ta.name)] = struct{}{}
-		} else {
-			for j := int32(0); j < int32(r.nattr); j++ {
-				a := &d.attrs[r.attr+j]
-				if a.ns == NoNamespace && d.atomString(a.name) == string(ta.name) {
-					has = true
-					break
-				}
+		if a, ok := d.lookupName(ta.name); ok {
+			if _, has := m.names[a]; has {
+				continue
 			}
 		}
-		if has {
-			continue
+		if int(d.nodes[n].nattr)+len(m.add) >= p.cfg.maxAttrs {
+			if p.limit == nil {
+				p.limit = &LimitError{LimitAttributes, p.cfg.maxAttrs}
+				p.stopped = true
+			}
+			return
 		}
 		ar := attrRec{name: d.intern(ta.name), quote: ta.quote, hasVal: ta.hasVal,
 			start: int32(ta.start), end: int32(ta.end), vstart: int32(ta.vstart), vend: int32(ta.vend)}
@@ -605,18 +604,32 @@ func (p *parser) mergeAttrs(n int32) {
 		} else if len(ta.value) > 0 {
 			ar.value = d.materialise(ta.value)
 		}
-		// An element's attributes are contiguous, so one that gains an
-		// attribute moves them to the end of the table.
-		first := int32(len(d.attrs))
-		for j := int32(0); j < int32(r.nattr); j++ {
-			d.attrs = append(d.attrs, d.attrs[r.attr+j])
-		}
-		d.attrs = append(d.attrs, ar)
-		r = &d.nodes[n]
-		r.attr = first
-		r.nattr++
+		m.names[ar.name] = struct{}{}
+		m.add = append(m.add, ar)
+		p.nmerged++
 		d.noteOrigin(n, provAttrsMerged, -1, -1)
 	}
+	p.checkTotalAttrs()
+}
+
+// writeMergedAttrs gives the html and body elements the attributes their
+// repeated tags added.
+func (p *parser) writeMergedAttrs() {
+	d := p.doc
+	for _, m := range p.merged {
+		if len(m.add) == 0 {
+			continue
+		}
+		r := &d.nodes[m.node]
+		first := int32(len(d.attrs))
+		if r.nattr > 0 {
+			d.attrs = append(d.attrs, d.attrs[r.attr:r.attr+int32(r.nattr)]...)
+		}
+		d.attrs = append(d.attrs, m.add...)
+		r.attr = first
+		r.nattr += uint16(len(m.add))
+	}
+	p.merged, p.nmerged = nil, 0
 }
 
 func (p *parser) tokAttr(name string) ([]byte, bool) {
@@ -934,29 +947,39 @@ func (p *parser) insertForeign(ns Namespace, name atom.Atom) {
 // loop. For li, set is nil and only li matches.
 func (p *parser) listItem(set *aset) {
 	d := p.doc
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		n := p.stack[i]
+	rule := scanKey{rule: scanListItem}
+	open := p.openHTML[atom.Li] > 0
+	if set != nil {
+		rule.x = 1
+		open = p.openHTML[atom.Dd] > 0 || p.openHTML[atom.Dt] > 0
+	}
+	matches := func(n int32) bool {
 		r := &d.nodes[n]
-		matched := false
-		if r.ns == HTML {
-			if set == nil {
-				matched = r.name == atom.Li
-			} else {
-				matched = set.has(r.name)
+		if r.ns != HTML {
+			return false
+		}
+		if set == nil {
+			return r.name == atom.Li
+		}
+		return set.has(r.name)
+	}
+	i := -1
+	if open {
+		i = p.scan(rule, len(p.stack), func(n int32) bool {
+			if matches(n) {
+				return true
 			}
+			r := &d.nodes[n]
+			return p.isSpecial(n) && !(r.ns == HTML && (r.name == atom.Address || r.name == atom.Div || r.name == atom.P))
+		})
+	}
+	if i >= 0 && matches(p.stack[i]) {
+		name := d.nodes[p.stack[i]].name
+		p.generateImplied(name)
+		if !p.isHTML(p.cur(), name) {
+			p.perr("unexpected-start-tag")
 		}
-		if matched {
-			name := r.name
-			p.generateImplied(name)
-			if !p.isHTML(p.cur(), name) {
-				p.perr("unexpected-start-tag")
-			}
-			p.popUntil(name)
-			break
-		}
-		if p.isSpecial(n) && !(r.ns == HTML && (r.name == atom.Address || r.name == atom.Div || r.name == atom.P)) {
-			break
-		}
+		p.popUntil(name)
 	}
 	p.closePIfInButtonScope()
 	p.insertHTML()
@@ -977,22 +1000,28 @@ func (p *parser) nameMatches(n int32) bool {
 
 // anyOtherEnd implements the "any other end tag" entry of "in body".
 func (p *parser) anyOtherEnd() {
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		n := p.stack[i]
-		if p.nameMatches(n) {
-			p.generateImplied(p.tag)
-			if n != p.cur() {
-				p.perr("unexpected-end-tag")
-			}
-			for len(p.stack) > i {
-				p.pop()
-			}
-			return
-		}
-		if p.isSpecial(n) {
-			p.perr("unexpected-end-tag")
-			return
-		}
+	a, ok := p.tag, true
+	if a == 0 {
+		a, ok = p.doc.lookupName(p.tok.name)
+	}
+	i := -1
+	// A name no element has, or no open one, can only end in the error.
+	if ok && (a >= atom.Count || p.openHTML[a] > 0) {
+		i = p.scan(scanKey{rule: scanAnyEnd, x: int32(a)}, len(p.stack), func(n int32) bool {
+			return p.nameMatches(n) || p.isSpecial(n)
+		})
+	}
+	if i < 0 || !p.nameMatches(p.stack[i]) {
+		p.perr("unexpected-end-tag")
+		return
+	}
+	n := p.stack[i]
+	p.generateImplied(p.tag)
+	if n != p.cur() {
+		p.perr("unexpected-end-tag")
+	}
+	for len(p.stack) > i {
+		p.pop()
 	}
 }
 
@@ -1005,16 +1034,16 @@ func (p *parser) bodyEnd() bool {
 			p.perr("unexpected-end-tag")
 			return false
 		}
-		for _, n := range p.stack {
+		if p.scan(scanKey{rule: scanNotBodyEOF}, len(p.stack), func(n int32) bool {
 			r := &p.doc.nodes[n]
-			if r.ns != HTML || !setBodyEOF.has(r.name) {
-				p.perr("unexpected-end-tag")
-				break
-			}
+			return r.ns != HTML || !setBodyEOF.has(r.name)
+		}) >= 0 {
+			p.perr("unexpected-end-tag")
 		}
 		// The element stays open (the tree builder goes on in "after body"),
 		// but the end tag is its end tag: record where it is.
-		for _, n := range p.stack {
+		// html is at the bottom of the stack and body right above it.
+		for _, n := range p.stack[:min(2, len(p.stack))] {
 			r := &p.doc.nodes[n]
 			if r.ns == HTML && r.name == p.tag && r.end < 0 && r.start >= 0 {
 				r.closeStart, r.end = int32(p.tok.start), int32(p.tok.end)
@@ -1092,7 +1121,7 @@ func (p *parser) bodyEnd() bool {
 		p.popUntil(p.tag)
 		return false
 	case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
-		if !p.inScopeSet(setHeadings, scopeDefault) {
+		if !p.inScopeSet(headingScope, scopeDefault) {
 			p.perr("unexpected-end-tag")
 			return false
 		}
@@ -1426,7 +1455,7 @@ func (p *parser) clearToRowContext() {
 	}
 }
 
-var setTableSection = mkset(atom.Tbody, atom.Tfoot, atom.Thead)
+var sectionScope = mkScopeSet(atom.Tbody, atom.Tfoot, atom.Thead)
 
 func (p *parser) mInTableBody() bool {
 	switch p.kind {
@@ -1468,7 +1497,7 @@ func (p *parser) mInTableBody() bool {
 }
 
 func (p *parser) closeTableSection() bool {
-	if !p.inScopeSet(setTableSection, scopeTable) {
+	if !p.inScopeSet(sectionScope, scopeTable) {
 		p.perr("unexpected-token")
 		return false
 	}
@@ -1529,7 +1558,11 @@ func (p *parser) closeRow() bool {
 	return true
 }
 
-var setCell = mkset(atom.Td, atom.Th)
+var (
+	setCell      = mkset(atom.Td, atom.Th)
+	cellScope    = mkScopeSet(atom.Td, atom.Th)
+	headingScope = mkScopeSet(atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6)
+)
 
 func (p *parser) closeCell() {
 	p.generateImplied(0)
@@ -1572,7 +1605,7 @@ func (p *parser) mInCell() bool {
 	case tokStart:
 		switch p.tag {
 		case atom.Caption, atom.Col, atom.Colgroup, atom.Tbody, atom.Td, atom.Tfoot, atom.Th, atom.Thead, atom.Tr:
-			if !p.inScopeSet(setCell, scopeTable) {
+			if !p.inScopeSet(cellScope, scopeTable) {
 				p.perr("unexpected-start-tag")
 				return false
 			}

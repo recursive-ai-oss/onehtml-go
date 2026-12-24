@@ -37,7 +37,8 @@ type Limits struct {
 	// elements. Default 1024.
 	MaxFormattingElements int
 	// MaxAttributes is the most attributes one tag may have, duplicates
-	// counted. Default 4096; 65535 is the most any setting allows.
+	// counted, and the most the html or body element may gather from
+	// repeated tags. Default 4096; 65535 is the most any setting allows.
 	MaxAttributes int
 	// MaxTotalAttributes is the most attributes all elements of a document
 	// may have together, the copies made when active formatting elements
@@ -306,7 +307,9 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, 
 		if p.nroots > 0 {
 			doc.slots = &slotCell{}
 		}
-		doc.updateSelectedContent()
+		if err := doc.updateSelectedContent(cfg); err != nil {
+			return nil, err
+		}
 		return doc, nil
 	}
 }
@@ -532,6 +535,7 @@ func (p *parser) chars(skipLF bool) {
 func (p *parser) finish() {
 	d := p.doc
 	p.kind = tokEOF
+	p.writeMergedAttrs()
 	for len(p.stack) > 0 {
 		p.pop()
 	}

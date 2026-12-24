@@ -873,6 +873,15 @@ func (d *Document) intern(name []byte) atom.Atom {
 	return d.addDyn(string(name))
 }
 
+// lookupName returns the atom for name if one exists, without adding it.
+func (d *Document) lookupName(name []byte) (atom.Atom, bool) {
+	if a := atom.Lookup(name); a != 0 {
+		return a, true
+	}
+	a, ok := d.dynIndex[string(name)]
+	return a, ok
+}
+
 func (d *Document) internString(name string) atom.Atom {
 	if a := atom.LookupString(name); a != 0 {
 		return a
