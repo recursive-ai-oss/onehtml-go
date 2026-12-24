@@ -314,13 +314,17 @@ type Styles struct {
 	stamps   [][]int32
 	// steps counts towards StyleLimits.MaxMatchSteps; over is set once it is
 	// passed, and no user or author rule matches from then on.
-	steps   int
-	over    bool
-	gen     int32
-	cand    [][]entry
-	matched []matchedRule
-	entries []sentry
-	out     []*style.Declaration
+	steps int
+	over  bool
+	// cancelled is why a context stopped matching, and nextCancelCheck the
+	// count of steps at which it is looked at again.
+	cancelled       error
+	nextCancelCheck int
+	gen             int32
+	cand            [][]entry
+	matched         []matchedRule
+	entries         []sentry
+	out             []*style.Declaration
 
 	cqInfos   map[int32]*cqInfo
 	cqResults map[cqKey]bool
@@ -725,7 +729,11 @@ func (s *Styles) Diagnostics() []StyleDiagnostic {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.over {
-		diags = append(diags, StyleDiagnostic{Kind: DiagLimit, Message: "matching work over StyleLimits.MaxMatchSteps"})
+		msg := "matching work over StyleLimits.MaxMatchSteps"
+		if s.cancelled != nil {
+			msg = "styling cancelled: " + s.cancelled.Error()
+		}
+		diags = append(diags, StyleDiagnostic{Kind: DiagLimit, Message: msg})
 	}
 	return diags
 }
@@ -1063,12 +1071,18 @@ func (s *Styles) tryItem(e *entry, n Node, last *repeat) (bool, int32) {
 
 // limited reports whether matching r counts towards MaxMatchSteps.
 func (s *Styles) limited(r *rule) bool {
-	return s.eng.maxSteps > 0 && r.set.origin != OriginUserAgent
+	return r.set.origin != OriginUserAgent && (s.eng.maxSteps > 0 || s.eng.cfg != nil && s.eng.cfg.cancel.Load() != nil)
 }
 
 func (s *Styles) spend(n int) {
 	s.steps += n
-	s.over = s.over || s.steps > s.eng.maxSteps
+	s.over = s.over || s.eng.maxSteps > 0 && s.steps > s.eng.maxSteps
+	if !s.over && s.steps >= s.nextCancelCheck {
+		s.nextCancelCheck = s.steps + cancelCheckSteps
+		if ctx := s.cancelContext(); ctx != nil && ctx.Err() != nil {
+			s.over, s.cancelled = true, ctx.Err()
+		}
+	}
 }
 
 // itemMatches tests one complex selector of a rule against n. For a rule in

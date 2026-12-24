@@ -1,6 +1,7 @@
 package onehtml_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -84,5 +85,46 @@ func TestMaxMatchStepsRestyle(t *testing.T) {
 	hover := st.WithContext(onehtml.StyleContext{Hover: byID(t, doc, "b")})
 	if got := hover.ComputedStyle(byID(t, doc, "b")).Get("color"); got != "rgb(0, 255, 0)" || len(hover.Diagnostics()) != 0 {
 		t.Errorf("restyled: color %s, diagnostics %v", got, hover.Diagnostics())
+	}
+}
+
+// A cancelled context stops the page's rules at once, says so, and can be
+// replaced for the styles that follow.
+func TestStyleCancel(t *testing.T) {
+	doc, err := onehtml.ParseBytes([]byte("<style>p{color:lime}</style><p id=a></p><p id=b></p>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	st := doc.Style(onehtml.WithStyleCancel(ctx))
+	a := st.ComputedStyle(byID(t, doc, "a"))
+	if a.Get("color") == "rgb(0, 255, 0)" || a.Get("display") != "block" {
+		t.Errorf("color %s display %s", a.Get("color"), a.Get("display"))
+	}
+	if d := st.Diagnostics(); len(d) != 1 || d[0].Kind != onehtml.DiagLimit || !strings.Contains(d[0].Message, "cancelled") {
+		t.Errorf("diagnostics %v", d)
+	}
+	st.SetCancel(context.Background())
+	next := st.WithContext(onehtml.StyleContext{Hover: byID(t, doc, "b")})
+	if got := next.ComputedStyle(byID(t, doc, "a")).Get("color"); got != "rgb(0, 255, 0)" || len(next.Diagnostics()) != 0 {
+		t.Errorf("after SetCancel: color %s, diagnostics %v", got, next.Diagnostics())
+	}
+}
+
+// A pseudo-element of a selector with an invalid item in a forgiving list is
+// read without it (Selectors 4, section 18.1).
+func TestInvalidItemBeforePseudoElement(t *testing.T) {
+	doc, st := styled(t, "<style>div:hover:is(.n, ::nope)::before{content:'x'} div:is(.n, ::nope)::after{content:'y'}</style><div id=d class=n></div>", onehtml.StyleContext{})
+	d := byID(t, doc, "d")
+	if got := st.PseudoStyle(d, "before"); got != nil && got.Get("content") == `"x"` {
+		t.Error("::before applies without hover")
+	}
+	if got := st.PseudoStyle(d, "after"); got == nil || got.Get("content") != `"y"` {
+		t.Errorf("::after: %v", got)
+	}
+	hover := st.WithContext(onehtml.StyleContext{Hover: d})
+	if got := hover.PseudoStyle(d, "before"); got == nil || got.Get("content") != `"x"` {
+		t.Errorf("::before under hover: %v", got)
 	}
 }

@@ -1,9 +1,12 @@
 package onehtml
 
 import (
+	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"recursiveai.org/go/onehtml/internal/atom"
 	"recursiveai.org/go/onehtml/internal/cond"
@@ -71,7 +74,9 @@ const (
 	MaxImportDepth = 16
 	maxSheets      = 4096
 	maxSheetBytes  = 128 << 20
-	maxDiagnostics = 256
+	// maxImportedBytes is the default of StyleLimits.MaxImportedBytes.
+	maxImportedBytes = 4 << 20
+	maxDiagnostics   = 256
 )
 
 // StyleLimits lowers the limits on what the cascade gathers. A zero field
@@ -108,10 +113,15 @@ type StyleLimits struct {
 	// [Styles.Diagnostics] reports one [DiagLimit]. Restyling such a Styles
 	// computes every style again, with a fresh count.
 	MaxMatchSteps int
+	// MaxImportedBytes is the most text that @import may bring in, counting a
+	// sheet each time it is imported (default 4,194,304); it can be raised.
+	// The import that goes over it and every later one are skipped and
+	// reported once as [DiagLimit].
+	MaxImportedBytes int
 }
 
 // limits are the effective gathering limits.
-type limits struct{ sheets, rules, layers, importDepth, nested, steps int }
+type limits struct{ sheets, rules, layers, importDepth, nested, steps, imported int }
 
 func (l StyleLimits) effective() limits {
 	pick := func(v, def int) int {
@@ -120,14 +130,19 @@ func (l StyleLimits) effective() limits {
 		}
 		return def
 	}
+	imported := maxImportedBytes
+	if l.MaxImportedBytes > 0 {
+		imported = l.MaxImportedBytes
+	}
 	nested := maxNestedTotal
 	if l.MaxNestedSelectorLength > 0 {
 		nested = l.MaxNestedSelectorLength
 	}
-	return limits{pick(l.MaxSheets, maxSheets), pick(l.MaxRules, maxRules), pick(l.MaxLayers, maxLayers), pick(l.MaxImportDepth, MaxImportDepth), nested, max(l.MaxMatchSteps, 0)}
+	return limits{pick(l.MaxSheets, maxSheets), pick(l.MaxRules, maxRules), pick(l.MaxLayers, maxLayers), pick(l.MaxImportDepth, MaxImportDepth), nested, max(l.MaxMatchSteps, 0), imported}
 }
 
 type styleConfig struct {
+	cancel    atomic.Pointer[context.Context]
 	limits    StyleLimits
 	filter    func(property, value string) bool
 	ctx       StyleContext
@@ -224,6 +239,10 @@ type gather struct {
 	nestedFull bool
 	// cssLen is the length of the author and user sheets read so far.
 	cssLen int
+	// imported counts the bytes @import has brought in; importsOver is set once
+	// they passed MaxImportedBytes.
+	imported    int
+	importsOver bool
 	// compiler, isLists and hasses keep what is worked out for a selector list
 	// that nested rules share.
 	compiler compiler
@@ -251,7 +270,8 @@ type gather struct {
 }
 
 func (g *gather) note(k DiagKind, u, msg string) {
-	if len(g.diags) < maxDiagnostics {
+	// A limit is never lost behind a full list: each is told once.
+	if len(g.diags) < maxDiagnostics || k == DiagLimit && !slices.ContainsFunc(g.diags, func(d StyleDiagnostic) bool { return d.Kind == k && d.Message == msg }) {
 		g.diags = append(g.diags, StyleDiagnostic{k, u, msg})
 	}
 }
@@ -613,11 +633,20 @@ loop:
 		g.note(DiagLimit, u, "too many style sheets")
 		return
 	}
+	if g.importsOver {
+		return
+	}
 	text, ok := g.fetch(u)
 	if !ok {
 		g.note(DiagMissingStylesheet, u, "the caller did not supply this style sheet")
 		return
 	}
+	if len(text) > g.lim.imported-g.imported {
+		g.importsOver = true
+		g.note(DiagLimit, u, "imported style sheets over MaxImportedBytes")
+		return
+	}
+	g.imported += len(text)
 	sh, err := css.ParseStylesheet(text, nil)
 	if err != nil {
 		g.note(DiagBadStylesheet, u, err.Error())
