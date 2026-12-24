@@ -38,15 +38,16 @@ const (
 var ErrFacts = errors.New("accessibility: rendered facts do not match the document")
 
 type config struct {
-	styles      *onehtml.Styles
-	ctx         onehtml.StyleContext
-	facts       *Facts
-	baseURL     string
-	maxNameWork int
-	maxIDRefs   int
-	maxOwnsWork int
-	maxNameLen  int
-	lazyAt      int // documents with at least this many nodes build lazily; negative: never
+	styles       *onehtml.Styles
+	ctx          onehtml.StyleContext
+	facts        *Facts
+	baseURL      string
+	maxNameWork  int
+	maxIDRefs    int
+	maxOwnsWork  int
+	maxNameLen   int
+	maxTotalName int
+	lazyAt       int // documents with at least this many nodes build lazily; negative: never
 }
 
 // Option configures [Tree].
@@ -76,6 +77,13 @@ func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 // short and [AXTree.LimitReached] reports it. A bound of zero or less cuts
 // every name short.
 func WithMaxNameWork(n int) Option { return func(c *config) { c.maxNameWork = n } }
+
+// WithMaxTotalNameLength bounds the bytes of all names and descriptions one
+// tree holds, counting a string shared by several nodes each time. From the
+// first that would pass it, no more are held (they read as empty) and
+// [AXTree.LimitReached] reports true. Default 32 MiB; zero or less holds
+// none. It does not bound [AXTree.Name] and [AXTree.Description].
+func WithMaxTotalNameLength(n int) Option { return func(c *config) { c.maxTotalName = n } }
 
 // WithMaxNameLength cuts every accessible name and description to n UTF-16
 // code units (default 1,048,576) and reports the cut through
@@ -194,6 +202,15 @@ type AXTree struct {
 	work     int
 	limitHit bool
 
+	// spentBefore is the work of the nodes a lazy tree made earlier: with
+	// work it is what the whole tree has used of its limit.
+	spentBefore int
+	memo        map[memoKey]string
+	memoBytes   int
+	memoOn      bool // roles are final, so contributions may be kept
+	textTotal   int  // bytes of the names and descriptions held
+	textFull    bool
+
 	facts *factsView
 
 	focus       focusInfo
@@ -259,7 +276,7 @@ type radioKey struct {
 // document's size limits and [WithMaxNameWork]) and there is nothing to wait
 // for. To stop early, run it in a goroutine and drop the result.
 func Tree(doc *onehtml.Document, opts ...Option) (*AXTree, error) {
-	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20, maxNameLen: 1 << 20, lazyAt: DefaultLazyBuildThreshold}
+	cfg := config{maxNameWork: 4 << 20, maxIDRefs: 4096, maxOwnsWork: 16 << 20, maxNameLen: 1 << 20, maxTotalName: 32 << 20, lazyAt: DefaultLazyBuildThreshold}
 	for _, o := range opts {
 		if o != nil {
 			o(&cfg)
@@ -376,6 +393,7 @@ func (t *AXTree) build() {
 	t.passRoles()
 	t.applyLayoutTables()
 	t.applySVG()
+	t.memoOn = true
 	t.passNodes()
 	t.kidPool = nil
 	if !t.lazy {
@@ -703,8 +721,16 @@ func (t *AXTree) Name(n onehtml.Node) string {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.work = 0 // each call has its own budget
+	defer t.ownBudget()()
 	return t.computeName(n).text
+}
+
+// ownBudget gives one call a work limit of its own and returns what puts the
+// tree's count back.
+func (t *AXTree) ownBudget() func() {
+	before, work := t.spentBefore, t.work
+	t.spentBefore, t.work = 0, 0
+	return func() { t.spentBefore, t.work = before, work }
 }
 
 // Description returns the accessible description of any element.
@@ -714,7 +740,7 @@ func (t *AXTree) Description(n onehtml.Node) string {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.work = 0 // each call has its own budget
+	defer t.ownBudget()()
 	return t.computeDescription(n, t.computeName(n))
 }
 
