@@ -185,6 +185,13 @@ func (s *Styles) containerOf(id int32) *cqInfo {
 		}
 	}
 	s.cqInfos[id] = ci
+	if s.cqNames == nil {
+		s.cqNames = map[string]bool{}
+	}
+	for _, name := range ci.names {
+		s.cqNames[name] = true
+	}
+	s.cqSized = s.cqSized || ci.typ != cqNone
 	return ci
 }
 
@@ -198,11 +205,37 @@ func (s *Styles) nearestContainer(id int32, inclusive bool, ok func(*cqInfo) boo
 		start = id
 	}
 	for a, n := start, 0; a >= 0 && d.nodes[a].kind == ElementNode && n <= len(d.nodes); a, n = d.nodes[a].parent, n+1 {
+		if s.eng.maxSteps > 0 || s.eng.cfg != nil && s.eng.cfg.cancel.Load() != nil {
+			// A climb is work of matching the rule that asked for it.
+			if s.spend(1); s.over {
+				break
+			}
+		}
 		if ci := s.containerOf(a); ok(ci) {
 			return a, ci
 		}
 	}
 	return -1, nil
+}
+
+// containerDeclared reports whether any element at or above start can answer a
+// query for name (empty for any), one with a size feature when needsSize is
+// set. Each element is read once, so that conditions no element answers do not
+// cost a climb apiece.
+func (s *Styles) containerDeclared(start int32, name string, needsSize bool) bool {
+	d := s.doc
+	var unread []int32
+	for a := start; a >= 0 && d.nodes[a].kind == ElementNode && !s.cqRead[a] && len(unread) <= len(d.nodes); a = d.nodes[a].parent {
+		unread = append(unread, a)
+	}
+	for i := len(unread) - 1; i >= 0; i-- {
+		s.containerOf(unread[i])
+		if s.cqRead == nil {
+			s.cqRead = map[int32]bool{}
+		}
+		s.cqRead[unread[i]] = true
+	}
+	return (!needsSize || s.cqSized) && (name == "" || s.cqNames[name])
 }
 
 // containerQueriesMatch reports whether every @container condition holds for
@@ -224,6 +257,13 @@ func (s *Styles) containerCondHolds(c *cqCond, n Node, inclusive bool) bool {
 				return true
 			}
 		}
+		return false
+	}
+	start := s.doc.nodes[n.id].parent
+	if inclusive {
+		start = n.id
+	}
+	if !s.containerDeclared(start, c.q.Name, c.needsSize) {
 		return false
 	}
 	id, ci := s.nearestContainer(n.id, inclusive, func(ci *cqInfo) bool {

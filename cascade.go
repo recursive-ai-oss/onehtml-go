@@ -328,6 +328,10 @@ type Styles struct {
 
 	cqInfos   map[int32]*cqInfo
 	cqResults map[cqKey]bool
+	// cqNames and cqSized hold what the elements in cqRead declare.
+	cqRead  map[int32]bool
+	cqNames map[string]bool
+	cqSized bool
 
 	focusWithin, hover, active map[int32]bool
 	popover, modal             map[int32]bool
@@ -1099,7 +1103,7 @@ func (s *Styles) itemMatches(e *entry, n Node) (bool, int32) {
 		s.spend(1 + s.matcher.m.work - before)
 		ok = ok && !s.over
 	}
-	if ok && len(e.r.cq) > 0 && !s.containerQueriesMatch(e.r.cq, n, e.r.sel.items[e.item].pseudo != nil) {
+	if ok && len(e.r.cq) > 0 && (!s.containerQueriesMatch(e.r.cq, n, e.r.sel.items[e.item].pseudo != nil) || s.over && s.limited(e.r)) {
 		return false, noScope
 	}
 	return ok, prox

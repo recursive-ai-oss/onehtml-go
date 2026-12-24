@@ -35,6 +35,8 @@ const (
 	memoUp uint8 = iota
 	memoBefore
 	memoHas
+	memoHasAfter
+	memoHasBelow
 )
 
 // maxMemo is how many answers a matcher holds before it starts over.
@@ -52,6 +54,8 @@ type matcher struct {
 	work     int
 	slow     bool
 	memo     map[memoKey]bool
+	ofPos    map[ofKey]map[int32]int32
+	ofCount  int
 	pos      *posCache
 	fastHas  map[*cComplex][]uint8
 	target   int32
@@ -98,6 +102,9 @@ func (m *matcher) top(c *cComplex, id int32) bool {
 		return false
 	}
 	if !m.keep || len(m.memo)+len(m.lists) > maxMemo {
+		if !m.keep {
+			m.ofPos, m.ofCount = nil, 0
+		}
 		// Clearing a large map costs its size every time after.
 		if len(m.memo) > 1024 {
 			m.memo = nil
@@ -247,16 +254,18 @@ func (m *matcher) rel(c *cComplex, i int, anchor int32) bool {
 			}
 		}
 	case selector.CombSubsequentSibling:
-		for x := nodes[anchor].next; x >= 0; x = nodes[x].next {
-			if nodes[x].kind == ElementNode && m.relTry(c, i, x) {
-				return true
-			}
-		}
+		return m.relAfter(c, i, nodes[anchor].next)
 	default: // descendant
+		if m.slow {
+			return m.relBelow(c, i, anchor)
+		}
 		x := nodes[anchor].first
 		for x >= 0 {
-			if nodes[x].kind == ElementNode && m.relTry(c, i, x) {
-				return true
+			if nodes[x].kind == ElementNode {
+				m.work++
+				if m.relTry(c, i, x) {
+					return true
+				}
 			}
 			if f := nodes[x].first; f >= 0 {
 				x = f
@@ -270,6 +279,80 @@ func (m *matcher) rel(c *cComplex, i int, anchor int32) bool {
 			}
 			x = nodes[x].next
 		}
+	}
+	return false
+}
+
+// relAfter reports whether relTry holds for x or a later sibling of it, and
+// remembers that of each it passes: the anchors of a long list of siblings
+// otherwise each read the rest of it.
+func (m *matcher) relAfter(c *cComplex, i int, x int32) bool {
+	nodes := m.d.nodes
+	k := memoKey{&c.comps[i], 0, m.scope, m.treeRoot, memoHasAfter}
+	var buf [16]int32
+	trail := buf[:0]
+	found := false
+	for ; x >= 0; x = nodes[x].next {
+		if nodes[x].kind != ElementNode {
+			continue
+		}
+		m.work++
+		if m.slow {
+			k.id = x
+			if v, ok := m.memo[k]; ok {
+				found = v
+				break
+			}
+			trail = append(trail, x)
+		}
+		if m.relTry(c, i, x) {
+			found = true
+			break
+		}
+	}
+	for _, t := range trail {
+		k.id = t
+		m.remember(k, found)
+	}
+	return found
+}
+
+// relBelow reports whether relTry holds for a descendant of anchor. An element
+// remembers whether it or something below it did, and is not entered again.
+func (m *matcher) relBelow(c *cComplex, i int, anchor int32) bool {
+	nodes := m.d.nodes
+	k := memoKey{&c.comps[i], 0, m.scope, m.treeRoot, memoHasBelow}
+	for x := nodes[anchor].first; x >= 0; {
+		if nodes[x].kind == ElementNode {
+			m.work++
+			k.id = x
+			found, known := m.memo[k]
+			if !known && m.relTry(c, i, x) {
+				found = true
+			}
+			if found {
+				for p := x; p >= 0 && p != anchor; p = nodes[p].parent {
+					k.id = p
+					m.remember(k, true)
+				}
+				return true
+			}
+			if !known && nodes[x].first >= 0 {
+				x = nodes[x].first
+				continue
+			}
+			k.id = x
+			m.remember(k, false)
+		}
+		// Up to the next element not yet read; one left behind held nothing.
+		for nodes[x].next < 0 {
+			if x = nodes[x].parent; x < 0 || x == anchor {
+				return false
+			}
+			k.id = x
+			m.remember(k, false)
+		}
+		x = nodes[x].next
 	}
 	return false
 }

@@ -375,6 +375,9 @@ func (m *matcher) position(id int32, ofType, fromEnd bool, of *cList) int {
 		}
 		return int(pc.fwd[id])
 	}
+	if of != nil && m.slow && nodes[id].parent >= 0 {
+		return m.positionOf(id, fromEnd, of)
+	}
 	n := 1
 	r := &nodes[id]
 	step := func(s int32) int32 {
@@ -398,6 +401,61 @@ func (m *matcher) position(id int32, ofType, fromEnd bool, of *cList) int {
 		n++
 	}
 	return n
+}
+
+// ofKey names the positions among the siblings that match a selector list.
+// Lists of one selector that read the same share them.
+type ofKey struct {
+	sel             *cCompound
+	list            *cList
+	scope, treeRoot int32
+	fromEnd         bool
+}
+
+// positionOf is position for :nth-child(An+B of S) in slow mode: all the
+// children of the parent are numbered at once, so that asking it of each does
+// not read the others again.
+func (m *matcher) positionOf(id int32, fromEnd bool, of *cList) int {
+	k := ofKey{list: of, scope: m.scope, treeRoot: m.treeRoot, fromEnd: fromEnd}
+	if len(of.items) == 1 && !of.items[0].never {
+		if c := of.items[0].comps; len(c) > 0 {
+			k.sel, k.list = c[len(c)-1].canon, nil
+		}
+	}
+	pos := m.ofPos[k]
+	if n, ok := pos[id]; ok {
+		return int(n)
+	}
+	if pos == nil || m.ofCount > maxMemo {
+		if m.ofPos == nil || m.ofCount > maxMemo {
+			m.ofPos, m.ofCount = map[ofKey]map[int32]int32{}, 0
+		}
+		pos = map[int32]int32{}
+		m.ofPos[k] = pos
+	}
+	nodes := m.d.nodes
+	parent := &nodes[nodes[id].parent]
+	s := parent.first
+	if fromEnd {
+		s = parent.last
+	}
+	n := int32(1)
+	for s >= 0 {
+		if nodes[s].kind == ElementNode {
+			m.work++
+			pos[s] = n
+			m.ofCount++
+			if m.list(of, s) {
+				n++
+			}
+		}
+		if fromEnd {
+			s = nodes[s].prev
+		} else {
+			s = nodes[s].next
+		}
+	}
+	return int(pos[id])
 }
 
 // fillPositions numbers the element children of parent: from the start and

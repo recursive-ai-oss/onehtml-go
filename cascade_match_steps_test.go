@@ -2,6 +2,7 @@ package onehtml_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -33,6 +34,10 @@ func TestMatchingWorkIsShared(t *testing.T) {
 	for i := range 200 {
 		classes.WriteString("x div div div p.c" + strings.Repeat("a", i%3+1) + "{color:red}")
 	}
+	var names strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&names, "@container n%d (width>1px){div{color:red}}", i)
+	}
 	for _, c := range []struct {
 		name, page string
 		steps      int
@@ -42,6 +47,10 @@ func TestMatchingWorkIsShared(t *testing.T) {
 		{"descendant chain that fails", "<style>x" + strings.Repeat(" div", 8) + "{color:red}</style>" + strings.Repeat("<div>", 4000), 200_000},
 		{"child and descendant chain", "<style>x" + strings.Repeat(" > div div", 20) + "{color:red}</style>" + strings.Repeat("<div>", 1000), 500_000},
 		{"shared left part", "<style>" + classes.String() + "</style>" + strings.Repeat("<div>", 200) + strings.Repeat("<p class='ca caa caaa'></p>", 500), 1_500_000},
+		{"nth-child of", "<style>" + strings.Repeat("a:nth-child(2n+1 of .c){color:red}", 50) + "</style>" + strings.Repeat("<a class=c></a>", 4000), 800_000},
+		{"has a later sibling", "<style>a:has(~b~x){color:red}</style>" + strings.Repeat("<a></a><b></b>", 4000), 200_000},
+		{"has a descendant", "<style>div:has(div div > x){color:red}</style>" + strings.Repeat("<div>", 2000), 200_000},
+		{"containers no element names", "<style>" + names.String() + "</style>" + strings.Repeat("<div>", 1000), 400_000},
 	} {
 		_, st := styleAll(t, c.page, c.steps)
 		if d := st.Diagnostics(); len(d) != 0 {
@@ -127,4 +136,23 @@ func TestInvalidItemBeforePseudoElement(t *testing.T) {
 	if got := hover.PseudoStyle(d, "before"); got == nil || got.Get("content") != `"x"` {
 		t.Errorf("::before under hover: %v", got)
 	}
+}
+
+// A container is found wherever it is declared, also one that appears after
+// other elements have asked for its name.
+func TestContainerNameFoundLater(t *testing.T) {
+	doc, st := styled(t, `<style>@container side (width>1px){p{color:lime}} .s{container: side / inline-size}</style><div><p id=a></p></div><div class=s><div><p id=b></p></div></div>`,
+		onehtml.StyleContext{Containers: allContainers(100)})
+	if got := st.ComputedStyle(byID(t, doc, "a")).Get("color"); got == "rgb(0, 255, 0)" {
+		t.Errorf("#a: %s", got)
+	}
+	if got := st.ComputedStyle(byID(t, doc, "b")).Get("color"); got != "rgb(0, 255, 0)" {
+		t.Errorf("#b: %s", got)
+	}
+}
+
+type allContainers float64
+
+func (a allContainers) ContainerSize(onehtml.Node) (float64, float64, bool) {
+	return float64(a), float64(a), true
 }
