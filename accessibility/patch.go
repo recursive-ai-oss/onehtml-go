@@ -737,6 +737,15 @@ func (p *patchPlan) closure() {
 		for _, id := range p.idsOf(idx) {
 			readers(id)
 		}
+		// An image that fills its figure is named by the caption, so what else
+		// the figure holds decides the image's name.
+		if n.Is("figure") {
+			for c := n.FirstChild(); c.Valid(); c = c.NextSibling() {
+				if c.Is("img") {
+					p.addReader(c)
+				}
+			}
+		}
 		// A label and its control read each other.
 		if n.Is("label") {
 			if int(idx) < old.doc.Len() {

@@ -195,6 +195,10 @@ func (p *patchPlan) apply() *patchTrace {
 			p.decline("the role of an element changed")
 			return nil
 		}
+		if p.firstRoleChanged(D.NodeAt(int(e))) {
+			p.decline("the role attribute of an element with others inside changed")
+			return nil
+		}
 		if patchDeclineRoles[nt.roles[e].role] {
 			p.decline("an element with the role " + nt.roles[e].role + " is involved")
 			return nil
@@ -643,4 +647,27 @@ func (p *patchPlan) settleHidden() {
 			}
 		}
 	}
+}
+
+// firstRoleChanged reports whether the role attribute of an element that has
+// others inside it names another role than before. Their roles may follow the
+// attribute even where the element's own role stays: an unnamed region is a
+// list again once the name is looked for, but its items were decided before.
+func (p *patchPlan) firstRoleChanged(n onehtml.Node) bool {
+	if n.Index() >= p.old.doc.Len() {
+		return false
+	}
+	o := p.old.doc.NodeAt(n.Index())
+	if !o.IsElement() || explicitRole(o, nil) == explicitRole(n, nil) {
+		return false
+	}
+	if _, owns := p.old.owned[int32(n.Index())]; owns {
+		return true
+	}
+	for c := n.FirstChild(); c.Valid(); c = c.NextSibling() {
+		if c.IsElement() {
+			return true
+		}
+	}
+	return false
 }
