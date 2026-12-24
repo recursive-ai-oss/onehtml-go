@@ -162,6 +162,13 @@ const (
 	ElementWebkitMeterSuboptimumValue
 	ElementWebkitMeterEvenLessGoodValue
 	ElementMozMeterBar
+	// The vendor names of the parts of a color input and of a scroll bar.
+	ElementWebkitColorSwatchWrapper
+	ElementWebkitColorSwatch
+	ElementWebkitScrollbar
+	ElementWebkitScrollbarThumb
+	ElementWebkitScrollbarTrack
+	ElementWebkitScrollbarCorner
 	elementCount
 )
 
@@ -335,6 +342,12 @@ var elementInfo = [elementCount]pseudoInfo{
 	ElementWebkitMeterSuboptimumValue:   {"-webkit-meter-suboptimum-value", argNone, 0},
 	ElementWebkitMeterEvenLessGoodValue: {"-webkit-meter-even-less-good-value", argNone, 0},
 	ElementMozMeterBar:                  {"-moz-meter-bar", argNone, 0},
+	ElementWebkitColorSwatchWrapper:     {"-webkit-color-swatch-wrapper", argNone, 0},
+	ElementWebkitColorSwatch:            {"-webkit-color-swatch", argNone, 0},
+	ElementWebkitScrollbar:              {"-webkit-scrollbar", argNone, 0},
+	ElementWebkitScrollbarThumb:         {"-webkit-scrollbar-thumb", argNone, 0},
+	ElementWebkitScrollbarTrack:         {"-webkit-scrollbar-track", argNone, 0},
+	ElementWebkitScrollbarCorner:        {"-webkit-scrollbar-corner", argNone, 0},
 }
 
 var (
