@@ -575,18 +575,80 @@ func (t *AXTree) roleNames(needName []onehtml.Node) {
 	if len(needName) == 0 {
 		return
 	}
+	var changed []onehtml.Node
 	for _, n := range needName {
-		var memo, have bool
-		named := func() bool {
-			if !have {
-				memo = t.computeName(n).text != ""
-				have = true
-			}
-			return memo
+		before := t.roles[n.Index()].role
+		t.roles[n.Index()] = t.computeNamedRole(n)
+		if t.roles[n.Index()].role != before {
+			changed = append(changed, n)
 		}
-		t.roles[n.Index()] = t.computeRole(n, named)
 	}
+	t.recontext(changed)
 	t.work = 0
+}
+
+// computeNamedRole is computeRole with the name looked for where the role
+// depends on having one.
+func (t *AXTree) computeNamedRole(n onehtml.Node) roleInfo {
+	var memo, have bool
+	return t.computeRole(n, func() bool {
+		if !have {
+			memo = t.computeName(n).text != ""
+			have = true
+		}
+		return memo
+	})
+}
+
+// readsAncestorRoles reports whether an element's role can depend on the role
+// of an element around it: list items, the parts of a table, and explicit
+// roles (an option needs a list box).
+func readsAncestorRoles(n onehtml.Node) bool {
+	switch n.Name() {
+	case "li", "td", "th", "tr", "tbody", "thead", "tfoot":
+		return true
+	}
+	return n.Has("role")
+}
+
+// recontext decides again the roles that follow the roles around them, below
+// the elements whose role changed once their name was looked for: a list item
+// or an option inside an unnamed region was first judged as inside a region.
+// The elements in changed come with ancestors first.
+func (t *AXTree) recontext(changed []onehtml.Node) {
+	if len(changed) == 0 {
+		return
+	}
+	// An element below one already walked is done: so each is read once,
+	// however the changed elements nest.
+	seen := make([]bool, t.doc.Len())
+	var stack []onehtml.Node
+	for _, c := range changed {
+		if seen[c.Index()] {
+			continue
+		}
+		stack = append(stack[:0], c)
+		for len(stack) > 0 {
+			n := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if seen[n.Index()] {
+				continue
+			}
+			seen[n.Index()] = true
+			// A parent is read before its children, which may follow it.
+			if n != c && readsAncestorRoles(n) {
+				t.roles[n.Index()] = t.computeNamedRole(n)
+			}
+			for k := range flatKids(n) {
+				if k.IsElement() {
+					stack = append(stack, k)
+				}
+			}
+			for _, id := range t.owned[int32(n.Index())] {
+				stack = append(stack, t.doc.NodeAt(int(id)))
+			}
+		}
+	}
 }
 
 // Nodes yields every node in tree order (pre-order), the document node first.

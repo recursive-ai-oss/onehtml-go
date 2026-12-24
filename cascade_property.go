@@ -63,9 +63,10 @@ func stringToken(text string) (string, bool) {
 	return t.Value(0), true
 }
 
-// PropertyRegistration is an @property rule: the syntax, inheritance and
-// initial value of a registered custom property (CSS Properties and Values API
-// 1).
+// PropertyRegistration is the registration of a custom property: its syntax,
+// inheritance and initial value (CSS Properties and Values API 1). An
+// @property rule makes one, and a host makes one with
+// [WithRegisteredProperties].
 type PropertyRegistration struct {
 	// Name is the custom property's name, "--name".
 	Name string
@@ -74,13 +75,14 @@ type PropertyRegistration struct {
 	// Inherits is the inherits descriptor.
 	Inherits bool
 	// InitialValue is the computed initial value; HasInitialValue is false
-	// when the rule has none, which only the universal syntax allows.
+	// when there is none, which only the universal syntax allows.
 	InitialValue    string
 	HasInitialValue bool
 }
 
-// Registrations returns the document's valid @property rules, one per name
-// (the last in sheet order wins), sorted by name. A custom property that is
+// Registrations returns the registered custom properties, one per name, sorted
+// by name: the host's ([WithRegisteredProperties]), and the document's valid
+// @property rules for the other names (the last in sheet order wins). A custom property that is
 // registered takes its initial value when nothing sets it, does not inherit
 // when inherits is false, and has a value that does not match its syntax
 // treated as unset; a keyframe that sets it is reported by ResolveAnimations so

@@ -3,6 +3,8 @@ package onehtml
 import (
 	"maps"
 	"slices"
+
+	"recursiveai.org/go/onehtml/internal/cond"
 )
 
 // sameState reports whether two contexts give every element the same style:
@@ -30,6 +32,18 @@ func (c *StyleContext) sameState(o *StyleContext) bool {
 	return true
 }
 
+// sameRules reports whether the rules and shared styles of s serve ctx, whose
+// media features are env: nothing differs, or only scripting does and no rule
+// of the user's or the page's sheets asks about it.
+func (s *Styles) sameRules(ctx StyleContext, env cond.Env) bool {
+	if env.Scripting != s.eng.env.Scripting && s.eng.scriptingRules {
+		return false
+	}
+	env.Scripting = s.eng.env.Scripting
+	return env == s.eng.env && ctx.ViewportWidth == s.eng.vw && ctx.ViewportHeight == s.eng.vh &&
+		maps.Equal(ctx.lists().SystemColors, s.ctx.lists().SystemColors) && ctx.ApplyForcedColors == s.ctx.ApplyForcedColors
+}
+
 // sameSettings is sameState without the element states (hover, focus, open
 // popovers, media states and the like): what is left is what a change of state
 // cannot have touched.
@@ -45,7 +59,7 @@ func (c *StyleContext) sameSettings(o *StyleContext) bool {
 		c.NoHover != o.NoHover || c.NoAnyHover != o.NoAnyHover || c.Pointer != o.Pointer ||
 		c.AnyPointer != o.AnyPointer || c.AnyPointers != o.AnyPointers || c.ColorBits != o.ColorBits ||
 		c.Monochrome != o.Monochrome || c.TargetFragment != o.TargetFragment ||
-		c.ViewTransition != o.ViewTransition {
+		c.ViewTransition != o.ViewTransition || c.Scripting != o.Scripting {
 		return false
 	}
 	l, m := c.lists(), o.lists()

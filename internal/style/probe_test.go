@@ -22,6 +22,8 @@ func TestExpandShorthandGrammars(t *testing.T) {
 		{"flex", "1 2 3 4", "invalid", ""},
 		{"flex-flow", "wrap column", "expanded", "flex-direction=column;flex-wrap=wrap;"},
 		{"flex-flow", "row row", "invalid", ""},
+		{"flex-flow", "column wrap balance", "expanded", "flex-direction=column;flex-wrap=wrap balance;"},
+		{"flex-flow", "balance column wrap", "invalid", ""},
 		{"white-space", "pre-line", "expanded", "white-space-collapse=preserve-breaks;text-wrap-mode=wrap;"},
 		{"text-wrap", "balance", "expanded", "text-wrap-mode=wrap;text-wrap-style=balance;"},
 		{"list-style", "url(a.png) inside", "expanded", "list-style-type=initial;list-style-position=inside;list-style-image=url(a.png);"},
