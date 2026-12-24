@@ -325,6 +325,11 @@ type Styles struct {
 	matched         []matchedRule
 	entries         []sentry
 	out             []*style.Declaration
+	// An element matched by the very same many rules as the one before it has
+	// the same winners, which lastMatched and lastOut keep.
+	lastMatched []matchedRule
+	lastOut     []*style.Declaration
+	ordered     int // elements whose declarations were put in order, for tests
 
 	cqInfos   map[int32]*cqInfo
 	cqResults map[cqKey]bool
@@ -940,6 +945,11 @@ func (s *Styles) get(id int32) *style.Style {
 func (s *Styles) winners(id int32) []*style.Declaration {
 	n := s.doc.h(id)
 	s.matchRules(n)
+	many := len(s.matched) >= shareMatched
+	if many && slices.Equal(s.matched, s.lastMatched) && len(s.ownEntries(id, n, s.entries[:0])) == 0 {
+		s.out = append(s.out[:0], s.lastOut...)
+		return s.out
+	}
 	e := s.entries[:0]
 	for _, m := range s.matched {
 		r := m.r
@@ -947,18 +957,49 @@ func (s *Styles) winners(id int32) []*style.Declaration {
 			e = append(e, sentry{d, skey{d.Group, d.Layer, false, m.spec, m.prox, r.order, s.eng.ctxRank(r.set.tree, d.Important)}})
 		}
 	}
-	e = s.eng.hintEntries(n, e)
-	e = s.eng.inlineEntries(n, e, s.eng.ctxRankOf(s.treeRank(id), false), s.eng.ctxRankOf(s.treeRank(id), true))
+	fromRules := len(e)
+	e = s.ownEntries(id, n, e)
+	share := many && len(e) == fromRules
 	if len(e) > 1 {
-		slices.SortStableFunc(e, func(a, b sentry) int { return cmpKey(&a.k, &b.k) })
+		sortEntries(e)
 	}
 	s.entries = e
+	s.ordered++
 	out := s.out[:0]
 	for i := range e {
 		out = append(out, e[i].d)
 	}
 	s.out = out
+	if share {
+		s.lastMatched = append(s.lastMatched[:0], s.matched...)
+		s.lastOut = append(s.lastOut[:0], out...)
+	}
 	return out
+}
+
+// shareMatched is the number of matching rules from which an element's winners
+// are kept for the next one.
+const shareMatched = 64
+
+// ownEntries adds what element id declares apart from style rules: its
+// presentational hints and style attribute.
+func (s *Styles) ownEntries(id int32, n Node, e []sentry) []sentry {
+	e = s.eng.hintEntries(n, e)
+	return s.eng.inlineEntries(n, e, s.eng.ctxRankOf(s.treeRank(id), false), s.eng.ctxRankOf(s.treeRank(id), true))
+}
+
+// sortEntries sorts by precedence, keeping equals in order. Many !important
+// layers arrive exactly reversed, which a merge sort is slowest at.
+func sortEntries(e []sentry) {
+	falling := 1
+	for falling < len(e) && cmpKey(&e[falling].k, &e[falling-1].k) < 0 {
+		falling++
+	}
+	if falling == len(e) {
+		slices.Reverse(e)
+		return
+	}
+	slices.SortStableFunc(e, func(a, b sentry) int { return cmpKey(&a.k, &b.k) })
 }
 
 // matchRules finds the style rules that match n and leaves them in s.matched,

@@ -54,6 +54,9 @@ func (t *Table) ComputeElement(parent *Style, decls []*Declaration, el *Element)
 func (t *Table) Compute(parent *Style, decls []*Declaration) *Style {
 	var small [256]byte
 	key := small[:0]
+	if n := 8 * (len(decls) + 1); n > len(small) {
+		key = make([]byte, 0, n) // once, not doubled up to size for every element
+	}
 	var pid uint64
 	if parent != nil {
 		pid = parent.id & (1<<56 - 1)
