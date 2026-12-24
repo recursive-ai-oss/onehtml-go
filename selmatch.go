@@ -137,12 +137,10 @@ func (m *matcher) list(l *cList, id int32) bool {
 }
 
 func (m *matcher) anyOf(l *cList, id int32) bool {
-	for _, c := range l.items {
-		if !c.never && m.complex(c, len(c.comps)-1, id) {
-			return true
-		}
+	if l.index != nil {
+		return m.anyIndexed(l, id)
 	}
-	return false
+	return m.anyItem(l.items, id)
 }
 
 func (m *matcher) remember(k memoKey, v bool) {

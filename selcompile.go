@@ -17,8 +17,9 @@ type cList struct {
 	// size counts the simple selectors of the list with those of its arguments,
 	// once for each place that refers to them, up to maxListSize. keep marks a
 	// list whose answers are remembered for each element.
-	size int
-	keep bool
+	size  int
+	keep  bool
+	index *listIndex // set for a long list
 }
 
 // maxListSize is where cList.size stops counting, and keepListSize the size
@@ -108,6 +109,9 @@ func (c *compiler) list(l *selector.List) *cList {
 				out.size = min(out.size, maxListSize)
 			}
 		}
+	}
+	if len(out.items) >= indexListSize {
+		out.index = indexList(out.items)
 	}
 	if c.done != nil {
 		out.keep = out.size > keepListSize

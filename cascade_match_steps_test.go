@@ -51,6 +51,9 @@ func TestMatchingWorkIsShared(t *testing.T) {
 		{"has a later sibling", "<style>a:has(~b~x){color:red}</style>" + strings.Repeat("<a></a><b></b>", 4000), 200_000},
 		{"has a descendant", "<style>div:has(div div > x){color:red}</style>" + strings.Repeat("<div>", 2000), 200_000},
 		{"containers no element names", "<style>" + names.String() + "</style>" + strings.Repeat("<div>", 1000), 400_000},
+		{"long list of a nested parent", "<style>" + numbered(".n%d,", 3999) + ".z{& b{color:red}}</style>" + strings.Repeat("<p><b class=n7></b></p>", 1000), 100_000},
+		{"long :is list", "<style>:is(" + numbered("#i%d,em.c%[1]d,", 2000) + "q){color:red}</style>" + strings.Repeat("<p class=c1 id=i2></p>", 2000), 100_000},
+		{"list of one selector repeated", "<style>" + strings.Repeat("b,", 4000) + "b{& i{color:red}}</style>" + strings.Repeat("<b><i></i></b>", 1000), 100_000},
 	} {
 		_, st := styleAll(t, c.page, c.steps)
 		if d := st.Diagnostics(); len(d) != 0 {
@@ -155,4 +158,12 @@ type allContainers float64
 
 func (a allContainers) ContainerSize(onehtml.Node) (float64, float64, bool) {
 	return float64(a), float64(a), true
+}
+
+func numbered(format string, n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, format, i)
+	}
+	return b.String()
 }
