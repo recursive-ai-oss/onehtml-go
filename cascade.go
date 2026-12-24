@@ -64,6 +64,19 @@ const (
 	PointerCapCoarse
 )
 
+// Scripting is the value of the scripting media feature (Media Queries 5
+// section 11.1) for a host that runs a page's scripts, or does not, whatever
+// the document was parsed with.
+type Scripting string
+
+// The values of a StyleContext's Scripting. The zero value, and any value not
+// listed here, follows [Document.Scripting].
+const (
+	ScriptingAsParsed Scripting = ""
+	ScriptingEnabled  Scripting = "enabled"
+	ScriptingNone     Scripting = "none"
+)
+
 // StyleContext is what the cascade needs to know about the output and the
 // user: the media features that @media rules read, and the interaction state
 // that :hover, :focus and the like read. The zero value is a 1280 x 720
@@ -87,6 +100,14 @@ type StyleContext struct {
 	// DarkScheme is prefers-color-scheme: dark; it also selects the dark side
 	// of light-dark().
 	DarkScheme bool
+	// Scripting is the scripting media feature: whether the host runs scripts.
+	// It decides which @media (scripting) rules apply, the default style
+	// sheet's hiding of noscript elements among them. It does not parse the
+	// document again: what a noscript element holds stays as
+	// [WithScripting] made it, so in a document parsed with scripting on, a
+	// noscript element shown later holds text, not elements. The default,
+	// [ScriptingAsParsed], follows [Document.Scripting].
+	Scripting Scripting
 	// ReducedMotion is prefers-reduced-motion: reduce.
 	ReducedMotion bool
 	// Contrast is prefers-contrast.
@@ -202,6 +223,12 @@ func (c *StyleContext) systemColors() map[string]style.Color {
 }
 
 func (c *StyleContext) env(scripting bool) cond.Env {
+	switch c.Scripting {
+	case ScriptingEnabled:
+		scripting = true
+	case ScriptingNone:
+		scripting = false
+	}
 	w, h := c.ViewportWidth, c.ViewportHeight
 	if c.MediaWidth > 0 {
 		w = c.MediaWidth
@@ -234,6 +261,9 @@ type engine struct {
 	author *ruleSet
 	table  *style.Table
 	cq     bool // some rule is inside an @container rule
+	// scriptingRules is set when a media query of the user or an author sheet
+	// names the scripting feature, or might.
+	scriptingRules bool
 	// buttonRules is set when a rule of the user or an author sheet names a
 	// ::scroll-button() pseudo-element; without one no scroll button has a style.
 	buttonRules bool
@@ -440,6 +470,8 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 		inline: map[string][]*style.Declaration{},
 		hints:  map[string]*style.Declaration{},
 		cq:     g.hasContainerRules,
+
+		scriptingRules: g.scriptingRules,
 	}
 	e.table = style.NewTable(&style.Context{ViewportWidth: ctx.ViewportWidth, ViewportHeight: ctx.ViewportHeight, DarkScheme: ctx.DarkScheme, ForcedColors: ctx.ApplyForcedColors, SystemColors: ctx.systemColors(), Registered: g.registered, Metrics: styleMetrics(cfg.metrics)})
 	for _, rs := range []*ruleSet{g.ua, g.quirks, g.user, g.author} {
@@ -685,12 +717,20 @@ func (s *Styles) Diagnostics() []StyleDiagnostic {
 // rule can tell the change from; the others are computed again on demand. A change
 // of media features or of the viewport size gathers the style sources again,
 // using opts, because viewport units are measured in the shared styles.
+//
+// A change of [StyleContext].Scripting is different when no media query of the
+// user's or the page's sheets names the scripting feature: the rules are kept,
+// opts are not read, and only noscript elements and what is below them are
+// computed again, which [Styles.ReachSince] reports when nothing else changed.
 func (s *Styles) WithContext(ctx StyleContext, opts ...StyleOption) *Styles {
 	if !s.ok() {
 		return nil
 	}
-	if ctx.env(s.doc.scripting) == s.eng.env && ctx.ViewportWidth == s.eng.vw && ctx.ViewportHeight == s.eng.vh &&
-		maps.Equal(ctx.lists().SystemColors, s.ctx.lists().SystemColors) && ctx.ApplyForcedColors == s.ctx.ApplyForcedColors {
+	env := ctx.env(s.doc.scripting)
+	if ctx.Scripting != s.ctx.Scripting && s.sameRules(ctx, env) {
+		s = s.withScripting(ctx.Scripting)
+	}
+	if s.sameRules(ctx, env) && env.Scripting == s.eng.env.Scripting {
 		if ctx.sameState(&s.ctx) {
 			// Nothing the cascade reads has changed, so every style held is
 			// still the one a new computation would give.

@@ -205,6 +205,8 @@ type gather struct {
 	base              string
 	limitNoted        bool
 	hasContainerRules bool // some rule is inside an @container rule
+	// scriptingRules is set when a media query names the scripting feature.
+	scriptingRules bool
 	// registered holds the @property rules by name; a later valid rule of a
 	// name replaces an earlier one.
 	registered map[string]*style.Registration
@@ -225,7 +227,16 @@ func (g *gather) sheetOwner(id int32) Node {
 }
 
 func (g *gather) mediaMatches(t *css.Tokens, lo, hi int) bool {
+	g.noteScripting(t, lo, hi)
 	return cond.Matches(t, lo, hi, &g.env)
+}
+
+// noteScripting records that the media query in [lo, hi) names the scripting
+// feature, so that a change of it has to gather the rules again.
+func (g *gather) noteScripting(t *css.Tokens, lo, hi int) {
+	for i := lo; i < hi && !g.scriptingRules; i++ {
+		g.scriptingRules = t.Kind(i) == css.Ident && css.ASCIILower(t.Value(i)) == "scripting"
+	}
 }
 
 // probes answers @supports questions: a property accepts a value when the
@@ -290,7 +301,7 @@ func forcedSheet(forced bool) string {
 func (g *gather) run() {
 	d := g.doc
 	if !g.cfg.noUA {
-		std, q := userAgentSets(d.scripting, g.forcedColors)
+		std, q := userAgentSets(g.env.Scripting, g.forcedColors)
 		g.ua = std
 		if d.quirks == Quirks {
 			g.quirks = q
@@ -444,6 +455,9 @@ func (g *gather) mediaAttr(n Node) bool {
 	m, ok := n.Get("media")
 	if !ok {
 		return true
+	}
+	if t, err := css.Tokenize(m, nil); err == nil {
+		g.noteScripting(t, 0, len(t.Toks))
 	}
 	return cond.MatchesText(m, &g.env)
 }

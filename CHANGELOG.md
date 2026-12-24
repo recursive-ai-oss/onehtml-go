@@ -6,6 +6,9 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `StyleContext.Scripting` (`ScriptingEnabled`, `ScriptingNone`, or as parsed) sets the `scripting` media feature of a loaded document; the default style sheet's hiding of `noscript` follows. The document is not parsed again. When no media query of the user's or the page's sheets names `scripting`, `Styles.WithContext` keeps every style but those of `noscript` elements and below, and `Styles.ReachSince` reports them.
+
 ### Fixed
 - `flex-wrap` and `flex-flow` accept `balance` together with `wrap` or `wrap-reverse`, in either order (CSS Flexbox 2).
 

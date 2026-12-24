@@ -3,6 +3,8 @@ package onehtml
 import (
 	"maps"
 	"slices"
+
+	"recursiveai.org/go/onehtml/internal/cond"
 )
 
 // sameState reports whether two contexts give every element the same style:
@@ -28,6 +30,18 @@ func (c *StyleContext) sameState(o *StyleContext) bool {
 		}
 	}
 	return true
+}
+
+// sameRules reports whether the rules and shared styles of s serve ctx, whose
+// media features are env: nothing differs, or only scripting does and no rule
+// of the user's or the page's sheets asks about it.
+func (s *Styles) sameRules(ctx StyleContext, env cond.Env) bool {
+	if env.Scripting != s.eng.env.Scripting && s.eng.scriptingRules {
+		return false
+	}
+	env.Scripting = s.eng.env.Scripting
+	return env == s.eng.env && ctx.ViewportWidth == s.eng.vw && ctx.ViewportHeight == s.eng.vh &&
+		maps.Equal(ctx.lists().SystemColors, s.ctx.lists().SystemColors) && ctx.ApplyForcedColors == s.ctx.ApplyForcedColors
 }
 
 // sameSettings is sameState without the element states (hover, focus, open
