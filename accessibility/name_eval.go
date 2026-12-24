@@ -585,6 +585,10 @@ func (r *nameRun) stepNative(f *nframe, ret string) step {
 		g := f.targets[f.ti]
 		f.ti++
 		idx := int32(g.el.Index())
+		if r.isActive(idx) {
+			r.impure = true
+			r.jumps++
+		}
 		if t.hid[idx]&^g.bits != 0 || r.isActive(idx) {
 			f.parts = append(f.parts, "")
 			continue
@@ -664,7 +668,10 @@ func (r *nameRun) afterContents(f *nframe) step {
 		if fc := figureCaption(n); fc.Valid() {
 			idx := int32(fc.Index())
 			bits := r.t.hid[idx]
-			if !r.isActive(idx) {
+			if r.isActive(idx) {
+				r.impure = true
+				r.jumps++
+			} else {
 				r.setActive(idx, true)
 				r.impure = true
 				r.jumps++
@@ -771,6 +778,11 @@ func (r *nameRun) stepContents(f *nframe, ret string) step {
 		// Elements with no child nodes in the tree (textarea, option, SVG
 		// title, desc and metadata) are read through their text.
 		f.kids = t.childrenForName(n)
+		// Owned elements are read from elsewhere in the page: a reference
+		// that reaches them may meet the element that names it.
+		if len(t.owned[int32(n.Index())]) != 0 {
+			r.jumps++
+		}
 	} else if f.wait {
 		f.wait = false
 		ch := f.kids[f.ki-1]
