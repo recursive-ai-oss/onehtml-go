@@ -465,6 +465,13 @@ func (d *Document) styleWith(ctx StyleContext, cfg *styleConfig) *Styles {
 	env := ctx.env(d.scripting)
 	g := &gather{doc: d, cfg: cfg, env: env, lim: cfg.limits.effective(), forcedColors: ctx.ApplyForcedColors}
 	g.run()
+	// The host's registrations win over @property rules.
+	for _, r := range cfg.registered {
+		if g.registered == nil {
+			g.registered = map[string]*style.Registration{}
+		}
+		g.registered[r.Name] = r
+	}
 	e := &engine{
 		env: env, vw: ctx.ViewportWidth, vh: ctx.ViewportHeight, cfg: cfg, sheets: g.sheets, diags: g.diags, author: g.author,
 		inline: map[string][]*style.Declaration{},

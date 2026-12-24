@@ -111,6 +111,8 @@ type styleConfig struct {
 	userSheet []string
 	noUA      bool
 	metrics   FontMetricsFunc
+	// registered holds the host's property registrations, one per name.
+	registered []*style.Registration
 }
 
 // StylesheetResolver gives the bytes of the style sheet at an absolute URL, or

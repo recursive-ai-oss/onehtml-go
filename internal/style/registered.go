@@ -37,7 +37,7 @@ type synAlt struct {
 var synTypes = map[string]bool{
 	"length": true, "number": true, "percentage": true, "length-percentage": true, "color": true, "image": true,
 	"url": true, "integer": true, "angle": true, "time": true, "resolution": true, "transform-function": true,
-	"custom-ident": true, "transform-list": true,
+	"custom-ident": true, "transform-list": true, "string": true,
 }
 
 // parseSyntax reads a syntax string (API 1, section 5): "*", or alternatives
@@ -78,7 +78,8 @@ func parseSyntax(src string) (universal bool, alts []synAlt, ok bool) {
 			alts = append(alts, a)
 			continue
 		}
-		if !validSyntaxIdent(part) {
+		// A keyword cannot be CSS-wide, or "default" (CSS Values 4 section 4.2).
+		if !validSyntaxIdent(part) || wideFromIdent(part) != wideNone || asciiLower(part) == "default" {
 			return false, nil, false
 		}
 		alts = append(alts, synAlt{word: part})
@@ -96,6 +97,12 @@ func validSyntaxIdent(s string) bool {
 		}
 	}
 	return s != ""
+}
+
+// ValidSyntax reports whether src is a syntax string of a registration.
+func ValidSyntax(src string) bool {
+	_, _, ok := parseSyntax(src)
+	return ok
 }
 
 // NewRegistration validates a @property rule's descriptors. It reports false
@@ -314,6 +321,10 @@ func (a synAlt) one(s *Style, v value, c [2]int) (string, bool) {
 		}
 	case "transform-function":
 		if isTransformFn(t, c) {
+			return serializeTokens(t, c[0], c[1]), true
+		}
+	case "string":
+		if k == css.String {
 			return serializeTokens(t, c[0], c[1]), true
 		}
 	case "custom-ident":
