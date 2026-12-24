@@ -38,8 +38,18 @@ func (p *parser) htmlIP(n int32) bool {
 	switch r.ns {
 	case MathML:
 		if r.name == atom.AnnotationXml {
-			v, ok := p.attrValue(n, "encoding")
-			return ok && (equalFold(v, "text/html") || equalFold(v, "application/xhtml+xml"))
+			if r.nattr <= 16 {
+				return p.htmlEncoding(n)
+			}
+			is, seen := p.htmlPoints[n]
+			if !seen {
+				if p.htmlPoints == nil {
+					p.htmlPoints = map[int32]bool{}
+				}
+				is = p.htmlEncoding(n)
+				p.htmlPoints[n] = is
+			}
+			return is
 		}
 	case SVG:
 		switch r.name {
@@ -48,6 +58,12 @@ func (p *parser) htmlIP(n int32) bool {
 		}
 	}
 	return false
+}
+
+// htmlEncoding reports whether annotation-xml element n says it holds HTML.
+func (p *parser) htmlEncoding(n int32) bool {
+	v, ok := p.attrValue(n, "encoding")
+	return ok && (equalFold(v, "text/html") || equalFold(v, "application/xhtml+xml"))
 }
 
 // useForeign is the tree construction dispatcher's choice between the rules
@@ -190,26 +206,29 @@ func (p *parser) foreign() {
 			p.pop()
 			return
 		}
-		name := string(p.tok.name)
 		i := len(p.stack) - 1
-		if !equalFold(d.atomString(d.nodes[p.stack[i]].name), name) {
+		matches := func(n int32) bool { return equalFold(d.atomString(d.nodes[n].name), string(p.tok.name)) }
+		if !matches(p.stack[i]) {
 			p.perr("unexpected-end-tag")
 		}
-		for {
-			if i == 0 {
-				return
-			}
-			if equalFold(d.atomString(d.nodes[p.stack[i]].name), name) {
-				for len(p.stack) > i {
-					p.pop()
-				}
-				return
-			}
-			i--
-			if d.nodes[p.stack[i]].ns == HTML {
+		if i == 0 {
+			return
+		}
+		if !matches(p.stack[i]) {
+			// Below the current node, the first HTML element ends the look.
+			i = p.scan(scanKey{rule: scanForeign, name: string(p.tok.name)}, i, func(n int32) bool {
+				return d.nodes[n].ns == HTML || matches(n)
+			})
+			if i >= 0 && d.nodes[p.stack[i]].ns == HTML {
 				p.reprocessHTML()
 				return
 			}
+			if i <= 0 {
+				return
+			}
+		}
+		for len(p.stack) > i {
+			p.pop()
 		}
 	}
 }

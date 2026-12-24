@@ -307,7 +307,9 @@ func parseBytes(src []byte, cfg *config, frag *FragmentContext) (doc *Document, 
 		if p.nroots > 0 {
 			doc.slots = &slotCell{}
 		}
-		doc.updateSelectedContent()
+		if err := doc.updateSelectedContent(cfg); err != nil {
+			return nil, err
+		}
 		return doc, nil
 	}
 }

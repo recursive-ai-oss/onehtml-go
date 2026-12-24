@@ -25,7 +25,10 @@ func (d *Document) isHTMLEl(n int32, a atom.Atom) bool {
 }
 
 // updateSelectedContent applies the update to every select in the document.
-func (d *Document) updateSelectedContent() {
+// The copies count against the parse's limits on nodes and attributes: each
+// selectedcontent element of a select gets all of the option again, so what
+// they come to is checked before any is made.
+func (d *Document) updateSelectedContent(cfg *config) error {
 	// The first pass only looks for the rare case, so documents without a
 	// selectedcontent element pay one scan.
 	var contents []int32
@@ -36,7 +39,7 @@ func (d *Document) updateSelectedContent() {
 		n = d.nextInTree(n, 0)
 	}
 	if len(contents) == 0 {
-		return
+		return nil
 	}
 	done := map[int32]bool{}
 	for _, sc := range contents {
@@ -45,8 +48,11 @@ func (d *Document) updateSelectedContent() {
 			continue
 		}
 		done[sel] = true
-		d.updateSelect(sel)
+		if err := d.updateSelect(sel, cfg); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // nextInTree returns the node after n in pre-order within root's subtree, or
@@ -127,11 +133,12 @@ func (d *Document) optionDisabled(o int32) bool {
 	return false
 }
 
-func (d *Document) updateSelect(sel int32) {
+func (d *Document) updateSelect(sel int32, cfg *config) error {
 	if _, multiple := d.attrNamed(sel, atom.Multiple); multiple {
-		return
+		return nil
 	}
 	opts := d.optionsOf(sel)
+	var targets []int32
 	// Selectedness: the selected attribute, then the selectedness setting
 	// algorithm for a display size of one.
 	displaySize1 := true
@@ -157,9 +164,21 @@ func (d *Document) updateSelect(sel int32) {
 		if !d.isHTMLEl(sc, atom.Selectedcontent) {
 			continue
 		}
-		if s, ok := d.selectFor(sc); !ok || s != sel {
-			continue
+		if s, ok := d.selectFor(sc); ok && s == sel {
+			targets = append(targets, sc)
 		}
+	}
+	if selected >= 0 && len(targets) > 0 {
+		nodes, attrs := d.cloneSize(selected)
+		k := uint64(len(targets))
+		if cfg.maxNodes >= 0 && uint64(len(d.nodes))+k*nodes > uint64(cfg.maxNodes) {
+			return &LimitError{LimitNodes, cfg.maxNodes}
+		}
+		if cfg.maxTotalAttrs >= 0 && uint64(len(d.attrs))+k*attrs > uint64(cfg.maxTotalAttrs) {
+			return &LimitError{LimitTotalAttributes, cfg.maxTotalAttrs}
+		}
+	}
+	for _, sc := range targets {
 		// Replace the contents of the selectedcontent element.
 		for c := d.nodes[sc].first; c >= 0; {
 			nx := d.nodes[c].next
@@ -175,6 +194,29 @@ func (d *Document) updateSelect(sel int32) {
 			}
 		}
 	}
+	return nil
+}
+
+// cloneSize returns how many nodes and attributes a copy of the children of n
+// comes to.
+func (d *Document) cloneSize(n int32) (nodes, attrs uint64) {
+	stack := []int32{n}
+	for len(stack) > 0 {
+		src := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if r := &d.nodes[src]; r.kind == ElementNode && r.ns == HTML && r.name == atom.Template && r.aux > 0 {
+			src = r.aux
+			nodes++ // the copy of the contents fragment
+		}
+		for c := d.nodes[src].first; c >= 0; c = d.nodes[c].next {
+			if !d.removedInClone(c) {
+				nodes++
+				attrs += uint64(d.nodes[c].nattr)
+				stack = append(stack, c)
+			}
+		}
+	}
+	return nodes, attrs
 }
 
 // parseNonNegInt implements the rules for parsing non-negative integers.

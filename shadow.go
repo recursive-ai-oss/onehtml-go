@@ -126,10 +126,24 @@ func (p *parser) declarativeMode(host int32) ShadowMode {
 		return 0
 	}
 	h := &p.doc.nodes[host]
-	if h.kind != ElementNode || h.ns != HTML || h.aux > 0 || !validShadowHost(p.doc.atomString(h.name)) {
+	if h.kind != ElementNode || h.ns != HTML || h.aux > 0 || !p.canHost(h.name) {
 		return 0
 	}
 	return mode
+}
+
+// canHost is validShadowHost, asked once for a name: a page can give one long
+// name many templates.
+func (p *parser) canHost(name atom.Atom) bool {
+	is, seen := p.hostNames[name]
+	if !seen {
+		if p.hostNames == nil {
+			p.hostNames = map[atom.Atom]bool{}
+		}
+		is = validShadowHost(p.doc.atomString(name))
+		p.hostNames[name] = is
+	}
+	return is
 }
 
 // tagAttrValue returns the decoded value of a start tag attribute.

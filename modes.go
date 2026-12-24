@@ -58,27 +58,12 @@ func (p *parser) insertRun() { p.insertChars(p.cdata, p.cstart, p.cend, p.craw) 
 
 // stackHasTemplate reports whether a template element is on the stack of open
 // elements.
-func (p *parser) stackHasTemplate() bool {
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		if p.isHTML(p.stack[i], atom.Template) {
-			return true
-		}
-	}
-	return false
-}
+func (p *parser) stackHasTemplate() bool { return p.openHTML[atom.Template] > 0 }
 
 // hasTemplate reports whether the parser is parsing template contents: a
 // template is open, or it is the fragment context element.
 func (p *parser) hasTemplate() bool {
-	if p.ctx >= 0 && p.isHTML(p.ctx, atom.Template) {
-		return true
-	}
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		if p.isHTML(p.stack[i], atom.Template) {
-			return true
-		}
-	}
-	return false
+	return p.ctx >= 0 && p.isHTML(p.ctx, atom.Template) || p.stackHasTemplate()
 }
 
 // --- initial, before html, before head ---
@@ -962,29 +947,39 @@ func (p *parser) insertForeign(ns Namespace, name atom.Atom) {
 // loop. For li, set is nil and only li matches.
 func (p *parser) listItem(set *aset) {
 	d := p.doc
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		n := p.stack[i]
+	rule := scanKey{rule: scanListItem}
+	open := p.openHTML[atom.Li] > 0
+	if set != nil {
+		rule.x = 1
+		open = p.openHTML[atom.Dd] > 0 || p.openHTML[atom.Dt] > 0
+	}
+	matches := func(n int32) bool {
 		r := &d.nodes[n]
-		matched := false
-		if r.ns == HTML {
-			if set == nil {
-				matched = r.name == atom.Li
-			} else {
-				matched = set.has(r.name)
+		if r.ns != HTML {
+			return false
+		}
+		if set == nil {
+			return r.name == atom.Li
+		}
+		return set.has(r.name)
+	}
+	i := -1
+	if open {
+		i = p.scan(rule, len(p.stack), func(n int32) bool {
+			if matches(n) {
+				return true
 			}
+			r := &d.nodes[n]
+			return p.isSpecial(n) && !(r.ns == HTML && (r.name == atom.Address || r.name == atom.Div || r.name == atom.P))
+		})
+	}
+	if i >= 0 && matches(p.stack[i]) {
+		name := d.nodes[p.stack[i]].name
+		p.generateImplied(name)
+		if !p.isHTML(p.cur(), name) {
+			p.perr("unexpected-start-tag")
 		}
-		if matched {
-			name := r.name
-			p.generateImplied(name)
-			if !p.isHTML(p.cur(), name) {
-				p.perr("unexpected-start-tag")
-			}
-			p.popUntil(name)
-			break
-		}
-		if p.isSpecial(n) && !(r.ns == HTML && (r.name == atom.Address || r.name == atom.Div || r.name == atom.P)) {
-			break
-		}
+		p.popUntil(name)
 	}
 	p.closePIfInButtonScope()
 	p.insertHTML()
@@ -1005,22 +1000,28 @@ func (p *parser) nameMatches(n int32) bool {
 
 // anyOtherEnd implements the "any other end tag" entry of "in body".
 func (p *parser) anyOtherEnd() {
-	for i := len(p.stack) - 1; i >= 0; i-- {
-		n := p.stack[i]
-		if p.nameMatches(n) {
-			p.generateImplied(p.tag)
-			if n != p.cur() {
-				p.perr("unexpected-end-tag")
-			}
-			for len(p.stack) > i {
-				p.pop()
-			}
-			return
-		}
-		if p.isSpecial(n) {
-			p.perr("unexpected-end-tag")
-			return
-		}
+	a, ok := p.tag, true
+	if a == 0 {
+		a, ok = p.doc.lookupName(p.tok.name)
+	}
+	i := -1
+	// A name no element has, or no open one, can only end in the error.
+	if ok && (a >= atom.Count || p.openHTML[a] > 0) {
+		i = p.scan(scanKey{rule: scanAnyEnd, x: int32(a)}, len(p.stack), func(n int32) bool {
+			return p.nameMatches(n) || p.isSpecial(n)
+		})
+	}
+	if i < 0 || !p.nameMatches(p.stack[i]) {
+		p.perr("unexpected-end-tag")
+		return
+	}
+	n := p.stack[i]
+	p.generateImplied(p.tag)
+	if n != p.cur() {
+		p.perr("unexpected-end-tag")
+	}
+	for len(p.stack) > i {
+		p.pop()
 	}
 }
 
@@ -1033,16 +1034,16 @@ func (p *parser) bodyEnd() bool {
 			p.perr("unexpected-end-tag")
 			return false
 		}
-		for _, n := range p.stack {
+		if p.scan(scanKey{rule: scanNotBodyEOF}, len(p.stack), func(n int32) bool {
 			r := &p.doc.nodes[n]
-			if r.ns != HTML || !setBodyEOF.has(r.name) {
-				p.perr("unexpected-end-tag")
-				break
-			}
+			return r.ns != HTML || !setBodyEOF.has(r.name)
+		}) >= 0 {
+			p.perr("unexpected-end-tag")
 		}
 		// The element stays open (the tree builder goes on in "after body"),
 		// but the end tag is its end tag: record where it is.
-		for _, n := range p.stack {
+		// html is at the bottom of the stack and body right above it.
+		for _, n := range p.stack[:min(2, len(p.stack))] {
 			r := &p.doc.nodes[n]
 			if r.ns == HTML && r.name == p.tag && r.end < 0 && r.start >= 0 {
 				r.closeStart, r.end = int32(p.tok.start), int32(p.tok.end)
@@ -1120,7 +1121,7 @@ func (p *parser) bodyEnd() bool {
 		p.popUntil(p.tag)
 		return false
 	case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
-		if !p.inScopeSet(setHeadings, scopeDefault) {
+		if !p.inScopeSet(headingScope, scopeDefault) {
 			p.perr("unexpected-end-tag")
 			return false
 		}
@@ -1454,7 +1455,7 @@ func (p *parser) clearToRowContext() {
 	}
 }
 
-var setTableSection = mkset(atom.Tbody, atom.Tfoot, atom.Thead)
+var sectionScope = mkScopeSet(atom.Tbody, atom.Tfoot, atom.Thead)
 
 func (p *parser) mInTableBody() bool {
 	switch p.kind {
@@ -1496,7 +1497,7 @@ func (p *parser) mInTableBody() bool {
 }
 
 func (p *parser) closeTableSection() bool {
-	if !p.inScopeSet(setTableSection, scopeTable) {
+	if !p.inScopeSet(sectionScope, scopeTable) {
 		p.perr("unexpected-token")
 		return false
 	}
@@ -1557,7 +1558,11 @@ func (p *parser) closeRow() bool {
 	return true
 }
 
-var setCell = mkset(atom.Td, atom.Th)
+var (
+	setCell      = mkset(atom.Td, atom.Th)
+	cellScope    = mkScopeSet(atom.Td, atom.Th)
+	headingScope = mkScopeSet(atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6)
+)
 
 func (p *parser) closeCell() {
 	p.generateImplied(0)
@@ -1600,7 +1605,7 @@ func (p *parser) mInCell() bool {
 	case tokStart:
 		switch p.tag {
 		case atom.Caption, atom.Col, atom.Colgroup, atom.Tbody, atom.Td, atom.Tfoot, atom.Th, atom.Thead, atom.Tr:
-			if !p.inScopeSet(setCell, scopeTable) {
+			if !p.inScopeSet(cellScope, scopeTable) {
 				p.perr("unexpected-start-tag")
 				return false
 			}
