@@ -88,6 +88,9 @@ type nameRun struct {
 	impure bool
 	jumps  int // references, labels and repeated nodes met
 	hits   int // memo answers used
+	// shared says the last result is a string that was already held, the
+	// document's or a lower level's, not one made for it.
+	shared bool
 }
 
 func (t *AXTree) newNameRun(root onehtml.Node) *nameRun {
@@ -169,7 +172,7 @@ func (t *AXTree) computeName(el onehtml.Node) nameResult {
 	r := t.newNameRun(el)
 	s := r.eval(el, nameFlags{direct: true}, t.hid[el.Index()])
 	r.release()
-	return nameResult{text: t.cut(collapse(s)), fromTitle: r.title, fromContents: r.content, src: r.src}
+	return nameResult{text: t.cut(t.collapsed(s)), fromTitle: r.title, fromContents: r.content, src: r.src}
 }
 
 // computeDescription gives the accessible description (section 4.3.3 of
@@ -204,12 +207,12 @@ func (t *AXTree) computeDescription(el onehtml.Node, name nameResult) string {
 			before := c.jumps
 			s := c.eval(t.doc.NodeAt(int(ref)), refFlags, t.hid[ref])
 			if shared && c.jumps == before {
-				t.keep(k, s)
+				t.keep(k, t.collapsed(s), c.shared)
 			}
 			parts = append(parts, s)
 		}
 		c.release()
-		if d := collapse(strings.Join(nonEmpty(parts), " ")); d != "" {
+		if d := t.collapsed(strings.Join(nonEmpty(parts), " ")); d != "" {
 			return t.cut(d)
 		}
 	}
@@ -341,6 +344,7 @@ func (r *nameRun) stepNode(f *nframe, ret string) step {
 		if !r.impure && fl.traversed && !fl.direct && len(t.memo) != 0 {
 			if s, ok := t.memo[memoKey{idx, fl, f.bits}]; ok {
 				r.hits++
+				r.shared = true
 				return finish(s)
 			}
 		}
@@ -440,7 +444,7 @@ func (r *nameRun) stepRefs(f *nframe, ret string) step {
 		f.wait = false
 		f.parts = append(f.parts, ret)
 		if f.idx == r.root && len(f.refs) == 1 && r.jumps == f.hit && !t.inside(n, int(f.refs[0])) {
-			t.keep(memoKey{f.refs[0], refFlags, t.hid[f.refs[0]]}, ret)
+			t.keep(memoKey{f.refs[0], refFlags, t.hid[f.refs[0]]}, t.collapsed(ret), r.shared)
 		}
 	}
 	for f.ri < len(f.refs) {
@@ -794,7 +798,7 @@ func (r *nameRun) stepContents(f *nframe, ret string) step {
 	if p := t.pseudo(n, "after"); p.ok {
 		add(p.text, p.block || p.alt)
 	}
-	if f.one != "" {
+	if r.shared = f.one != ""; r.shared {
 		return finish(f.one)
 	}
 	return finish(string(f.buf))

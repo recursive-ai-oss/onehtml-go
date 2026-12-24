@@ -251,6 +251,8 @@ type AXTree struct {
 	memoOn      bool // roles are final, so contributions may be kept
 	textTotal   int  // bytes of the names and descriptions held
 	textFull    bool
+	long        [2]struct{ in, out string } // see collapsed
+	longNext    int
 	dataRows    sync.Map // row index to whether it has a td; see hasDataCell
 	polls       int      // steps of the build since it started; see poll
 
