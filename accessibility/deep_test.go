@@ -1,9 +1,9 @@
 package accessibility_test
 
 import (
+	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onehtml/accessibility"
@@ -19,12 +19,15 @@ func deepDoc(t *testing.T, html string) *onehtml.Document {
 	return doc
 }
 
-// everything runs the whole public surface over a document and fails when it
-// takes longer than a few seconds.
+// everything runs the whole public surface over a document and fails when its
+// names take more than the work limit or it allocates more than a page that
+// size accounts for. Work that grows with the square of the page does one of
+// the two; a clock would also fail on a busy machine.
 func everything(t *testing.T, name, html string) *accessibility.AXTree {
 	t.Helper()
 	doc := deepDoc(t, html)
-	start := time.Now()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
 	tr, err := accessibility.Tree(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -46,9 +49,15 @@ func everything(t *testing.T, name, html string) *accessibility.AXTree {
 	for range tr.Nodes() {
 		n++
 	}
-	if d := time.Since(start); d > 10*raceScale*time.Second {
-		t.Errorf("%s: took %v", name, d)
+	runtime.ReadMemStats(&after)
+	// A limit reached ends the names, with one look past it per name left.
+	if w := accessibility.Work(tr); w > 4<<20+doc.Len() {
+		t.Errorf("%s: name work %d", name, w)
 	}
+	if got, limit := after.TotalAlloc-before.TotalAlloc, uint64(1<<30+4096*doc.Len()); got > limit {
+		t.Errorf("%s: %d bytes allocated, more than %d for %d nodes", name, got, limit, doc.Len())
+	}
+	t.Logf("%s: %d nodes, work %d, %d bytes a node", name, doc.Len(), accessibility.Work(tr), (after.TotalAlloc-before.TotalAlloc)/uint64(doc.Len()))
 	return tr
 }
 
