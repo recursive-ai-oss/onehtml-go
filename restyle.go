@@ -81,6 +81,10 @@ func (s *Styles) Restyle(cs *ChangeSet, opts ...StyleOption) (*Styles, error) {
 		return d.styleWith(ctx, s.eng.cfg), nil
 	}
 	ns := newStyles(d, ctx, s.eng)
+	if s.matchingStopped() {
+		// Styles computed past the limit lack rules, so none is carried over.
+		return ns, nil
+	}
 	if s.eng.cq {
 		// A container's type and name decide which @container rules reach
 		// the elements below it, and the sensitivity map does not follow them.
@@ -123,6 +127,12 @@ func (s *Styles) ReachSince(prev *Styles) (StyleReach, bool) {
 		return StyleReach{}, false
 	}
 	return s.reach, true
+}
+
+func (s *Styles) matchingStopped() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.over
 }
 
 // carryStyles gives ns, the styles of the same or an edited snapshot, every

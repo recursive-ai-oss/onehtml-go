@@ -76,7 +76,7 @@ const (
 
 // StyleLimits lowers the limits on what the cascade gathers. A zero field
 // keeps the default; a limit cannot be raised above the default, except
-// MaxNestedSelectorLength.
+// MaxNestedSelectorLength; MaxMatchSteps has no default limit.
 type StyleLimits struct {
 	// MaxSheets is the most style sheets read: <style> and <link> elements,
 	// user sheets and imports together (default 4096).
@@ -97,10 +97,21 @@ type StyleLimits struct {
 	// MaxImportDepth is how deep a chain of @import rules is followed
 	// (default [MaxImportDepth]).
 	MaxImportDepth int
+	// MaxMatchSteps bounds the work of matching the selectors of user and
+	// author rules over one [Styles], whatever the time taken: 0, the default,
+	// is no limit. A step is a rule tried on an element, a compound selector
+	// tested against an element while answering it, or an earlier sibling
+	// passed by "~"; what is remembered from other elements is not counted
+	// again, so the count depends on the order in which styles are asked for.
+	// Once it is passed no user or author rule matches any more: the element
+	// being matched gets none, elements already computed keep theirs, and
+	// [Styles.Diagnostics] reports one [DiagLimit]. Restyling such a Styles
+	// computes every style again, with a fresh count.
+	MaxMatchSteps int
 }
 
 // limits are the effective gathering limits.
-type limits struct{ sheets, rules, layers, importDepth, nested int }
+type limits struct{ sheets, rules, layers, importDepth, nested, steps int }
 
 func (l StyleLimits) effective() limits {
 	pick := func(v, def int) int {
@@ -113,7 +124,7 @@ func (l StyleLimits) effective() limits {
 	if l.MaxNestedSelectorLength > 0 {
 		nested = l.MaxNestedSelectorLength
 	}
-	return limits{pick(l.MaxSheets, maxSheets), pick(l.MaxRules, maxRules), pick(l.MaxLayers, maxLayers), pick(l.MaxImportDepth, MaxImportDepth), nested}
+	return limits{pick(l.MaxSheets, maxSheets), pick(l.MaxRules, maxRules), pick(l.MaxLayers, maxLayers), pick(l.MaxImportDepth, MaxImportDepth), nested, max(l.MaxMatchSteps, 0)}
 }
 
 type styleConfig struct {

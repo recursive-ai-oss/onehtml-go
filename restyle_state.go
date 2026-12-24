@@ -13,7 +13,7 @@ import "slices"
 // of the target, containers, shadow trees) computes the styles afresh.
 func (s *Styles) carryState(ctx StyleContext) *Styles {
 	ns := newStyles(s.doc, ctx, s.eng)
-	if s.eng.cq || s.eng.shadow || s.doc.slots != nil {
+	if s.eng.cq || s.eng.shadow || s.doc.slots != nil || s.matchingStopped() {
 		return ns
 	}
 	if !ctx.sameSettings(&s.ctx) {

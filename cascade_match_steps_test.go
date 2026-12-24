@@ -1,0 +1,88 @@
+package onehtml_test
+
+import (
+	"strings"
+	"testing"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// styleAll styles every element of a page under a limit on matching work.
+func styleAll(t *testing.T, page string, steps int) (*onehtml.Document, *onehtml.Styles) {
+	t.Helper()
+	doc, err := onehtml.ParseBytes([]byte(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := doc.Style(onehtml.WithStyleLimits(onehtml.StyleLimits{MaxMatchSteps: steps}))
+	for n := range doc.Nodes() {
+		if n.Kind() == onehtml.ElementNode {
+			st.ComputedStyle(n)
+		}
+	}
+	return doc, st
+}
+
+// The work of matching follows the size of the page: what an element finds
+// above or before it serves the next one, rules with the same left part share
+// it, and equal selectors in a row are answered once. Matching every element
+// on its own would take thousands of times the steps allowed here.
+func TestMatchingWorkIsShared(t *testing.T) {
+	var classes strings.Builder
+	for i := range 200 {
+		classes.WriteString("x div div div p.c" + strings.Repeat("a", i%3+1) + "{color:red}")
+	}
+	for _, c := range []struct {
+		name, page string
+		steps      int
+	}{
+		{"sibling chain", "<style>p~p~b{color:red}</style>" + strings.Repeat("<p></p>", 4000) + strings.Repeat("<b></b>", 4000), 100_000},
+		{"sibling chain that fails", "<style>x+a" + strings.Repeat("~a", 50) + "{color:red}</style>" + strings.Repeat("<a></a>", 2000), 1_000_000},
+		{"descendant chain that fails", "<style>x" + strings.Repeat(" div", 8) + "{color:red}</style>" + strings.Repeat("<div>", 4000), 200_000},
+		{"child and descendant chain", "<style>x" + strings.Repeat(" > div div", 20) + "{color:red}</style>" + strings.Repeat("<div>", 1000), 500_000},
+		{"shared left part", "<style>" + classes.String() + "</style>" + strings.Repeat("<div>", 200) + strings.Repeat("<p class='ca caa caaa'></p>", 500), 1_500_000},
+	} {
+		_, st := styleAll(t, c.page, c.steps)
+		if d := st.Diagnostics(); len(d) != 0 {
+			t.Errorf("%s: more than %d steps: %v", c.name, c.steps, d)
+		}
+	}
+}
+
+func TestMaxMatchSteps(t *testing.T) {
+	page := "<style>p{color:lime}p{margin-top:1px}</style><p id=a></p><p id=b></p><p id=c style=width:2px></p>"
+	// Each p takes a rule tried, its compound tested, and a second rule with
+	// the same selector tried.
+	for _, c := range []struct {
+		steps int
+		full  string // the elements that keep the page's rules
+	}{{0, "abc"}, {9, "abc"}, {8, "ab"}, {5, "a"}, {1, ""}} {
+		doc, st := styleAll(t, page, c.steps)
+		for _, id := range []string{"a", "b", "c"} {
+			cs := st.ComputedStyle(byID(t, doc, id))
+			full := strings.Contains(c.full, id)
+			if (cs.Get("color") == "rgb(0, 255, 0)") != full || (cs.Get("margin-top") == "1px") != full {
+				t.Errorf("limit %d, #%s: color %s margin-top %s", c.steps, id, cs.Get("color"), cs.Get("margin-top"))
+			}
+			// The user agent sheet and the style attribute still apply.
+			if cs.Get("display") != "block" || id == "c" && cs.Get("width") != "2px" {
+				t.Errorf("limit %d, #%s: display %s width %s", c.steps, id, cs.Get("display"), cs.Get("width"))
+			}
+		}
+		if got := len(st.Diagnostics()) == 1; got != (c.full != "abc") {
+			t.Errorf("limit %d: diagnostics %v", c.steps, st.Diagnostics())
+		}
+	}
+}
+
+// Styles computed past the limit lack rules, so a restyle keeps none of them.
+func TestMaxMatchStepsRestyle(t *testing.T) {
+	doc, st := styleAll(t, "<style>p{color:lime}</style><p id=a></p><p id=b></p>", 3)
+	if got := st.ComputedStyle(byID(t, doc, "b")).Get("color"); got == "rgb(0, 255, 0)" || len(st.Diagnostics()) != 1 {
+		t.Fatalf("color %s, diagnostics %v", got, st.Diagnostics())
+	}
+	hover := st.WithContext(onehtml.StyleContext{Hover: byID(t, doc, "b")})
+	if got := hover.ComputedStyle(byID(t, doc, "b")).Get("color"); got != "rgb(0, 255, 0)" || len(hover.Diagnostics()) != 0 {
+		t.Errorf("restyled: color %s, diagnostics %v", got, hover.Diagnostics())
+	}
+}

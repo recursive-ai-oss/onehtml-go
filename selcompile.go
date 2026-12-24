@@ -57,6 +57,9 @@ type cComplex struct {
 type cCompound struct {
 	comb    selector.Combinator
 	simples []cSimple
+	// canon stands for this compound together with everything left of it: it is
+	// the compound itself, or the first one compiled that reads the same.
+	canon *cCompound
 }
 
 type cSimple struct {
@@ -79,7 +82,12 @@ type cSimple struct {
 // compiler compiles selectors. With done set, a list referred to from several
 // places is compiled once: nested rules otherwise copy their parent's list, and
 // the copies double at every level.
-type compiler struct{ done map[*selector.List]*cList }
+type compiler struct {
+	done  map[*selector.List]*cList
+	canon map[prefixKey]*cCompound
+	lists map[*cList]int
+	buf   []byte
+}
 
 func (c *compiler) list(l *selector.List) *cList {
 	if out, ok := c.done[l]; ok {
@@ -115,6 +123,7 @@ func (c *compiler) complex(x *selector.Complex) *cComplex {
 		src := &x.Compounds[i]
 		cc := &out.comps[i]
 		cc.comb = src.Comb
+		cc.canon = cc
 		if src.Comb == selector.CombColumn {
 			out.never = true
 		}
@@ -162,6 +171,9 @@ func (c *compiler) complex(x *selector.Complex) *cComplex {
 				out.scoped = true
 			}
 		}
+	}
+	if !x.Relative {
+		c.intern(out)
 	}
 	if x.Relative && len(out.comps) == 1 && len(out.comps[0].simples) > 0 {
 		switch out.comps[0].comb {

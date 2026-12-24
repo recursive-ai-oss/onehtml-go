@@ -140,12 +140,20 @@ func (s *Styles) matchCross(rs *ruleSet, n Node, nr int32, base int, gen int32, 
 		if e.r.starting && !s.startMode {
 			continue
 		}
+		if s.limited(e.r) && s.over {
+			continue
+		}
 		c := e.r.sel.items[e.item]
 		var ok bool
+		before := s.matcher.m.work
 		if c.slotted != nil {
 			ok = s.slottedMatch(rs, e, c, n, nr)
 		} else {
 			ok = nr >= 0 && s.partMatch(rs, e, c, n, nr)
+		}
+		if s.limited(e.r) {
+			s.spend(1 + s.matcher.m.work - before)
+			ok = ok && !s.over
 		}
 		if !ok {
 			continue
