@@ -131,7 +131,7 @@ func declarationValue(s string) bool {
 				return false
 			}
 		case css.Delim:
-			if len(open) == 0 && t.Value(i) == "!" {
+			if len(open) == 0 && t.DelimRune(i) == '!' {
 				return false
 			}
 		}

@@ -1,6 +1,7 @@
 package onehtml_test
 
 import (
+	"fmt"
 	"testing"
 
 	"recursiveai.org/go/onehtml"
@@ -80,4 +81,16 @@ func TestStyleContextScriptingMedia(t *testing.T) {
 			t.Errorf("%s: on again: color %q", sheet, got)
 		}
 	}
+}
+
+// A host that stops running scripts on a loaded page shows what noscript
+// holds.
+func ExampleStyleContext_scripting() {
+	doc, _ := onehtml.ParseBytes([]byte(`<body><noscript>No scripts</noscript>`), onehtml.WithScripting(true))
+	styles := doc.Style()
+	off := styles.WithContext(onehtml.StyleContext{Scripting: onehtml.ScriptingNone})
+	for n := range onehtml.MustCompileSelector("noscript").All(doc.Root()) {
+		fmt.Println(styles.ComputedStyle(n).Get("display"), off.ComputedStyle(n).Get("display"))
+	}
+	// Output: none inline
 }
