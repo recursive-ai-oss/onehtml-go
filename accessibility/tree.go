@@ -74,7 +74,8 @@ func WithFacts(f *Facts) Option { return func(c *config) { c.facts = f } }
 // for the url property.
 func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 
-// WithMaxNameWork bounds the node visits all name computations of one tree may
+// WithMaxNameWork bounds the node visits (and 64-byte pieces of text copied)
+// all name computations of one tree may
 // make together (default 4 million). A name that reaches the bound is cut
 // short and [AXTree.LimitReached] reports it. A bound of zero or less cuts
 // every name short.
@@ -156,7 +157,8 @@ const lazyWorkPerNode = 16
 // at least threshold nodes gets its structure, hidden status and roles when
 // [Tree] returns, and each node's name, description, value, properties and
 // position the first time they are read. Every answer equals the one of a
-// whole build. The default is [DefaultLazyBuildThreshold]; a negative
+// whole build, except on a page whose names reach a limit: which of them are
+// then cut short follows the order they are read in. The default is [DefaultLazyBuildThreshold]; a negative
 // threshold never builds lazily and zero always does. A tree is built whole
 // regardless when rendered facts are given and when the work limit
 // ([WithMaxNameWork]) is below sixteen steps per document node, since names
