@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onehtml/accessibility"
