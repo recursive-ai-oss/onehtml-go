@@ -18,6 +18,9 @@ func TestUnnamedRegionItems(t *testing.T) {
 		{`<ul role=region aria-owns=i></ul><li id=i>a</li>`, "listitem"},
 		{`<ul role=region><li><ul role=region><li id=i>a</li></ul></li></ul>`, "listitem"},
 		{`<div role=listbox><section><div role=option id=i>a</div></section></div>`, "option"},
+		// The parts of a table follow the role the table ends up with.
+		{`<table role="form grid"><tr><td id=i>a</td></tr></table>`, "gridcell"},
+		{`<table role="region presentation"><tr><td id=i>a</td></tr></table>`, "none"},
 	} {
 		doc, err := onehtml.ParseBytes([]byte(c.page))
 		if err != nil {

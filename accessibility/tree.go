@@ -600,6 +600,17 @@ func (t *AXTree) computeNamedRole(n onehtml.Node) roleInfo {
 	})
 }
 
+// readsAncestorRoles reports whether an element's role can depend on the role
+// of an element around it: list items, the parts of a table, and explicit
+// roles (an option needs a list box).
+func readsAncestorRoles(n onehtml.Node) bool {
+	switch n.Name() {
+	case "li", "td", "th", "tr", "tbody", "thead", "tfoot":
+		return true
+	}
+	return n.Has("role")
+}
+
 // recontext decides again the roles that follow the roles around them, below
 // the elements whose role changed once their name was looked for: a list item
 // or an option inside an unnamed region was first judged as inside a region.
@@ -625,7 +636,7 @@ func (t *AXTree) recontext(changed []onehtml.Node) {
 			}
 			seen[n.Index()] = true
 			// A parent is read before its children, which may follow it.
-			if n != c && (n.Name() == "li" || n.Has("role")) {
+			if n != c && readsAncestorRoles(n) {
 				t.roles[n.Index()] = t.computeNamedRole(n)
 			}
 			for k := range flatKids(n) {
