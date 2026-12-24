@@ -284,13 +284,33 @@ func asciiLower(s string) string {
 
 // maxAnchorValue is the longest attribute value a locator is anchored on. A
 // longer one would be repeated in the locator of every element below it.
-const maxAnchorValue = 1000
+const maxAnchorValue = 1024
+
+// longTag reports whether a tag name is too long to write into a locator: one
+// over 128 UTF-16 code units, which is written as "*" and its position.
+func longTag(name string) bool {
+	if len(name) <= 128 {
+		return false
+	}
+	n := 0
+	for _, r := range name {
+		n++
+		if r >= 0x10000 {
+			n++
+		}
+	}
+	return n > 128
+}
 
 // candidates lists the selectors that could name an element by itself, best
 // first.
 func (d *Document) candidates(n Node) []string {
 	var out []string
-	tag := css.SerializeIdent(n.Name())
+	long := longTag(n.Name())
+	tag := ""
+	if !long {
+		tag = css.SerializeIdent(n.Name())
+	}
 	get := func(name string) (string, bool) {
 		v, ok := n.Get(name)
 		if len(v) > maxAnchorValue {
@@ -306,7 +326,7 @@ func (d *Document) candidates(n Node) []string {
 			out = append(out, "["+h+"="+cssStr(v)+"]")
 		}
 	}
-	if v, ok := get("name"); ok && v != "" {
+	if v, ok := get("name"); ok && v != "" && !long {
 		out = append(out, tag+"[name="+cssStr(v)+"]")
 	}
 	role, _ := get("role")
@@ -320,13 +340,17 @@ func (d *Document) candidates(n Node) []string {
 	if role != "" {
 		out = append(out, "[role="+cssStr(role)+"]")
 	}
+	if long {
+		return out
+	}
 	return append(out, tag)
 }
 
 // A LocatorIndex generates locators for the elements of one document. Build
 // it once with [NewLocatorIndex]; each call to [LocatorIndex.Locator] is then
-// cheap. An attribute value longer than 1,000 bytes is never what a locator
-// is anchored on. The index reads the document it was made for and only fills
+// cheap. An attribute value longer than 1,024 bytes is never what a locator
+// is anchored on, and a tag name longer than 128 characters is written as
+// "*:nth-child(n)". The index reads the document it was made for and only fills
 // a cache under a lock, so it is safe for concurrent use once built. A nil
 // *LocatorIndex finds no locators.
 type LocatorIndex struct {
@@ -518,9 +542,12 @@ func (ix *LocatorIndex) walk(n Node) located {
 }
 
 func (ix *LocatorIndex) step(x Node) string {
-	tag := css.SerializeIdent(x.Name())
 	p := x.Parent()
 	at := ix.place(x)
+	if longTag(x.Name()) {
+		return "*:nth-child(" + strconv.Itoa(int(at.nth)) + ")"
+	}
+	tag := css.SerializeIdent(x.Name())
 	if x.Namespace() != HTML || !p.Valid() || p.Kind() != ElementNode || p.Namespace() != HTML {
 		return tag + ":nth-child(" + strconv.Itoa(int(at.nth)) + ")"
 	}

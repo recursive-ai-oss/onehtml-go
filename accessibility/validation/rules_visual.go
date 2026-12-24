@@ -149,9 +149,28 @@ func ruleLabelInName(p *Page, r *Reporter) {
 			r.Passed(n, "The accessible name contains the visible label.")
 		} else {
 			r.Failed(n, "The accessible name does not contain the visible label.",
-				Finding{Attribute: "aria-label", Value: p.Tree().Name(n), Message: "visible label: " + strings.TrimSpace(visibleText(p, n))})
+				Finding{Attribute: "aria-label", Value: shortName(p.Tree().Name(n)), Message: "visible label: " + strings.TrimSpace(visibleText(p, n))})
 		}
 	}
+}
+
+// shortName cuts an accessible name a finding quotes to 1,024 UTF-16 code
+// units and an ellipsis: a name can be the whole text of a page, and reports
+// would repeat it.
+func shortName(s string) string {
+	if len(s) <= 1024 {
+		return s
+	}
+	n := 0
+	for i, r := range s {
+		if n++; r >= 0x10000 {
+			n++
+		}
+		if n > 1024 {
+			return s[:i] + "…"
+		}
+	}
+	return s
 }
 
 // ---- orientation ----------------------------------------------------------------

@@ -169,3 +169,11 @@ func TestTableRulesShareTheirWork(t *testing.T) {
 		t.Errorf("%d grids, %d rows looked at", len(first), len(p.dataRows))
 	}
 }
+
+func TestFindingNameIsShortened(t *testing.T) {
+	for in, want := range map[string]int{strings.Repeat("a", 1024): 1024, strings.Repeat("a", 5000): 1024 + 3, strings.Repeat("😀", 600): 512*4 + 3} {
+		if got := len(shortName(in)); got != want {
+			t.Errorf("%d bytes shortened to %d, want %d", len(in), got, want)
+		}
+	}
+}
