@@ -198,6 +198,10 @@ func (m *matcher) complex(c *cComplex, i int, id int32) bool {
 // for what an earlier element found out: shallow documents never do.
 const plainSteps = 32
 
+// memoPerNode is the matching work, per node of the document, after which
+// reaches remembers short walks too.
+const memoPerNode = 8
+
 // reaches reports whether compounds [0, i] of c match x or an element above it
 // (memoUp), or x or an element sibling before it (memoBefore). In slow mode
 // every element passed remembers the answer, so that the elements of a
@@ -210,6 +214,9 @@ func (m *matcher) reaches(c *cComplex, i int, x int32, what uint8) bool {
 	var buf [16]int32
 	trail := buf[:0]
 	found, known := false, false
+	// Remembering costs more than it saves while the walks of the document are
+	// short: it starts once they add up to many times its size.
+	long := m.work > memoPerNode*len(nodes)
 	for steps := 0; x >= 0; {
 		next := nodes[x].prev
 		if what == memoUp {
@@ -223,7 +230,7 @@ func (m *matcher) reaches(c *cComplex, i int, x int32, what uint8) bool {
 		} else {
 			m.work++
 		}
-		if m.slow && (i > 0 || steps >= plainSteps) {
+		if m.slow && (long || steps >= plainSteps) {
 			if v, ok := m.memo[memoKey{pre, x, scope, root, what}]; ok {
 				found, known = v, true
 				break
@@ -303,12 +310,15 @@ func (m *matcher) relAfter(c *cComplex, i int, x int32) bool {
 	var buf [16]int32
 	trail := buf[:0]
 	found := false
+	// A lone compound is answered for all elements at once from here on (see
+	// hasFast), so there is nothing to remember for it.
+	keep := c.fast == fastNone || c.scoped
 	for ; x >= 0; x = nodes[x].next {
 		if nodes[x].kind != ElementNode {
 			continue
 		}
 		m.work++
-		if m.slow {
+		if m.slow && keep {
 			k.id = x
 			if v, ok := m.memo[k]; ok {
 				found = v
@@ -370,7 +380,8 @@ func (m *matcher) relBelow(c *cComplex, i int, anchor int32) bool {
 
 func (m *matcher) relTry(c *cComplex, i int, x int32) bool {
 	k := memoKey{&c.comps[i], x, m.scope, m.treeRoot, memoHas}
-	if m.slow {
+	again := m.slow && c.comps[i].again
+	if again {
 		if _, failed := m.memo[k]; failed {
 			return false
 		}
@@ -381,7 +392,7 @@ func (m *matcher) relTry(c *cComplex, i int, x int32) bool {
 	if i == len(c.comps)-1 || m.rel(c, i+1, x) {
 		return true
 	}
-	if m.slow {
+	if again {
 		m.remember(k, false)
 	}
 	return false

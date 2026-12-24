@@ -61,6 +61,10 @@ type cCompound struct {
 	// canon stands for this compound together with everything left of it: it is
 	// the compound itself, or the first one compiled that reads the same.
 	canon *cCompound
+	// again is set in a relative selector where a descendant or ~ combinator
+	// at or before this compound lets the search of :has() reach an element
+	// more than once; only then are its failures worth remembering.
+	again bool
 }
 
 type cSimple struct {
@@ -127,6 +131,7 @@ func (c *compiler) complex(x *selector.Complex) *cComplex {
 		src := &x.Compounds[i]
 		cc := &out.comps[i]
 		cc.comb = src.Comb
+		cc.again = x.Relative && (i > 0 && out.comps[i-1].again || src.Comb == selector.CombDescendant || src.Comb == selector.CombSubsequentSibling)
 		cc.canon = cc
 		if src.Comb == selector.CombColumn {
 			out.never = true
